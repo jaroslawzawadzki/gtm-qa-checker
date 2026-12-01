@@ -1,7 +1,7 @@
 {
   "quelle": "smarketer-tracking-hub",
-  "hubCommit": "a0c4d657",
-  "hubBranch": "claude/container-pruefung-stufe1",
+  "hubCommit": "1c1265cd",
+  "hubBranch": "claude/verzahnung",
   "syncedAt": "2026-12-01",
   "regelstand": "container.consent_standard_granted@1;container.conversion_id_text@1;container.dritt_tag_ohne_einwilligung@1;container.fast_hinter_consent@1;container.kauf_doppelt_ohne_entdopplung@1;container.kauf_mehrfach_im_server@1;container.kundendaten_ohne_consent@1;container.testcode_live@1;container.testcode_pausiert@1",
   "sha256": {

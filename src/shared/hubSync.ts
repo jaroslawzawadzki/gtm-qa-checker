@@ -176,27 +176,26 @@ export class HubSync {
   }
 }
 
-/** The Hub session handed over after the user logged in at the Hub. Nothing of it is in the code. */
-export interface HubSession {
-  /** Address of the Hub's API, e.g. https://….supabase.co */
+/**
+ * Where the Hub is: its API address and its public client key (the same pair the Hub's web page ships with; neither is
+ * a secret). Both come from the settings. Nothing of it is in the code.
+ */
+export interface HubConfig {
   url: string;
-  /** The Hub's public client key (the same one the Hub's web page uses). */
   apikey: string;
-  /** The logged-in user's access token. */
-  accessToken: string;
 }
 
-/** Transport over the Hub's REST interface. session() returns null when the user is not logged in at the Hub. */
-export function fetchTransport(session: () => Promise<HubSession | null>, doFetch: typeof fetch = fetch): HubTransport {
+/** Plain call of a Hub function over its REST interface, without a person. */
+export function rawTransport(config: () => Promise<HubConfig | null>, doFetch: typeof fetch = fetch): HubTransport {
   return {
     async rpc(name, args) {
-      const s = await session();
-      if (!s) throw new HubError('not logged in at the Hub', 401);
+      const c = await config();
+      if (!c?.url || !c.apikey) throw new HubError('the Hub address is not set', 0);
       let res: Response;
       try {
-        res = await doFetch(`${s.url.replace(/\/+$/, '')}/rest/v1/rpc/${name}`, {
+        res = await doFetch(`${c.url.replace(/\/+$/, '')}/rest/v1/rpc/${name}`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', apikey: s.apikey, Authorization: `Bearer ${s.accessToken}` },
+          headers: { 'Content-Type': 'application/json', apikey: c.apikey, Authorization: `Bearer ${c.apikey}` },
           body: JSON.stringify(args),
         });
       } catch (e) {
@@ -209,22 +208,161 @@ export function fetchTransport(session: () => Promise<HubSession | null>, doFetc
   };
 }
 
-const SESSION_KEY = 'hubSession';
+/** The Hub functions the extension may call as the linked person, and their device variants. */
+const DEVICE_FUNCTION: Record<string, string> = {
+  agenten_markierung_melden: 'agenten_geraet_markierung_melden',
+  agenten_markierungen_lesen: 'agenten_geraet_markierungen_lesen',
+  agenten_status: 'agenten_geraet_status',
+  agenten_ergebnis: 'agenten_geraet_ergebnis',
+  agenten_trennen: 'agenten_kopplung_trennen',
+};
 
-/** The session handed over by the Hub login, from chrome.storage.session (memory only, gone when the browser closes). */
-export async function loadHubSession(): Promise<HubSession | null> {
-  const s = (await chrome.storage.session.get(SESSION_KEY))[SESSION_KEY] as Partial<HubSession> | undefined;
-  return s && typeof s.url === 'string' && typeof s.apikey === 'string' && typeof s.accessToken === 'string' ? (s as HubSession) : null;
+/**
+ * Transport as the linked person: adds the device password this extension got when it was linked. Without a link the
+ * call fails like a missing connection, so a marking waits in the outbox until the extension is linked.
+ */
+export function deviceTransport(raw: HubTransport, password: () => Promise<string | null>): HubTransport {
+  return {
+    async rpc(name, args) {
+      const fn = DEVICE_FUNCTION[name];
+      if (!fn) throw new Error(`not a device function: ${name}`);
+      const p = await password();
+      if (!p) throw new HubError('not linked to the Hub', 0);
+      return raw.rpc(fn, { p_kennwort: p, ...args });
+    },
+  };
 }
 
-/** The sync used by the extension's pages: chrome storage, real transport, the switch from the settings. */
-export function extensionHubSync(enabled: () => boolean | Promise<boolean>): HubSync {
-  return new HubSync({
-    enabled,
-    transport: fetchTransport(loadHubSession),
-    store: {
-      get: async (key) => (await chrome.storage.local.get(key))[key],
-      set: async (key, value) => chrome.storage.local.set({ [key]: value }),
-    },
-  });
+export interface HubLinkState {
+  /** Linked: the person this extension acts as, and the device password (never shown, never logged). */
+  linked?: { as: string; password: string; since: number };
+  /** Linking in progress: the code to show, and the secret only this extension knows. */
+  pending?: { code: string; secret: string; since: number };
+}
+
+/** What the Hub says about itself for the linked person. */
+export interface HubStatus {
+  verbunden_als: string;
+  zugriff: boolean;
+  regelstand: string;
+  freigegebene_regeln: { regel: string; version: number; dringlichkeit: string | null }[];
+}
+
+const LINK = 'hubLink';
+const STATUS = 'hubStatus';
+
+/**
+ * Links this extension to one person in the Hub, once. The Chrome profile is usually a shared Google account; the
+ * verdicts must carry a person. So the extension shows a code, and the person confirms it in the Hub, in their own
+ * Chrome profile with their own account. One profile belongs to one person: there is no switching and no second login.
+ */
+export class HubLink {
+  constructor(
+    private readonly o: { raw: HubTransport; store: KeyValue; now?: () => number; secret?: () => string; sha256?: (s: string) => Promise<string> },
+  ) {}
+
+  private now(): number {
+    return (this.o.now ?? Date.now)();
+  }
+
+  async state(): Promise<HubLinkState> {
+    const v = await this.o.store.get(LINK);
+    return v && typeof v === 'object' ? (v as HubLinkState) : {};
+  }
+
+  async password(): Promise<string | null> {
+    return (await this.state()).linked?.password ?? null;
+  }
+
+  /** "linked as …" for display, or null. */
+  async linkedAs(): Promise<string | null> {
+    return (await this.state()).linked?.as ?? null;
+  }
+
+  /** Step 1: ask the Hub for a code to show. A profile that is already linked stays linked (no second person). */
+  async begin(): Promise<{ code: string } | { alreadyLinkedAs: string }> {
+    const s = await this.state();
+    if (s.linked) return { alreadyLinkedAs: s.linked.as };
+    const secret =(this.o.secret ?? randomSecret)();
+    const r = (await this.o.raw.rpc('agenten_kopplung_beginnen', { p_geheimnis_hash: await (this.o.sha256 ?? sha256Hex)(secret) })) as { code: string };
+    await this.o.store.set(LINK, { pending: { code: r.code, secret, since: this.now() } } satisfies HubLinkState);
+    return { code: r.code };
+  }
+
+  /** Step 3: fetch the device password once the person has confirmed the code in the Hub. */
+  async poll(): Promise<{ linkedAs: string } | { waiting: true; code: string } | { failed: string }> {
+    const s = await this.state();
+    if (s.linked) return { linkedAs: s.linked.as };
+    if (!s.pending) return { failed: 'not started' };
+    const r = (await this.o.raw.rpc('agenten_kopplung_abholen', { p_geheimnis: s.pending.secret })) as { verbunden: boolean; grund?: string; verbunden_als?: string; kennwort?: string };
+    if (r.verbunden && r.kennwort && r.verbunden_als) {
+      await this.o.store.set(LINK, { linked: { as: r.verbunden_als, password: r.kennwort, since: this.now() } } satisfies HubLinkState);
+      return { linkedAs: r.verbunden_als };
+    }
+    if (r.grund === 'wartet') return { waiting: true, code: s.pending.code };
+    await this.o.store.set(LINK, {});
+    return { failed: r.grund ?? 'unknown' };
+  }
+
+  /**
+   * As whom the extension is linked, the Hub's rule state and the rules a human released (only those may show
+   * "critical"). Remembered, so the last known answer is there without a connection. A password the Hub no longer
+   * knows ends the link here too.
+   */
+  async refreshStatus(device: HubTransport): Promise<HubStatus | null> {
+    try {
+      const st = (await device.rpc('agenten_status', {})) as HubStatus;
+      await this.o.store.set(STATUS, st);
+      return st;
+    } catch (e) {
+      if (e instanceof HubError && e.code === '28000') await this.o.store.set(LINK, {});
+      return this.lastStatus();
+    }
+  }
+
+  async lastStatus(): Promise<HubStatus | null> {
+    const v = await this.o.store.get(STATUS);
+    return v && typeof v === 'object' ? (v as HubStatus) : null;
+  }
+}
+
+function randomSecret(): string {
+  const b = new Uint8Array(32);
+  crypto.getRandomValues(b);
+  return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+async function sha256Hex(s: string): Promise<string> {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+/** Rule ids (as the linter names them) that a human released in the Hub with urgency "kritisch". */
+export function approvedRules(status: HubStatus | null): Set<string> {
+  return new Set((status?.freigegebene_regeln ?? []).filter((r) => r.dringlichkeit === 'kritisch').map((r) => `hub:${r.regel}`));
+}
+
+/** The Hub's verdict on one container, for display: container, version, rule state, time. */
+export interface HubResult {
+  bekannt: boolean;
+  container: string;
+  shop_host?: string;
+  version_id?: string;
+  regelstand?: string;
+  regelstand_aktuell?: boolean;
+  geprueft_am?: string;
+  grund?: string;
+}
+
+const localStore: KeyValue = {
+  get: async (key) => (await chrome.storage.local.get(key))[key],
+  set: async (key, value) => chrome.storage.local.set({ [key]: value }),
+};
+
+/** Everything the extension's pages need to talk to the Hub: the link, the transport as the linked person, the sync. */
+export function extensionHub(enabled: () => boolean | Promise<boolean>, config: () => Promise<HubConfig | null>) {
+  const raw = rawTransport(config);
+  const link = new HubLink({ raw, store: localStore });
+  const device = deviceTransport(raw, () => link.password());
+  return { link, device, sync: new HubSync({ enabled, transport: device, store: localStore }) };
 }

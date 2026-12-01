@@ -8,6 +8,7 @@ import { loadExceptions } from '../shared/exceptions';
 import { loadSettings } from '../shared/storage';
 import type { ScopeKey } from '../shared/types';
 import { runLint, type LintResult } from './linter';
+import { approvedHubRules, hubSyncState, refreshHub } from '../shared/hubSyncInstance';
 import { withHubMarkings } from './hubMarksService';
 import { applySuppressions } from './suppress';
 
@@ -41,7 +42,9 @@ export async function computeLint(req: LintRequest, store: GtmStore): Promise<Li
   const onlyEntities = req.onlyChangedIn
     ? new Set(req.onlyChangedIn.entities.filter((e) => e.status !== 'removed').map((e) => `${e.kind}:${e.id}`))
     : undefined;
-  const result = runLint(snap, settings, { onlyEntities, templates: store.templates });
+  // Read first, then report: as whom we are linked, the Hub's rule state and the rules a human released there.
+  await refreshHub();
+  const result = runLint(snap, settings, { onlyEntities, templates: store.templates, approved: approvedHubRules(), hubRegelstand: hubSyncState.status?.regelstand });
   // Local exceptions first, then what the team marked in the Hub (only with the Hub switch on).
   return withHubMarkings(applySuppressions(result, exceptions.suppressions, store.context.containerId), store.context.publicId);
 }

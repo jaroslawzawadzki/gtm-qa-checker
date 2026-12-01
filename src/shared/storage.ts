@@ -26,6 +26,9 @@ export interface Settings {
    * Off by default; needs the Hub login. With it off nothing is sent, fetched or queued.
    */
   hubSync: boolean;
+  /** Address of the Tracking Hub's API and its public client key (the pair the Hub's web page ships with; not secrets). */
+  hubUrl: string;
+  hubKey: string;
   /** Tags exempt from consent checks: tag type id (cvt_…) or template name. Empty by default – see DEFAULT_SETTINGS. */
   consentExempt: string[];
   /** Keywords used to classify value variables / dataLayer keys. */
@@ -55,6 +58,8 @@ export const DEFAULT_SETTINGS: Settings = {
   settingsGuide: true,
   previewAutoAi: true,
   hubSync: false,
+  hubUrl: '',
+  hubKey: '',
   // FAST needs no consent, and FAST behind consent is wrong (decision Daniel, 2026-12-01). Matched on the template
   // name or tag type id, never on the tag's own name (see isConsentExempt).
   consentExempt: ['FAST'],

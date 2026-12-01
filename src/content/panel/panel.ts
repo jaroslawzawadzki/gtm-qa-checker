@@ -15,6 +15,7 @@ import { QaTab } from './qaTab';
 import { ReportTab } from './reportTab';
 import { fmtBytes, fmtTime, h, type Child } from './dom';
 import { t } from './i18n';
+import { hubLink } from '../../shared/hubSyncInstance';
 import { BRAND_MARK_SVG, installFonts, styles } from './styles';
 
 type TabId = 'data' | 'diff' | 'qa' | 'report' | 'settings' | 'debug';
@@ -790,6 +791,42 @@ export class Panel {
     const guide = h('input', { type: 'checkbox', checked: s.settingsGuide }) as HTMLInputElement;
     const previewAi = h('input', { type: 'checkbox', checked: s.previewAutoAi }) as HTMLInputElement;
     const hubSyncBox = h('input', { type: 'checkbox', checked: s.hubSync === true }) as HTMLInputElement;
+    const hubUrl = h('input', { type: 'url', value: s.hubUrl ?? '', placeholder: 'https://…' }) as HTMLInputElement;
+    const hubKey = h('input', { type: 'text', value: s.hubKey ?? '' }) as HTMLInputElement;
+    // Linking: this profile is usually a shared Google account, so the extension is linked once to a person. It shows a
+    // code; the person confirms it in the Hub in their own profile. One profile, one person: no switching.
+    const hubLine = h('p', { class: 'small' }, '');
+    const hubButton = h('button', { class: 'btn small', hidden: true }, t('hubLinkButton')) as HTMLButtonElement;
+    const showLink = async (): Promise<void> => {
+      const who = s.hubSync ? await hubLink.linkedAs() : null;
+      hubLine.textContent = !s.hubSync ? '' : who ? t('hubLinkedAs', { who }) : t('hubNotLinked');
+      hubButton.hidden = !s.hubSync || !!who;
+    };
+    hubButton.addEventListener('click', async () => {
+      hubButton.disabled = true;
+      try {
+        const begun = await hubLink.begin();
+        if ('code' in begun) {
+          hubLine.textContent = t('hubLinkCode', { code: begun.code });
+          // Ask every three seconds for up to ten minutes (the code's lifetime) whether the person confirmed.
+          for (let i = 0; i < 200; i++) {
+            await new Promise((r) => setTimeout(r, 3000));
+            const p = await hubLink.poll();
+            if ('linkedAs' in p) break;
+            if ('failed' in p) {
+              hubLine.textContent = t('hubLinkFailed', { why: p.failed });
+              return;
+            }
+          }
+        }
+        await showLink();
+      } catch (e) {
+        hubLine.textContent = t('hubLinkFailed', { why: e instanceof Error ? e.message : String(e) });
+      } finally {
+        hubButton.disabled = false;
+      }
+    });
+    void showLink();
     const exempt = h('input', { type: 'text', value: s.consentExempt.join(', ') }) as HTMLInputElement;
 
     const language = h(
@@ -824,6 +861,8 @@ export class Panel {
         settingsGuide: guide.checked,
         previewAutoAi: previewAi.checked,
         hubSync: hubSyncBox.checked,
+        hubUrl: hubUrl.value.trim(),
+        hubKey: hubKey.value.trim(),
         consentExempt: exempt.value.split(',').map((x) => x.trim()).filter(Boolean),
       });
       this.flash(status, t('saved'), true);
@@ -863,6 +902,9 @@ export class Panel {
         h('label', { class: 'inline' }, guide, ` ${t('settingsGuide')}`),
         h('label', { class: 'inline' }, previewAi, ` ${t('previewAutoAi')}`),
         h('label', { class: 'inline' }, hubSyncBox, ` ${t('hubSyncSetting')}`),
+        h('label', {}, t('hubUrl')), hubUrl,
+        h('label', {}, t('hubKey')), hubKey,
+        hubLine, hubButton,
         h('label', {}, t('namingPattern')), naming,
         h('label', {}, t('expectedSgtm')), sgtmUrl,
         h('label', {}, t('consentExempt')), exempt,

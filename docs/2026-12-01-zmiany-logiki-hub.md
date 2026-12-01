@@ -76,9 +76,16 @@ tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testo
     jest dosyłane dokładnie raz (identyfikator oznaczenia).
 30. **Reguły Huba można oznaczyć, gdy przełącznik jest włączony** (`qaTab.ts`): oznaczenie reguły Huba idzie tylko
     do Huba, nie do lokalnej listy wyjątków; przy wyłączonym przełączniku jest jak wcześniej.
-31. **Logowanie do Huba nie jest jeszcze podłączone** (`hubSync.ts` `loadHubSession`): sesja ma przyjść z logowania
-    w Hubie i leżeć tylko w `chrome.storage.session`; samo przekazanie sesji z Huba do rozszerzenia nie jest zbudowane,
-    więc bez niego przełącznik nic nie wyśle (oznaczenia czekają w kolejce).
+31. **Połączenie rozszerzenia z osobą w Hubie przez kod** (`hubSync.ts` `HubLink`, `hubSyncInstance.ts`, ustawienia
+    `hubUrl` i `hubKey`, `panel.ts`): profil Chrome to zwykle wspólne konto Google, a werdykt musi mieć osobę, więc
+    rozszerzenie pokazuje kod, osoba potwierdza go w Hubie we własnym profilu, a potem widać „połączono jako …”;
+    jeden profil to jedna osoba, bez przełączania. Strona potwierdzenia kodu w Hubie nie jest jeszcze zbudowana.
+32. **Fingerprint własnej reguły zawiera wartości, na których reguła się opiera** (`qa/facts.ts`, `linter.ts`):
+    sam identyfikator tagu nie wystarczał, bo oznaczenie działałoby dalej po zmianie treści tagu.
+33. **Lista zatwierdzonych reguł i stan reguł przychodzą z Huba** (`hubSync.ts` `approvedRules`, `linter.ts` opcje
+    `approved` i `hubRegelstand`): ręczna lista `APPROVED_HUB_RULES` znika; przy różnicy stanu reguł pojawia się
+    uwaga „stan reguł nieaktualny”.
+34. **Wynik Huba w zakładce QA** (`qaTab.ts`): kontener, wersja, stan reguł i czas sprawdzenia w Hubie.
 27. **Testy** (`tests/`, `npm test`): 31 testów (w tym `tests/hub-marks.test.mjs`: przebieg użytkownik A, użytkownik B,
     bez połączenia, przełącznik wyłączony); `tests/field-findings.test.mjs` idzie przez prawdziwy adapter i store,
     a każdy fałszywy alarm z kontroli terenowej ma przykład i kontrprzykład. Testy do punktów 8, 13, 14, 15, 18

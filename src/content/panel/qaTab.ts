@@ -1,5 +1,6 @@
 // "QA" tab: pick a scope, run the linter, browse findings by severity.
 import { hubSync, hubSyncState } from '../../qa/hubMarksService';
+import { hubResult } from '../../shared/hubSyncInstance';
 import { isHubRule } from '../../qa/hubRules';
 import { countSeverities, type LintResult } from '../../qa/linter';
 import type { Finding, Fix, Severity } from '../../qa/rules';
@@ -179,6 +180,18 @@ export class QaTab {
     nodes.push(h('section', { class: 'plain' }, ...shown.map((f) => this.renderFinding(f))));
     const hidden = this.renderHidden(r);
     if (hidden) nodes.push(hidden);
+    // What the Hub itself found for this container: container, version, rule state, time. The Hub result is binding.
+    const hubInfo = h('p', { class: 'small muted' }, hubSyncState.on ? (hubSyncState.linkedAs ? t('hubLinkedAs', { who: hubSyncState.linkedAs }) : t('hubNotLinked')) : '');
+    nodes.unshift(hubInfo);
+    if (hubSyncState.on && hubSyncState.linkedAs) {
+      void hubResult(this.ctl.store.context.publicId).then((x) => {
+        if (!x) return;
+        const line = x.version_id
+          ? t('hubResultLine', { container: x.container, version: x.version_id, when: x.geprueft_am ? new Date(x.geprueft_am).toLocaleString() : '?', state: t(x.regelstand_aktuell ? 'hubStateCurrent' : 'hubStateOutdated') })
+          : t(x.bekannt ? 'hubResultNone' : 'hubResultUnknown');
+        hubInfo.textContent = `${t('hubLinkedAs', { who: hubSyncState.linkedAs ?? '' })} · ${line}`;
+      });
+    }
     this.results.replaceChildren(...nodes);
   }
 

@@ -5,7 +5,7 @@ import type { EntityKind, ScopeKey, Snapshot } from '../shared/types';
 import { getLang, LOCALE } from '../i18n';
 import { abdrueckeAus } from '../hub/markierungen.mjs';
 import { entityFacts } from './facts';
-import { APPROVED_HUB_RULES, hubFindings } from './hubRules';
+import { HUB_REGELSTAND, hubFindings } from './hubRules';
 import { t } from './i18n';
 import { Resolver } from './resolver';
 import { ALL_RULES, buildReferenceIndex, type Finding, type LintContext, type Severity } from './rules';
@@ -18,6 +18,13 @@ export interface LintOptions {
   onlyEntities?: Set<string>;
   /** cvt_… type -> custom template name. */
   templates?: Map<string, string>;
+  /**
+   * Rule ids a human released in the Hub ("hub:container.…"), fetched from the Hub at runtime. Only these may show
+   * "critical". Empty by default: without a link to the Hub nothing is critical.
+   */
+  approved?: ReadonlySet<string>;
+  /** The Hub's current rule state. When it differs from the bundled one, the result carries the note "rule state outdated". */
+  hubRegelstand?: string;
 }
 
 export interface LintResult {
@@ -88,10 +95,11 @@ export function runLint(snap: Snapshot, settings: Settings, opts: LintOptions = 
 
   const sst = analyzeSst(ctx);
   for (const r of sst.inventory?.routes ?? []) ctx.sstRouted.add(r.tag.id);
-  let findings = [...ALL_RULES.flatMap((rule) => rule(ctx)), ...sst.findings, ...hubFindings(snap, ctx.templates)];
-  // "Critical" needs a rule a human has released in the Hub (APPROVED_HUB_RULES, empty today). Everything else a rule
+  const approved = opts.approved ?? new Set<string>();
+  let findings = [...ALL_RULES.flatMap((rule) => rule(ctx)), ...sst.findings, ...hubFindings(snap, ctx.templates, approved)];
+  // "Critical" needs a rule a human has released in the Hub (opts.approved, read from the Hub). Everything else a rule
   // calls critical is shown as a warning: one place, so a new rule cannot bring an unreviewed "critical" with it.
-  findings = findings.map((f) => (f.severity === 'critical' && !APPROVED_HUB_RULES.has(f.rule) ? { ...f, severity: 'warning' as const } : f));
+  findings = findings.map((f) => (f.severity === 'critical' && !approved.has(f.rule) ? { ...f, severity: 'warning' as const } : f));
   const notLoaded = tags.filter((x) => !x.paused && !x.paramsComplete);
   if (notLoaded.length) {
     findings.push({
@@ -123,6 +131,8 @@ export function runLint(snap: Snapshot, settings: Settings, opts: LintOptions = 
 
   const warnings: string[] = [];
   if (!snap.complete) warnings.push(t('warnIncomplete'));
+  // The Hub checks with another rule state than the one bundled here: say so, the results may differ.
+  if (opts.hubRegelstand && opts.hubRegelstand !== HUB_REGELSTAND) warnings.push(t('warnRuleStateOutdated'));
   const missing = [...tags, ...variables].filter((e) => !e.paramsComplete).length;
   if (missing) warnings.push(t('warnNoParams', { count: missing }));
 

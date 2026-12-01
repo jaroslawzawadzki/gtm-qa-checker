@@ -53,7 +53,7 @@ test('unknown name: not checkable when the built-in list was not loaded, a warni
 });
 
 test('nothing is critical without a rule released in the Hub, whatever a rule itself says', () => {
-  assert.equal(qa.APPROVED_HUB_RULES.size, 0);
+  // The list of released rules comes from the Hub at runtime (see tests/hub-marks.test.mjs). Without it: empty.
   // A conversion value that is fixed text: the data-type rule calls this critical.
   const { lint } = load({ tag: [{ tagId: '1', name: 'Ads purchase', type: 'awct', firingTriggerId: ['10'], parameter: [p('conversionId', '123456789'), p('conversionValue', 'abc'), p('orderId', '{{DLV - id}}')] }],
     trigger: [{ triggerId: '10', name: 'ce - purchase', type: 'customEvent', customEventFilter: [{ type: 'equals', parameter: [p('arg0', '{{_event}}'), p('arg1', 'purchase')] }] }],
