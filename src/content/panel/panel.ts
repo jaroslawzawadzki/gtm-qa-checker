@@ -15,6 +15,7 @@ import { QaTab } from './qaTab';
 import { ReportTab } from './reportTab';
 import { fmtBytes, fmtTime, h, type Child } from './dom';
 import { t } from './i18n';
+import { parseSetupText } from '../../shared/hubSync';
 import { effectiveSettings, hubLink, hubTeam } from '../../shared/hubSyncInstance';
 import { BRAND_MARK_SVG, installFonts, styles } from './styles';
 
@@ -803,8 +804,17 @@ export class Panel {
     const guide = h('input', { type: 'checkbox', checked: s.settingsGuide }) as HTMLInputElement;
     const previewAi = h('input', { type: 'checkbox', checked: s.previewAutoAi }) as HTMLInputElement;
     const hubSyncBox = h('input', { type: 'checkbox', checked: s.hubSync === true }) as HTMLInputElement;
-    const hubUrl = h('input', { type: 'url', value: s.hubUrl ?? '', placeholder: 'https://…' }) as HTMLInputElement;
-    const hubKey = h('input', { type: 'text', value: s.hubKey ?? '' }) as HTMLInputElement;
+    // One setup text instead of two hand-typed fields: the Hub's page "Extension koppeln" shows it for copying (Hub
+    // address and public client key in one piece). Pasted once; shown afterwards is only the Hub's host, never the key.
+    const hubSetup = h('input', { type: 'text', value: '', placeholder: 'TH1.…', autocomplete: 'off' }) as HTMLInputElement;
+    const hubHost = (() => {
+      try {
+        return s.hubUrl && s.hubKey ? new URL(s.hubUrl).host : '';
+      } catch {
+        return '';
+      }
+    })();
+    const hubSetupState = h('p', { class: 'small muted' }, hubHost ? t('hubSetupDone', { host: hubHost }) : t('hubSetupMissing'));
     // Linking: this profile is usually a shared Google account, so the extension is linked once to a person. It shows a
     // code; the person confirms it in the Hub in their own profile. One profile, one person: no switching.
     const hubLine = h('p', { class: 'small' }, '');
@@ -862,6 +872,13 @@ export class Panel {
         this.flash(status, t('invalidRegex'), false);
         return;
       }
+      // A pasted setup text replaces the stored Hub address and key; an empty field leaves them as they are.
+      const pasted = hubSetup.value.trim();
+      const setup = pasted ? parseSetupText(pasted) : null;
+      if (pasted && !setup) {
+        this.flash(status, t('hubSetupInvalid'), false);
+        return;
+      }
       await saveSettings({
         llmProvider: provider.value as LlmProvider,
         llmModel: model.value.trim(),
@@ -873,8 +890,7 @@ export class Panel {
         settingsGuide: guide.checked,
         previewAutoAi: previewAi.checked,
         hubSync: hubSyncBox.checked,
-        hubUrl: hubUrl.value.trim(),
-        hubKey: hubKey.value.trim(),
+        ...(setup ? { hubUrl: setup.url, hubKey: setup.apikey } : {}),
         consentExempt: exempt.value.split(',').map((x) => x.trim()).filter(Boolean),
       });
       this.flash(status, t('saved'), true);
@@ -915,8 +931,8 @@ export class Panel {
         h('label', { class: 'inline' }, guide, ` ${t('settingsGuide')}`),
         h('label', { class: 'inline' }, previewAi, ` ${t('previewAutoAi')}`),
         h('label', { class: 'inline' }, hubSyncBox, ` ${t('hubSyncSetting')}`),
-        h('label', {}, t('hubUrl')), hubUrl,
-        h('label', {}, t('hubKey')), hubKey,
+        h('label', {}, t('hubSetup')), hubSetup,
+        hubSetupState,
         hubLine, hubButton,
         h('label', {}, t('namingPattern')), naming,
         h('label', {}, t('expectedSgtm')), sgtmUrl,

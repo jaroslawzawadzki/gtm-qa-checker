@@ -131,6 +131,24 @@ test('"also teach the AI": with the switch off nothing is queued and the Hub is 
   assert.deepEqual([(await u.team.pending()).length, h.state.calls.length], [0, 0]);
 });
 
+test('setup text: one pasted text instead of two typed fields, and anything else is refused', () => {
+  // The same construction the Hub page uses: "TH1." + base64url (no padding) of {"u": address, "k": key}.
+  const text = (o) => 'TH1.' + Buffer.from(JSON.stringify(o), 'utf8').toString('base64url');
+  const ok = text({ u: 'https://hub.example.invalid', k: 'public-client-key-0123' });
+  assert.deepEqual(qa.parseSetupText(`  ${ok}\n`), { url: 'https://hub.example.invalid', apikey: 'public-client-key-0123' });
+  // A path or a trailing slash in the address does not end up in the stored address.
+  assert.equal(qa.parseSetupText(text({ u: 'https://hub.example.invalid/rest/v1/', k: 'k-1234' })).url, 'https://hub.example.invalid');
+  for (const bad of ['', 'https://hub.example.invalid', 'public-client-key-0123', 'TH1.', 'TH1.###', 'TH2.' + ok.slice(4), ok.slice(0, -6),
+    text({ u: 'http://hub.example.invalid', k: 'k-1234' }), text({ u: 'https://hub.example.invalid' }), text({ u: 'not an address', k: 'k-1234' }), text({ u: 'https://hub.example.invalid', k: '  ' })]) {
+    assert.equal(qa.parseSetupText(bad), null, `accepted: ${bad.slice(0, 30)}`);
+  }
+  // The settings form has one field for it and no hand-typed address or key any more; the key is never shown.
+  const panel = readFileSync('src/content/panel/panel.ts', 'utf8');
+  assert.match(panel, /parseSetupText\(pasted\)/);
+  assert.doesNotMatch(panel, /t\('hubUrl'\)|t\('hubKey'\)|value: s\.hubKey/);
+  assert.match(panel, /\.\.\.\(setup \? \{ hubUrl: setup\.url, hubKey: setup\.apikey \} : \{\}\)/);
+});
+
 test('step 7: a container the Hub does not know is proposed as the linked person, with nothing but its id and kind', async () => {
   const calls = [];
   const known = new Set(['GTM-KNOWN1']);

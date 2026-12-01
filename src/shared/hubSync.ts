@@ -185,6 +185,27 @@ export interface HubConfig {
   apikey: string;
 }
 
+/**
+ * The setup text the Hub's page "Extension koppeln" shows for copying: the Hub's API address and its public client key
+ * in one piece, so nobody types two fields. Format: "TH1." + base64url of the JSON {"u": address, "k": key}.
+ * Returns null for anything else (so a pasted password, a URL alone or half a text is refused, not stored).
+ */
+export function parseSetupText(text: string): HubConfig | null {
+  const m = /^TH1\.([A-Za-z0-9_-]+)$/.exec(text.trim());
+  if (!m) return null;
+  try {
+    const b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+    const bytes = Uint8Array.from(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)), (c) => c.charCodeAt(0));
+    const v = JSON.parse(new TextDecoder().decode(bytes)) as { u?: unknown; k?: unknown };
+    if (typeof v.u !== 'string' || typeof v.k !== 'string' || !v.k.trim()) return null;
+    const url = new URL(v.u);
+    if (url.protocol !== 'https:') return null;
+    return { url: url.origin, apikey: v.k.trim() };
+  } catch {
+    return null;
+  }
+}
+
 /** Plain call of a Hub function over its REST interface, without a person. */
 export function rawTransport(config: () => Promise<HubConfig | null>, doFetch: typeof fetch = fetch): HubTransport {
   return {
