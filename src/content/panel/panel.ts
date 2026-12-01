@@ -15,7 +15,7 @@ import { QaTab } from './qaTab';
 import { ReportTab } from './reportTab';
 import { fmtBytes, fmtTime, h, type Child } from './dom';
 import { t } from './i18n';
-import { hubLink } from '../../shared/hubSyncInstance';
+import { effectiveSettings, hubLink, hubTeam } from '../../shared/hubSyncInstance';
 import { BRAND_MARK_SVG, installFonts, styles } from './styles';
 
 type TabId = 'data' | 'diff' | 'qa' | 'report' | 'settings' | 'debug';
@@ -774,6 +774,18 @@ export class Panel {
   private async renderSettings(): Promise<Node[]> {
     const s = await loadSettings();
     const status = this.statusFor(this.tab);
+    // Team settings from the Hub (only with the Hub switch on and a link): say which values come from the team.
+    // The form below keeps showing the person's own entries; they are additions, "only mine".
+    const merged = await effectiveSettings();
+    const team = await hubTeam.team();
+    const teamFields = [
+      merged.origin.namingPattern === 'team' ? t('teamFieldNaming') : null,
+      merged.origin.expectedServerContainerUrl === 'team' ? t('teamFieldSgtm') : null,
+      merged.origin.namingTaxonomy === 'team' ? t('teamFieldTaxonomy') : null,
+      merged.origin.consentExempt ? t('teamFieldExempt', { values: (team?.einstellungen?.consentExempt ?? []).join(', ') }) : null,
+      merged.origin.financialKeywords ? t('teamFieldKeywords') : null,
+    ].filter((x): x is string => !!x);
+    const teamNote = teamFields.length ? h('p', { class: 'small muted' }, t('teamSettingsNote', { version: team?.version ?? '?', fields: teamFields.join(', ') })) : null;
 
     const provider = h(
       'select',
@@ -897,6 +909,7 @@ export class Panel {
         'section',
         {},
         h('h3', {}, t('agencyStandards')),
+        teamNote,
         h('label', { class: 'inline' }, taxonomy, ` ${t('taxonomy')}`),
         h('label', { class: 'inline' }, markersNaming, ` ${t('markersNaming')}`),
         h('label', { class: 'inline' }, guide, ` ${t('settingsGuide')}`),

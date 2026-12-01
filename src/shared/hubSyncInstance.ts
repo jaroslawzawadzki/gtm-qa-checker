@@ -1,7 +1,9 @@
 // The one Hub connection of the extension's pages, wired to the settings (switch hubSync, default off; Hub address
 // and public client key). Kept apart from the QA code so that the Preview script can send thumbs without bundling
 // the linter.
+import { addAiRule, loadExceptions } from './exceptions';
 import { approvedRules, extensionHub, type HubResult, type HubStatus } from './hubSync';
+import { HubTeamStore, mergeAiRules, mergeSettings, type MergedAiRule, type MergedSettings } from './hubTeam';
 import { loadSettings } from './storage';
 
 /** Last known state, for code that renders synchronously (refreshed on every Hub call). */
@@ -20,6 +22,28 @@ const hub = extensionHub(
 
 export const hubSync = hub.sync;
 export const hubLink = hub.link;
+/** Team settings and team AI rules from the Hub (same switch as the markings: hubSync, default off). */
+export const hubTeam = new HubTeamStore({ enabled: async () => (await loadSettings()).hubSync === true, transport: hub.device, store: hub.store });
+
+/** The settings the checks run with: the team's values from the Hub where it has them, the person's own otherwise. */
+export async function effectiveSettings(): Promise<MergedSettings> {
+  return mergeSettings(await loadSettings(), await hubTeam.team());
+}
+
+/** The AI rules in use: the team's from the Hub, then the person's own ("only mine"). */
+export async function effectiveAiRules(): Promise<MergedAiRule[]> {
+  return mergeAiRules((await loadExceptions()).aiRules, await hubTeam.team());
+}
+
+/**
+ * "Also teach the AI": the rule is stored here as before (it works at once, only for this person) and, with the Hub
+ * switch on, handed to the Hub as a rule proposal. Returns whether the local rule is new.
+ */
+export async function teachAi(text: string, details: { container?: string; regel?: string } = {}): Promise<boolean> {
+  const added = await addAiRule(text);
+  await hubTeam.propose(text, details).catch(() => undefined);
+  return added;
+}
 
 /** Refreshes "linked as", the Hub's rule state and the released rules. Without the switch: nothing is asked. */
 export async function refreshHub(): Promise<void> {
@@ -31,6 +55,8 @@ export async function refreshHub(): Promise<void> {
   hubSyncState.linkedAs = await hubLink.linkedAs();
   hubSyncState.status = hubSyncState.linkedAs ? await hubLink.refreshStatus(hub.device) : null;
   hubSyncState.linkedAs = await hubLink.linkedAs();
+  // Read first, then report: the team's settings and AI rules, before a check runs with them.
+  if (hubSyncState.linkedAs) await hubTeam.refresh();
 }
 
 /** Rule ids that may show "critical": released by a human in the Hub. Empty without a link or with the switch off. */

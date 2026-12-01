@@ -1,7 +1,7 @@
 // "Report" tab: Markdown report from the last diff + QA run, editable before copying.
 import { buildLlmPayload } from '../../llm/payload';
 import { buildReport, DEFAULT_REPORT_OPTIONS, type ReportOptions } from '../../report/markdown';
-import { addAiRule } from '../../shared/exceptions';
+import { effectiveSettings, teachAi } from '../../shared/hubSyncInstance';
 import type { LlmResponse, RuntimeMsg } from '../../shared/messages';
 import { loadSettings } from '../../shared/storage';
 import type { DiffResult } from '../../diff/diffEngine';
@@ -156,7 +156,7 @@ export class ReportTab {
       lint,
       snapshot: scope ? store.snapshots.get(scope) ?? null : null,
       templates: store.templates,
-      settings: await loadSettings(),
+      settings: (await effectiveSettings()).settings,
       aiSummary: this.aiSummary,
       options: this.options,
     });
@@ -197,7 +197,8 @@ export class ReportTab {
     }
     const text = window.prompt(t('rulePrompt'), selected.replace(/^[\s*\-\d.]+/, ''));
     if (!text?.trim()) return;
-    const added = await addAiRule(text);
+    // Stored here, and with the Hub switch on also handed to the Hub as a rule proposal.
+    const added = await teachAi(text, { container: this.ctl.store.context.publicId });
     this.setStatus(added ? t('ruleAdded') : t('ruleExists'), added);
   }
 

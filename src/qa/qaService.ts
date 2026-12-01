@@ -5,10 +5,9 @@ import type { GtmStore } from '../content/store';
 import type { DiffResult } from '../diff/diffEngine';
 import { defineMessages } from '../i18n';
 import { loadExceptions } from '../shared/exceptions';
-import { loadSettings } from '../shared/storage';
 import type { ScopeKey } from '../shared/types';
 import { runLint, type LintResult } from './linter';
-import { approvedHubRules, hubSyncState, refreshHub } from '../shared/hubSyncInstance';
+import { approvedHubRules, effectiveSettings, hubSyncState, refreshHub } from '../shared/hubSyncInstance';
 import { withHubMarkings } from './hubMarksService';
 import { applySuppressions } from './suppress';
 
@@ -38,12 +37,13 @@ export async function runQa(req: LintRequest, store: GtmStore, loader: GtmLoader
 export async function computeLint(req: LintRequest, store: GtmStore): Promise<LintResult> {
   const snap = store.snapshots.get(req.scope);
   if (!snap) throw new Error(t('noData'));
-  const [settings, exceptions] = await Promise.all([loadSettings(), loadExceptions()]);
+  // Read first, then report: as whom we are linked, the Hub's rule state, the rules a human released there, and the
+  // team's settings. The checks then run with the team's values where the Hub has them (own additions stay).
+  await refreshHub();
+  const [{ settings }, exceptions] = await Promise.all([effectiveSettings(), loadExceptions()]);
   const onlyEntities = req.onlyChangedIn
     ? new Set(req.onlyChangedIn.entities.filter((e) => e.status !== 'removed').map((e) => `${e.kind}:${e.id}`))
     : undefined;
-  // Read first, then report: as whom we are linked, the Hub's rule state and the rules a human released there.
-  await refreshHub();
   const result = runLint(snap, settings, { onlyEntities, templates: store.templates, approved: approvedHubRules(), hubRegelstand: hubSyncState.status?.regelstand });
   // Local exceptions first, then what the team marked in the Hub (only with the Hub switch on).
   return withHubMarkings(applySuppressions(result, exceptions.suppressions, store.context.containerId), store.context.publicId);

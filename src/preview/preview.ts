@@ -11,8 +11,8 @@ import { FESTE_LISTEN } from '../hub/container-regeln.mjs';
 import { BRAND_MARK_SVG, installFonts } from '../content/panel/styles';
 import { defineMessages, getLang, isLang, setLang } from '../i18n';
 import type { LlmResponse, RuntimeMsg } from '../shared/messages';
-import { hubSync } from '../shared/hubSyncInstance';
-import { addAiRule, addFeedback, loadExceptions } from '../shared/exceptions';
+import { hubSync, teachAi } from '../shared/hubSyncInstance';
+import { addFeedback, loadExceptions } from '../shared/exceptions';
 import { loadPreviewQa, previewQaKey, type MarkCounts, type PreviewQa } from '../shared/previewQa';
 import { loadSettings } from '../shared/storage';
 
@@ -679,7 +679,7 @@ class PreviewAuditor {
     });
     if (teach && reason) {
       const params = { finding: n.text, tag: n.tag ? ` (tag "${n.tag}")` : '', event: eventName(n.event), reason };
-      await addAiRule(verdict === 'wrong' ? t('aiRuleText', params) : t('aiRuleTextOk', params));
+      await teachAi(verdict === 'wrong' ? t('aiRuleText', params) : t('aiRuleTextOk', params));
     }
   }
 

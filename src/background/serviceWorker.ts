@@ -3,7 +3,7 @@
 import { setLang } from '../i18n';
 import { complete } from '../llm/providers';
 import { buildPreviewPrompt, buildSystemPrompt } from '../llm/prompt';
-import { loadExceptions } from '../shared/exceptions';
+import { effectiveAiRules } from '../shared/hubSyncInstance';
 import type { LlmResponse, RuntimeMsg } from '../shared/messages';
 import { loadSettings } from '../shared/storage';
 
@@ -20,11 +20,12 @@ chrome.runtime.onMessage.addListener((msg: RuntimeMsg, _sender, sendResponse: (r
     return false;
   }
   if (msg.type === 'llm:summarize' || msg.type === 'llm:preview') {
-    Promise.all([loadSettings(), loadExceptions()])
-      .then(([settings, exceptions]) => {
+    // AI rules: the team's from the Hub (last known answer, only with the Hub switch on), then the person's own.
+    Promise.all([loadSettings(), effectiveAiRules()])
+      .then(([settings, aiRules]) => {
         // Error messages and the answer follow the user's language.
         setLang(settings.language);
-        const rules = exceptions.aiRules.map((r) => r.text);
+        const rules = aiRules.map((r) => r.text);
         const system = msg.type === 'llm:preview' ? buildPreviewPrompt(settings.language, rules) : buildSystemPrompt(settings.language, rules);
         return complete(settings, system, msg.input);
       })

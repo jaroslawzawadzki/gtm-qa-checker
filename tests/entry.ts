@@ -9,6 +9,7 @@ export { extractEntities } from '../src/adapters/gtmApiAdapter';
 export { GtmStore } from '../src/content/store';
 export { applyHubMarkings, findingMarks } from '../src/qa/hubMarks';
 export { HubSync, HubError, HubLink, rawTransport, deviceTransport, approvedRules, PENDING } from '../src/shared/hubSync';
+export { HubTeamStore, mergeSettings, mergeAiRules } from '../src/shared/hubTeam';
 export { regelSchluessel, abdrueckeAus, meldung } from '../src/hub/markierungen.mjs';
 export { setLang } from '../src/i18n';
 export { CONTAINER_REGELN, wendeAn, regelNachSchluessel, regelstand, vorlagenName } from '../src/hub/container-regeln.mjs';

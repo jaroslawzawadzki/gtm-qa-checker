@@ -1,12 +1,12 @@
 // "QA" tab: pick a scope, run the linter, browse findings by severity.
 import { hubSync, hubSyncState } from '../../qa/hubMarksService';
-import { hubResult } from '../../shared/hubSyncInstance';
+import { hubResult, teachAi } from '../../shared/hubSyncInstance';
 import { isHubRule } from '../../qa/hubRules';
 import { countSeverities, type LintResult } from '../../qa/linter';
 import type { Finding, Fix, Severity } from '../../qa/rules';
 import type { Bridge, SstInventory } from '../../qa/sst';
 import { entityIdKey, entityKey } from '../../qa/suppress';
-import { addAiRule, addFeedback, addSuppression, removeException } from '../../shared/exceptions';
+import { addFeedback, addSuppression, removeException } from '../../shared/exceptions';
 import type { EntityKind, ScopeKey } from '../../shared/types';
 import type { Controller } from '../content';
 import { h } from './dom';
@@ -299,12 +299,13 @@ export class QaTab {
               const taught =
                 teach.checked &&
                 !!why &&
-                (await addAiRule(
+                (await teachAi(
                   t('aiRuleFromException', {
                     finding: f.title.replace(/\s*\(\d+(\/\d+)?\)/g, ''),
                     elements: f.entities.slice(0, 3).map((e) => e.name).join(', ') + (f.entities.length > 3 ? ' …' : ''),
                     reason: why,
                   }),
+                  { container: context.publicId, regel: f.rule },
                 ));
               await this.ctl.reapplyExceptions();
               if (this.ctl.lastLint) this.renderResult(this.ctl.lastLint);

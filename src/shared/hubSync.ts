@@ -215,6 +215,9 @@ const DEVICE_FUNCTION: Record<string, string> = {
   agenten_status: 'agenten_geraet_status',
   agenten_ergebnis: 'agenten_geraet_ergebnis',
   agenten_trennen: 'agenten_kopplung_trennen',
+  // Step 6: team settings and team AI rules, and "also teach the AI" as a rule proposal.
+  agenten_team: 'agenten_geraet_team',
+  agenten_ki_regel_vorschlagen: 'agenten_geraet_ki_regel_vorschlagen',
 };
 
 /**
@@ -364,5 +367,5 @@ export function extensionHub(enabled: () => boolean | Promise<boolean>, config: 
   const raw = rawTransport(config);
   const link = new HubLink({ raw, store: localStore });
   const device = deviceTransport(raw, () => link.password());
-  return { link, device, sync: new HubSync({ enabled, transport: device, store: localStore }) };
+  return { link, device, store: localStore, sync: new HubSync({ enabled, transport: device, store: localStore }) };
 }
