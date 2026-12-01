@@ -79,22 +79,49 @@ tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testo
 31. **Połączenie rozszerzenia z osobą w Hubie przez kod** (`hubSync.ts` `HubLink`, `hubSyncInstance.ts`, ustawienia
     `hubUrl` i `hubKey`, `panel.ts`): profil Chrome to zwykle wspólne konto Google, a werdykt musi mieć osobę, więc
     rozszerzenie pokazuje kod, osoba potwierdza go w Hubie we własnym profilu, a potem widać „połączono jako …”;
-    jeden profil to jedna osoba, bez przełączania. Strona potwierdzenia kodu w Hubie nie jest jeszcze zbudowana.
+    jeden profil to jedna osoba, bez przełączania. Stronę potwierdzenia kodu w Hubie („Extension koppeln”) buduje
+    PR w repo Huba; pól `hubUrl` i `hubKey` nikt już nie wpisuje ręcznie, patrz punkt 40.
 32. **Fingerprint własnej reguły zawiera wartości, na których reguła się opiera** (`qa/facts.ts`, `linter.ts`):
     sam identyfikator tagu nie wystarczał, bo oznaczenie działałoby dalej po zmianie treści tagu.
 33. **Lista zatwierdzonych reguł i stan reguł przychodzą z Huba** (`hubSync.ts` `approvedRules`, `linter.ts` opcje
     `approved` i `hubRegelstand`): ręczna lista `APPROVED_HUB_RULES` znika; przy różnicy stanu reguł pojawia się
     uwaga „stan reguł nieaktualny”.
 34. **Wynik Huba w zakładce QA** (`qaTab.ts`): kontener, wersja, stan reguł i czas sprawdzenia w Hubie.
-27. **Testy** (`tests/`, `npm test`): 31 testów (w tym `tests/hub-marks.test.mjs`: przebieg użytkownik A, użytkownik B,
+35. **Wspólny zestaw testowy z Hubem i GTM Auditorem** (`src/hub/pruefset-gemeinsam.json` po `hub:sync`,
+    `tests/shared-set.test.mjs`): 12 pytań, przy każdym jeden znany prawdziwy błąd i jeden znany fałszywy alarm.
+    Porównujemy tylko tam, gdzie narzędzia odpowiadają na to samo pytanie na tych samych danych; gdzie nie,
+    w zestawie stoi powód. Znane odchylenie rozszerzenia jest zapisane, nie zmienione: `tag-paused` wymienia też
+    wstrzymany tag FAST Script (reguła agencji o FAST Script jest dziś tylko tekstem dla AI).
+36. **Stałe listy słów pochodzą z pliku reguł Huba** (`src/hub/container-regeln.mjs` `FESTE_LISTEN`, użyte w
+    `rules.ts`, `sst.ts`, `preview.ts`, `storage.ts`): zdarzenia zakupu i konwersji, części nazw z danymi osobowymi,
+    nazwy adresu kontenera serwerowego, domyślne zwolnienie ze sprawdzania zgód. Wartości takie same jak dotąd,
+    jedno miejsce do utrzymania. Zmiana listy idzie najpierw do Huba, potem `hub:sync`.
+37. **Triggery będące członkami grupy triggerów nie są już „nieużywane”** (`rules.ts`, `unused-triggers`):
+    fałszywy alarm znaleziony przez wspólny zestaw; grupa musi sama wisieć na tagu.
+38. **Ustawienia zespołu i zasady AI zespołu z Huba** (`shared/hubTeam.ts`, `hubSyncInstance.ts`, `qaService.ts`,
+    `serviceWorker.ts`, `exceptionsView.ts`, `panel.ts`): za tym samym przełącznikiem `hubSync`. Gdzie Hub ma
+    wartość zespołu, sprawdzanie działa z nią; własne dopiski zostają i mają etykietę „tylko u mnie” (listy są
+    łączone, pola tekstowe i przełączniki biorą wartość zespołu). „Naucz też AI” zapisuje zasadę lokalnie jak
+    dotąd i dodatkowo wysyła ją do Huba jako propozycję reguły; do zespołu trafia dopiero po zatwierdzeniu
+    przez człowieka w Hubie. Bez połączenia propozycja czeka w kolejce.
+39. **Kontener, którego Hub nie zna, można zgłosić do zasobu Huba** (`qaTab.ts`, `hubSync.ts` `proposeContainer`):
+    przycisk przy komunikacie „Hub nie zna tego kontenera”. Wychodzi tylko publiczne ID i rodzaj (web albo
+    serwer), pod nazwiskiem połączonej osoby. Bez kliknięcia nic się nie dzieje.
+40. **Jeden tekst konfiguracyjny zamiast dwóch pól** (`hubSync.ts` `parseSetupText`, `panel.ts`): strona Huba
+    „Extension koppeln” pokazuje tekst do skopiowania (adres Huba i klucz publiczny w jednym kawałku), w
+    ustawieniach wkleja się go raz. Formularz pokazuje potem tylko host Huba, nigdy klucz. W kodzie nie ma
+    ani adresu, ani klucza.
+27. **Testy** (`tests/`, `npm test`): 49 testów (w tym `tests/shared-set.test.mjs` i `tests/hub-team.test.mjs`
+    do punktów 35 do 40, każdy raz celowo czerwony). Wcześniejsze (w tym `tests/hub-marks.test.mjs`: przebieg użytkownik A, użytkownik B,
     bez połączenia, przełącznik wyłączony); `tests/field-findings.test.mjs` idzie przez prawdziwy adapter i store,
     a każdy fałszywy alarm z kontroli terenowej ma przykład i kontrprzykład. Testy do punktów 8, 13, 14, 15, 18
     i 20 do 26 były raz celowo czerwone (zmiana cofnięta, test czerwony, przywrócona).
 
 ## Jak oba narzędzia zostają na tym samym stanie
 
-- Źródłem jest Hub: `backend-n8n/agenten/container-regeln.mjs` i `fixtures/container-beispiele.json`.
-- `npm run hub:sync -- <ścieżka do checkoutu Huba>` kopiuje oba pliki do `src/hub/` i zapisuje
+- Źródłem jest Hub: `backend-n8n/agenten/container-regeln.mjs`, `markierungen.mjs`, `fixtures/container-beispiele.json`
+  i `fixtures/pruefset-gemeinsam.json`.
+- `npm run hub:sync -- <ścieżka do checkoutu Huba>` kopiuje te pliki do `src/hub/` i zapisuje
   `src/hub/STAND.json` (commit Huba, stan reguł, sumy SHA-256).
 - `npm test` najpierw sprawdza sumy (`hub-sync.mjs --check`): ręczna zmiana kopii psuje test.
 - Test uruchamia wszystkie przykłady Huba (39) na kopii i porównuje wynik z oczekiwanym.
