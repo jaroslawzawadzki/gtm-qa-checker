@@ -1,5 +1,6 @@
 // Extension settings persisted in chrome.storage.local.
 import type { Lang } from '../i18n';
+import { FESTE_LISTEN } from '../hub/container-regeln.mjs';
 
 export type LlmProvider = 'openai' | 'anthropic' | 'gemini';
 
@@ -62,7 +63,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hubKey: '',
   // FAST needs no consent, and FAST behind consent is wrong (decision Daniel, 2026-12-01). Matched on the template
   // name or tag type id, never on the tag's own name (see isConsentExempt).
-  consentExempt: ['FAST'],
+  consentExempt: [...FESTE_LISTEN.extension.consent_ausnahme],
   financialKeywords: {
     gross: ['brutto', 'gross', 'total', 'incl', 'with_tax'],
     net: ['netto', 'net', 'subtotal', 'excl', 'without_tax'],

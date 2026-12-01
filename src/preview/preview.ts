@@ -7,6 +7,7 @@
 //    events on the left get a dot with their worst finding; the card lists everything to fix.
 // Read-only: it only reads what Tag Assistant renders and clicks Tag Assistant's own navigation.
 import { h } from '../content/panel/dom';
+import { FESTE_LISTEN } from '../hub/container-regeln.mjs';
 import { BRAND_MARK_SVG, installFonts } from '../content/panel/styles';
 import { defineMessages, getLang, isLang, setLang } from '../i18n';
 import type { LlmResponse, RuntimeMsg } from '../shared/messages';
@@ -385,7 +386,8 @@ class PreviewAuditor {
       if (tile.section === 'fired' && times > 1) notes.push({ ...base, kind: 'firedTimes', severity: 'warning', text: t('firedTimes', { n: times }) });
       if (tile.section === 'consent') notes.push({ ...base, kind: 'consent', severity: 'info', text: t('consent') });
     }
-    if (!fired.length && /purchase|kauf|bestell|checkout_complete|conversion|lead|generate_lead/i.test(eventName(key))) {
+    // Fixed word list from the Hub rule file (one place for Hub and extension).
+    if (!fired.length && FESTE_LISTEN.extension.vorschau_conversion_ereignis.test(eventName(key))) {
       notes.push({ event: key, tag: null, source: 'live', kind: 'noTags', severity: 'warning', text: t('noTagsConversion') });
     }
     return notes;

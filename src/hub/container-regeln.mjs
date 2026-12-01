@@ -462,6 +462,32 @@ export const CONTAINER_REGELN = [
 
 export const regelNachSchluessel = (schluessel) => CONTAINER_REGELN.find((r) => r.schluessel === schluessel) ?? null;
 
+/**
+ * Feste Listen an einem Ort (Verzahnung Schritt 5, Auftrag Daniel 01.12.2026). Wortlisten, nach denen eine Regel etwas
+ * erkennt, stehen hier und nirgends sonst: die der Container-Regeln oben (dieselben Objekte, nicht kopiert) und die der
+ * eigenen Regeln der Extension (gtm-qa-checker liest sie aus dieser Datei, src/hub/).
+ * Die Listen der Extension sind unveraendert uebernommen. Wo sie von der Liste der Container-Regeln abweichen (Kauf-Wort),
+ * stehen beide nebeneinander: angleichen aendert, was eine Regel meldet, und ist eine neue Regel-Version.
+ */
+export const FESTE_LISTEN = Object.freeze({
+  container: Object.freeze({ kauf_wort: KAUF_WORT, fast_wort: FAST_WORT, consent_wort: CONSENT_WORT, cmp_name: CMP_NAME, personenfeld: PERSONENFELD }),
+  extension: Object.freeze({
+    // Ereignis- und Bedingungswerte, die einen Kauf anzeigen (Regeln conversion-*, Bericht).
+    kauf_ereignis: /purchase|transaction|order|kauf|bestell|zakup|checkout_?complete|thank|danke/i,
+    // Ereignisse, die im SST-Abgleich als Conversion zaehlen.
+    conversion_ereignis: /purchase|generate_lead|sign_up|lead|kauf|bestell/i,
+    // Ereignisse, bei denen die Vorschau (Tag Assistant) ein Tag erwartet: "Conversion-Ereignis ohne Tag".
+    vorschau_conversion_ereignis: /purchase|kauf|bestell|checkout_complete|conversion|lead|generate_lead/i,
+    // Namensteile eines Parameters, die Personendaten anzeigen, und Namensteile, die das wieder ausschliessen (Schalter, Hash).
+    pii_teil: Object.freeze(["email", "mail", "phone", "telefon", "telnr", "address", "adresse", "adress"]),
+    pii_schalter_teil: Object.freeze(["opt", "optin", "consent", "type", "typ", "verified", "valid", "hash", "hashed", "sha256", "domain", "count", "provided", "has", "is"]),
+    // Parameternamen (klein, ohne Trennzeichen), unter denen die Adresse des Server-Containers steht.
+    server_url_namen: Object.freeze(["servercontainerurl", "transporturl", "serverurl", "gtmserverdomain"]),
+    // Vorlagen, die von der Consent-Pruefung ausgenommen sind (Entscheidung Daniel, 01.12.2026). Standard der Einstellung.
+    consent_ausnahme: Object.freeze(["FAST"]),
+  }),
+});
+
 /** Wendet eine Regel an. Ein Fehler der Regel ist "nicht pruefbar" mit Grund, nie ein stilles Bestehen. */
 export function wendeAn(regel, eingabe, einstellung = {}) {
   try {

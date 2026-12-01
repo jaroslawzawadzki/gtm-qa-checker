@@ -58,6 +58,19 @@ export interface HubEingabe {
   kein_server?: boolean;
 }
 
+/** Fixed word lists, one place for Hub and extension. `container`: used by the Hub rules. `extension`: used by the extension's own rules. */
+export const FESTE_LISTEN: {
+  readonly container: { readonly kauf_wort: RegExp; readonly fast_wort: RegExp; readonly consent_wort: RegExp; readonly cmp_name: RegExp; readonly personenfeld: RegExp };
+  readonly extension: {
+    readonly kauf_ereignis: RegExp;
+    readonly conversion_ereignis: RegExp;
+    readonly vorschau_conversion_ereignis: RegExp;
+    readonly pii_teil: readonly string[];
+    readonly pii_schalter_teil: readonly string[];
+    readonly server_url_namen: readonly string[];
+    readonly consent_ausnahme: readonly string[];
+  };
+};
 export const CONTAINER_REGELN: HubRegel[];
 export function wendeAn(regel: HubRegel, eingabe: HubEingabe, einstellung?: Record<string, unknown>): HubErgebnis;
 export function regelNachSchluessel(schluessel: string): HubRegel | null;

@@ -15,6 +15,8 @@ import { resolve } from 'node:path';
 const DATEIEN = {
   'container-regeln.mjs': 'backend-n8n/agenten/container-regeln.mjs',
   'container-beispiele.json': 'backend-n8n/agenten/fixtures/container-beispiele.json',
+  // Shared test set of Hub rules, GTM Auditor and this extension: one known real error and one known false alarm per question.
+  'pruefset-gemeinsam.json': 'backend-n8n/agenten/fixtures/pruefset-gemeinsam.json',
   // Markings ("not an error", thumbs) as verdicts in the Hub: the logic both sides must agree on.
   'markierungen.mjs': 'backend-n8n/agenten/markierungen.mjs',
 };

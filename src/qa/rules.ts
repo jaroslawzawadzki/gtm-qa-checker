@@ -1,7 +1,7 @@
 // QA rules. Each rule inspects one snapshot and returns findings; nothing here does I/O.
 import type { Settings } from '../shared/storage';
 import type { EntityKind, GtmEntity, GtmTag, GtmTrigger, GtmVariable, Snapshot } from '../shared/types';
-import { istBannerTag } from '../hub/container-regeln.mjs';
+import { FESTE_LISTEN, istBannerTag } from '../hub/container-regeln.mjs';
 import { t } from './i18n';
 import { describeSource, Resolver, sourceKey, sourceText, type Source } from './resolver';
 import { namingTaxonomy } from './taxonomy';
@@ -99,8 +99,11 @@ const GA4_EVENTS = [
   'share', 'sign_up', 'view_cart', 'view_item', 'view_item_list', 'view_promotion', 'page_view', 'view_search_results',
 ];
 
-/** Event / trigger names that indicate a purchase (shared with the report). */
-export const PURCHASE_EVENT = /purchase|transaction|order|kauf|bestell|zakup|checkout_?complete|thank|danke/i;
+/**
+ * Event / trigger names that indicate a purchase (shared with the report). Fixed word lists live in ONE place: the
+ * Hub's rule file (src/hub/container-regeln.mjs, FESTE_LISTEN). Change them there, then `npm run hub:sync`.
+ */
+export const PURCHASE_EVENT: RegExp = FESTE_LISTEN.extension.kauf_ereignis;
 
 // --- 1. same field, different sources ---------------------------------------------
 
@@ -400,8 +403,8 @@ export const conversions: Rule = (ctx) => {
  * Parameter names that carry personal data. Matched on whole name parts (split at "_", "-", "." and camelCase), so
  * "email" and "user_email" match but "email_opt_in" (a yes/no flag) and "address_type" do not.
  */
-const PII_PART = new Set(['email', 'mail', 'phone', 'telefon', 'telnr', 'address', 'adresse', 'adress']);
-const PII_FLAG_PART = new Set(['opt', 'optin', 'consent', 'type', 'typ', 'verified', 'valid', 'hash', 'hashed', 'sha256', 'domain', 'count', 'provided', 'has', 'is']);
+const PII_PART = new Set(FESTE_LISTEN.extension.pii_teil);
+const PII_FLAG_PART = new Set(FESTE_LISTEN.extension.pii_schalter_teil);
 export function isPiiParameterName(name: string): boolean {
   const parts = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/e_mail/g, 'email').replace(/tel_nr/g, 'telnr').split(/[^a-z0-9]+/).filter(Boolean);
   return parts.some((p) => PII_PART.has(p)) && !parts.some((p) => PII_FLAG_PART.has(p));
@@ -465,6 +468,12 @@ export const hygiene: Rule = (ctx) => {
     findings.push({ rule: 'tag-paused', key: 'tag-paused', severity: 'info', title: t('pausedTitle', { count: paused.length }), message: t('pausedMessage'), entities: paused.map(ref), details: paused.map((x) => x.name) });
   }
   const usedTriggers = new Set(ctx.tags.flatMap((x) => [...x.firingTriggerIds, ...x.blockingTriggerIds]));
+  // A trigger can also be used as a member of a trigger group (parameter triggerIds). The group itself must hang on a
+  // tag: members of an unused group stay unused. Found by the shared test set (false alarm "verwaiste_trigger").
+  for (const group of ctx.triggers) {
+    if (!usedTriggers.has(group.id)) continue;
+    for (const member of group.parameters.find((p) => p.key === 'triggerIds')?.list ?? []) if (member.value) usedTriggers.add(member.value);
+  }
   const unusedTriggers = ctx.triggers.filter((x) => !usedTriggers.has(x.id) && Number(x.id) < 2147479553);
   if (unusedTriggers.length) {
     findings.push({ rule: 'unused-triggers', key: 'unused-triggers', severity: 'info', title: t('unusedTriggersTitle', { count: unusedTriggers.length }), message: t('unusedTriggersMessage'), entities: unusedTriggers.map(ref), details: unusedTriggers.map((x) => x.name) });

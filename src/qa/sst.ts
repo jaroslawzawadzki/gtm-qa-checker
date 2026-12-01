@@ -8,6 +8,7 @@
 //                event_name_standard | event_name_custom, custom_data[{name,value}], user_data[{name,value}],
 //                data_tag_load_script_url (…/dtag/v9.js), protocol_version.
 import type { GtmEntity, GtmTag } from '../shared/types';
+import { FESTE_LISTEN } from '../hub/container-regeln.mjs';
 import { t } from './i18n';
 import { describeSource, param, Resolver, sourceKey } from './resolver';
 import { typeName, type EntityRef, type Finding, type LintContext } from './rules';
@@ -34,8 +35,9 @@ export interface SstInventory {
   hosts: string[];
 }
 
-const SERVER_URL_NAMES = new Set(['servercontainerurl', 'transporturl', 'serverurl', 'gtmserverdomain']);
-const CONVERSION_EVENTS = /purchase|generate_lead|sign_up|lead|kauf|bestell/i;
+// Fixed word lists come from the Hub's rule file (FESTE_LISTEN), one place for Hub and extension.
+const SERVER_URL_NAMES = new Set(FESTE_LISTEN.extension.server_url_namen);
+const CONVERSION_EVENTS: RegExp = FESTE_LISTEN.extension.conversion_ereignis;
 
 const ref = (e: GtmEntity): EntityRef => ({ kind: e.kind, id: e.id, name: e.name });
 /** Bridge label for display ('Inny' is the internal id of "other"). */
