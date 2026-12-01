@@ -16,6 +16,21 @@ Read this first. It replaces the chat history that stayed on the old laptop.
   full access to many client containers – be careful.
 - Never read or print the user's LLM API key (only check presence).
 
+## Working together with the Tracking Hub: four fixed sentences
+
+*Proposal. Approved by Daniel on 2026-12-01 for the task "Verzahnung umsetzen". They hold for every tool that shows a
+finding or takes a verdict: Hub, this extension, the agents.*
+
+A. **A verdict has one store: `agenten.urteil` in the Hub.** No tool keeps a verdict only for itself. "Not an error" and
+   thumbs are stored locally as before AND sent to the Hub (behind the `hubSync` switch). A shared account is not a
+   person: a verdict always carries the person, never the shared Google account of the Chrome profile.
+B. **A rule has a key and a state.** Every tool shows with which state it checked (`src/hub/STAND.json`, Hub function
+   `agenten.container_regelstand()`).
+C. **Read first, then report.** Verdicts, exceptions and releases are fetched from the Hub before findings are shown.
+D. **All authorised tools show the same decision for the same documented fact.** A new or contradicting piece of
+   evidence stays visible and reopens the case. The fact is the fingerprint of the values the rule relies on
+   (`src/qa/facts.ts`, `src/hub/markierungen.mjs`), never just an id.
+
 ## What the extension does (Chrome MV3, TypeScript + Vite, `npm run build` / `npm run dev` / `npm run package`)
 On **tagmanager.google.com** (`src/content/`):
 - Panel (Shadow DOM, launcher pill "QA" bottom right; smarketer branding: #340254, gradient #3C0A6D→#6E6EAA, Inter font in `public/fonts`).
