@@ -37,8 +37,14 @@ tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testo
 14. **Zakup w `conversion-no-transaction-id` tylko z nazwy zdarzenia w tagu albo z warunków triggera**
     (`rules.ts`, `semantics.ts` `triggerConditionValues`): nazwa triggera to dowolny tekst, a gdy warunków
     nie da się odczytać, reguła mówi „nie da się sprawdzić” (info) zamiast zgadywać.
-15. **Testy** (`tests/`, `npm test`): 13 testów, do każdej zmienionej reguły co najmniej jeden; testy do
-    punktów 8, 13 i 14 były raz celowo czerwone (zmiana cofnięta, 3 testy czerwone, przywrócona).
+15. **Hub zna teraz FAST tak samo jak rozszerzenie** (`src/hub/` po `hub:sync`, `hubRules.ts`, `linter.ts`):
+    reguła Huba „tag firmy trzeciej bez zgody” pomija tagi FAST, a nowa reguła Huba `container.fast_hinter_consent`
+    zgłasza FAST za zgodą jako ostrzeżenie (nigdy „krytyczne”); rozszerzenie przekazuje regułom Huba nazwy
+    szablonów, bo FAST rozpoznaje się po nazwie szablonu, nie po nazwie tagu (decyzja Daniela z 01.12.).
+16. **Uzasadnienie reguły z Huba w szczegółach znaleziska** (`hubRules.ts`): gdy reguła Huba ma zapisane
+    uzasadnienie (np. decyzję z datą), rozszerzenie pokazuje je dosłownie.
+17. **Testy** (`tests/`, `npm test`): 14 testów, do każdej zmienionej reguły co najmniej jeden; testy do
+    punktów 8, 13, 14 i 15 były raz celowo czerwone (zmiana cofnięta, test czerwony, przywrócona).
 
 ## Jak oba narzędzia zostają na tym samym stanie
 
@@ -46,15 +52,14 @@ tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testo
 - `npm run hub:sync -- <ścieżka do checkoutu Huba>` kopiuje oba pliki do `src/hub/` i zapisuje
   `src/hub/STAND.json` (commit Huba, stan reguł, sumy SHA-256).
 - `npm test` najpierw sprawdza sumy (`hub-sync.mjs --check`): ręczna zmiana kopii psuje test.
-- Test uruchamia wszystkie przykłady Huba (24) na kopii i porównuje wynik z oczekiwanym.
+- Test uruchamia wszystkie przykłady Huba (31) na kopii i porównuje wynik z oczekiwanym.
 - Stan reguł (np. `container.testcode_live@1;...`) jest w `STAND.json` i w kodzie, test sprawdza zgodność.
 - Plików w `src/hub/` nie edytujemy ręcznie. Zmiana reguły idzie najpierw do Huba, potem `hub:sync`.
 
 ## Czego nie zmieniałem
 
 - Domyślna reguła AI nr 2 (`exceptions.ts`: „FAST nie wymaga zgody”) zostaje, zgodnie z punktem 8.
-- W Hubie reguła `container.dritt_tag_ohne_einwilligung` nie ma jeszcze wyjątku dla FAST, więc podgląd
-  reguł Huba może zgłosić tag FAST bez zgody jako podejrzenie; to zmienia się w Hubie, nie tutaj.
+- Gdy nazwy szablonów nie są wczytane, reguła Huba dla FAST mówi „nie da się sprawdzić” i nie zgaduje po nazwie tagu.
 - Reguła zakupu z Huba (deduplikacja) lokalnie zawsze daje „nie da się sprawdzić”, bo rozszerzenie widzi
   tylko jeden kontener naraz.
 - Wersja w `manifest.json` i `package.json` bez zmian, bez release.

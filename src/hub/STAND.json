@@ -1,11 +1,11 @@
 {
   "quelle": "smarketer-tracking-hub",
-  "hubCommit": "5ca25bd5",
+  "hubCommit": "77c4d963",
   "hubBranch": "claude/container-pruefung-stufe1",
   "syncedAt": "2026-12-01",
-  "regelstand": "container.consent_standard_granted@1;container.conversion_id_text@1;container.dritt_tag_ohne_einwilligung@1;container.kauf_doppelt_ohne_entdopplung@1;container.kundendaten_ohne_consent@1;container.testcode_live@1",
+  "regelstand": "container.consent_standard_granted@1;container.conversion_id_text@1;container.dritt_tag_ohne_einwilligung@1;container.fast_hinter_consent@1;container.kauf_doppelt_ohne_entdopplung@1;container.kundendaten_ohne_consent@1;container.testcode_live@1",
   "sha256": {
-    "container-regeln.mjs": "0b4ef9018b97177b13e32531f0888c9df72ce89403795cc4338f108e14f4032d",
-    "container-beispiele.json": "5ca8082446499c640498479e2ec57e0b36dec65478ec4cd39712efc6c580ae80"
+    "container-regeln.mjs": "e50662f7f38b213fce0bede4806e861618d431450b0bfdba1b89628d4d77ce2a",
+    "container-beispiele.json": "03a6c90138f58323af1c4a5ab8b9e7bc1aa1f9cb697b1301a7b41599b7d48084"
   }
 }

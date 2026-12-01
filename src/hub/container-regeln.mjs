@@ -165,6 +165,27 @@ export function istBannerTag(tag, cv = null) {
   }
   return liste(tag?.parameter).some((p) => BEFEHL_SCHLUESSEL.has(klein(p?.key)) && ["default", "update"].includes(klein(p?.value)));
 }
+/**
+ * Name der Vorlage eines Vorlagen-Tags (Typ cvt_...), gelesen aus customTemplate der Version: Galerie-Vorlagen ueber
+ * galleryReference.galleryTemplateId, eigene ueber Container- und Vorlagen-Nummer. Die Erweiterung liefert den Typ
+ * direkt im Feld typ. null: kein Vorlagen-Tag, oder die Vorlage steht nicht in der gelesenen Version.
+ */
+export function vorlagenName(cv, tag) {
+  const typ = text(tag?.type);
+  if (!typ.startsWith("cvt_")) return null;
+  const v = liste(cv?.customTemplate).find((x) => typ === text(x?.typ) || typ === "cvt_" + text(x?.galleryReference?.galleryTemplateId) || typ === `cvt_${text(x?.containerId)}_${text(x?.templateId)}`);
+  return v ? text(v.name) : null;
+}
+/**
+ * FAST-Tag (FAST Script, FAST Conversion): der NAME DER VORLAGE enthaelt das ganze Wort FAST. Der Name des Tags zaehlt
+ * nie, er ist freier Text. Entscheidung Daniel, 01.12.2026: FAST ist von der Consent-Pruefung ausgenommen und darf nicht
+ * hinter Consent liegen. Auswertung dazu: docs/auswertungen/2026-12-01-fast-code-gelesen.md.
+ */
+const FAST_WORT = /(^|[^a-z0-9])fast([^a-z0-9]|$)/i;
+export function istFastTag(tag, cv) {
+  const name = vorlagenName(cv, tag);
+  return name !== null && FAST_WORT.test(name);
+}
 function pruefeDrittTag(e, regel, einstellung = {}) {
   const cv = kern(e?.web);
   if (!cv) return nichtPruefbar(regel, "Web-Container nicht gelesen");
@@ -172,6 +193,7 @@ function pruefeDrittTag(e, regel, einstellung = {}) {
   const t = [];
   for (const tag of aktiveTags(cv)) {
     if (istGoogleTyp(tag.type) || ausgenommen.has(text(tag.type)) || istBannerTag(tag, cv)) continue;
+    if (istFastTag(tag, cv)) continue;
     if (consentStatus(tag) !== "notset") continue;
     t.push(treffer(regel.schluessel, "web", cv, tag, "keine Einwilligungs-Einstellung am Tag (consentSettings nicht gesetzt)", { consent: "nicht gesetzt" }));
   }
@@ -302,6 +324,32 @@ function pruefeKaufDoppelt(e, regel) {
   return abschluss(regel, { treffer: t, unsicher: u });
 }
 
+// ───────────── Regel 7: FAST hinter Consent ─────────────
+function pruefeFastHinterConsent(e, regel) {
+  const cv = kern(e?.web);
+  if (!cv) return nichtPruefbar(regel, "Web-Container nicht gelesen");
+  const t = [], u = [];
+  let fast = 0;
+  for (const tag of aktiveTags(cv)) {
+    if (!text(tag.type).startsWith("cvt_")) continue;
+    const name = vorlagenName(cv, tag);
+    if (name === null) {
+      // Ohne Vorlagennamen ist nicht zu sagen, ob das ein FAST-Tag ist. Geraten wird nicht, auch nicht am Tag-Namen.
+      if (consentStatus(tag) === "needed") u.push(unsicherEintrag("web", tag, "Vorlage des Tags steht nicht in der gelesenen Version, der Vorlagenname ist unbekannt"));
+      continue;
+    }
+    if (!FAST_WORT.test(name)) continue;
+    fast++;
+    if (consentStatus(tag) === "needed") {
+      t.push(treffer(regel.schluessel, "web", cv, tag, "FAST-Tag verlangt eine zusaetzliche Einwilligung (consentSettings needed)", { vorlage: name, consent: consentListe(tag) }));
+      continue;
+    }
+    const hinweis = triggerMitConsentHinweis(cv, tag);
+    if (hinweis.length) u.push(unsicherEintrag("web", tag, `Ausloeser oder Sperre koennte an der Einwilligung haengen (${hinweis[0]})`));
+  }
+  return abschluss(regel, { treffer: t, unsicher: u, ohne: fast ? "eingehalten" : "nicht_anwendbar", grund: !t.length && !u.length && !fast ? "kein FAST-Tag im Web-Container" : null });
+}
+
 /**
  * Die Regeln. text, braucht, dringlichkeit, felder und nicht_pruefbar stehen wortgleich in der Wissensdatenbank
  * (agenten.regel.text und .wirkung); scripts/agenten/container-probe.mjs vergleicht beide.
@@ -312,9 +360,10 @@ export const CONTAINER_REGELN = [
     felder: ["tag.parameter", "tag.paused", "variable (Konstanten)"],
     nicht_pruefbar: "Die Test-Kennung kommt aus einer Variable, deren Wert erst zur Laufzeit feststeht, oder kein Container wurde gelesen." },
   { schluessel: "container.dritt_tag_ohne_einwilligung", version: 1, braucht: "container_web", dringlichkeit: "kritisch", pruefe: pruefeDrittTag,
-    text: "Im Web-Container hat ein aktives Tag, das nicht von Google stammt und kein Banner-Tag ist, keine Einwilligungs-Einstellung (consentSettings nicht gesetzt). Banner-Tag heisst: es feuert nur auf Consent Initialization, es setzt den Consent-Zustand (default oder update), oder es ist Custom HTML einer CMP ohne Pixel-Code und ohne fremdes Skript. Die Aussage gilt der Einstellung am Tag, nicht dem Senden.",
-    felder: ["tag.type", "tag.consentSettings", "tag.firingTriggerId", "tag.paused", "tag.parameter.html"],
-    nicht_pruefbar: "Der Web-Container wurde nicht gelesen." },
+    text: "Im Web-Container hat ein aktives Tag, das nicht von Google stammt, kein Banner-Tag und kein FAST-Tag ist, keine Einwilligungs-Einstellung (consentSettings nicht gesetzt). Banner-Tag heisst: es feuert nur auf Consent Initialization, es setzt den Consent-Zustand (default oder update), oder es ist Custom HTML einer CMP ohne Pixel-Code und ohne fremdes Skript. FAST-Tag heisst: der Name der Vorlage enthaelt das Wort FAST (FAST Script, FAST Conversion); der Name des Tags zaehlt nicht. Die Aussage gilt der Einstellung am Tag, nicht dem Senden.",
+    felder: ["tag.type", "tag.consentSettings", "tag.firingTriggerId", "tag.paused", "tag.parameter.html", "customTemplate.name"],
+    nicht_pruefbar: "Der Web-Container wurde nicht gelesen.",
+    begruendung: "FAST-Ausnahme: Entscheidung Daniel, 01.12.2026. Auswertung: docs/auswertungen/2026-12-01-fast-code-gelesen.md" },
   { schluessel: "container.conversion_id_text", version: 1, braucht: "container", dringlichkeit: "kritisch", pruefe: pruefeConversionId,
     text: "Ein aktives Google-Ads-Tag (Conversion, Remarketing, User-provided Data, auch im Server) hat als Conversion-ID einen festen Wert, der keine Nummer ist (erlaubt: mindestens 6 Ziffern, wahlweise mit AW- davor), oder die Conversion-ID ist leer.",
     felder: ["tag.type", "tag.parameter.conversionId", "variable (Konstanten)"],
@@ -331,6 +380,11 @@ export const CONTAINER_REGELN = [
     text: "Ein Kauf geht fuer dieselbe Plattform aus dem Browser-Container und aus dem Server-Container, und die gemeinsame Kennung fuer die Entdopplung fehlt: bei Meta die Ereignis-Kennung (event_id) auf einer der beiden Seiten, bei Google Ads die Bestellnummer (orderId) im Browser-Tag.",
     felder: ["tag.type", "tag.parameter (eventId, orderId, serverEventDataList)", "trigger (Name und Bedingungen)", "Web- und Server-Container"],
     nicht_pruefbar: "Der Server-Container wurde nicht gelesen, oder die Plattform (Microsoft) zeigt die Entdopplung nicht im Container." },
+  { schluessel: "container.fast_hinter_consent", version: 1, braucht: "container_web", dringlichkeit: "warnung", pruefe: pruefeFastHinterConsent,
+    text: "Im Web-Container verlangt ein aktives FAST-Tag eine zusaetzliche Einwilligung (consentSettings needed). FAST-Tag heisst: der Name der Vorlage enthaelt das Wort FAST (FAST Script, FAST Conversion); der Name des Tags zaehlt nicht. FAST darf nicht hinter Consent liegen. Die Regel meldet hoechstens eine Warnung, nie kritisch.",
+    felder: ["tag.type", "tag.consentSettings", "customTemplate.name", "trigger (Name und Bedingungen)"],
+    nicht_pruefbar: "Die Vorlage eines Tags mit Einwilligungs-Einstellung steht nicht in der gelesenen Version, ein Ausloeser oder eine Sperre eines FAST-Tags koennte an der Einwilligung haengen, oder der Web-Container wurde nicht gelesen.",
+    begruendung: "Entscheidung Daniel, 01.12.2026. Auswertung: docs/auswertungen/2026-12-01-fast-code-gelesen.md" },
 ];
 
 export const regelNachSchluessel = (schluessel) => CONTAINER_REGELN.find((r) => r.schluessel === schluessel) ?? null;

@@ -37,13 +37,17 @@ export interface HubRegel {
   text: string;
   felder: string[];
   nicht_pruefbar: string;
+  /** Reason recorded at the rule (e.g. a decision with its date and the evaluation it refers to). */
+  begruendung?: string;
 }
 
-/** Container version in the shape of the Tag Manager API (tag[], trigger[], variable[]). */
+/** Container version in the shape of the Tag Manager API (tag[], trigger[], variable[], customTemplate[]). */
 export interface HubContainer {
   tag: unknown[];
   trigger: unknown[];
   variable: unknown[];
+  /** Custom templates: API shape, or { typ: tag type id, name } as the extension supplies it. */
+  customTemplate?: unknown[];
 }
 
 export interface HubEingabe {
@@ -59,3 +63,5 @@ export function regelstand(): string;
 /** cv: the container (only its trigger list is read, to recognise own triggers of type consentInit by id). */
 export function istBannerTag(tag: unknown, cv?: { trigger: { triggerId: string; type: string }[] } | null): boolean;
 export function istGoogleTyp(typ: string): boolean;
+export function vorlagenName(cv: unknown, tag: unknown): string | null;
+export function istFastTag(tag: unknown, cv: unknown): boolean;

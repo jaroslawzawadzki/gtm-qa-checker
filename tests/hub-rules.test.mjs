@@ -22,11 +22,13 @@ function snapshot(cv, { paramsComplete = true } = {}) {
   (cv.variable ?? []).forEach((v, i) => { snap.variables[`v${i}`] = { kind: 'variable', id: `v${i}`, name: v.name, type: v.type, parameters: v.parameter ?? [], paramsComplete: true, raw: null }; });
   return snap;
 }
+/** Template names by tag type id, as the extension's store holds them (the Hub example carries them in customTemplate). */
+const vorlagen = (cv) => new Map((cv.tag ?? []).map((t) => [t.type, qa.vorlagenName(cv, t)]).filter(([, name]) => name !== null));
 const bsp = (id) => structuredClone(beispiele.find((b) => b.id === id).eingabe);
 const lint = (snap, settings = {}) => qa.runLint(snap, { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false, ...settings });
 
 test('same rule code as the Hub: the bundled copy gives every Hub example its expected result', () => {
-  assert.ok(beispiele.length >= 24);
+  assert.ok(beispiele.length >= 31);
   for (const b of beispiele) {
     const r = qa.wendeAn(qa.regelNachSchluessel(b.regel), b.eingabe);
     assert.deepEqual([r.zustand, r.treffer.length], [b.soll, b.soll_treffer], b.id);
@@ -36,8 +38,8 @@ test('same rule code as the Hub: the bundled copy gives every Hub example its ex
 test('rule state: bundled code, STAND.json and the list of rules agree', () => {
   assert.equal(qa.HUB_REGELSTAND, stand.regelstand);
   assert.equal(qa.HUB_REGELSTAND, qa.regelstand());
-  assert.equal(qa.CONTAINER_REGELN.length, 6);
-  assert.match(qa.HUB_REGELSTAND, /^container\.[a-z_]+@\d+(;container\.[a-z_]+@\d+){5}$/);
+  assert.equal(qa.CONTAINER_REGELN.length, 7);
+  assert.match(qa.HUB_REGELSTAND, /^container\.[a-z_]+@\d+(;container\.[a-z_]+@\d+){6}$/);
 });
 
 test('through the extension snapshot: one-container Hub examples give the same result as in the Hub', () => {
@@ -45,7 +47,7 @@ test('through the extension snapshot: one-container Hub examples give the same r
   for (const b of beispiele) {
     const { web, server } = b.eingabe;
     if (!web || server) continue; // two containers or server-only: see the next test
-    const r = qa.runHubRules(snapshot(web)).find((x) => x.regel === b.regel);
+    const r = qa.runHubRules(snapshot(web), vorlagen(web)).find((x) => x.regel === b.regel);
     // Locally the partner container is unknown: where the Hub example says "no server container", the preview cannot know that.
     const soll = b.regel === 'container.kauf_doppelt_ohne_entdopplung' ? 'nicht_pruefbar' : b.soll;
     assert.deepEqual([r.zustand, r.treffer.length], [soll, soll === 'nicht_pruefbar' ? 0 : b.soll_treffer], b.id);
@@ -68,8 +70,8 @@ test('not checkable instead of guessing: tags without loaded parameters', () => 
   assert.equal(voll.allFindings.find((f) => f.rule === 'hub:container.conversion_id_text').entities.length, 2);
   const leer = lint(snapshot(web, { paramsComplete: false }));
   const hub = leer.allFindings.filter((f) => qa.isHubRule(f.rule));
-  assert.equal(hub.length, 6);
-  assert.ok(hub.every((f) => f.severity === 'info' && /not checkable/i.test(f.title)), 'all six Hub rules must say "not checkable"');
+  assert.equal(hub.length, 7);
+  assert.ok(hub.every((f) => f.severity === 'info' && /not checkable/i.test(f.title)), 'all seven Hub rules must say "not checkable"');
   const nc = leer.allFindings.find((f) => f.rule === 'not-checkable');
   assert.deepEqual(nc.entities.map((e) => e.id).sort(), ['1', '2', '3']);
   assert.equal(leer.allFindings.filter((f) => f.severity !== 'info' && f.entities.some((e) => e.kind === 'tag') && !['tag-missing-trigger'].includes(f.rule)).length, 0, 'no rule may judge a tag it could not read');
@@ -118,6 +120,30 @@ test('consent exemption: by tag type id or template name, never by the tag name;
   const ohne = structuredClone(cv);
   delete ohne.tag[0].consentSettings;
   assert.equal(qa.runLint(snapshot(ohne), { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false }, { templates: new Map([['cvt_PIXEL', 'FAST Conversion']]) }).allFindings.some((x) => x.rule === 'consent-exempt-blocked'), false);
+});
+
+test('FAST, Hub and extension say the same: no consent suspicion for FAST; FAST behind consent is a warning from both', () => {
+  const run = (id) => { const web = bsp(id).web; return qa.runLint(snapshot(web), { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false }, { templates: vorlagen(web) }).allFindings; };
+  // FAST Script and FAST Conversion without consent settings: nothing about consent, from neither side.
+  const ohne = run('dritt-tag-richtig-fast');
+  assert.deepEqual(ohne.filter((f) => /dritt_tag|fast_hinter|consent-exempt/.test(f.rule)).map((f) => f.rule), []);
+  assert.ok(!ohne.find((f) => f.rule === 'consent-overview')?.entities.length, 'FAST tags are not part of the consent overview');
+  // FAST behind consent: the Hub rule and the extension rule both report it, both as a warning, on the same two tags.
+  const hinter = run('fast-consent-falsch-needed');
+  const hub = hinter.find((f) => f.rule === 'hub:container.fast_hinter_consent');
+  const eigen = hinter.find((f) => f.rule === 'consent-exempt-blocked');
+  assert.deepEqual([hub.severity, eigen.severity], ['warning', 'warning']);
+  assert.deepEqual(hub.entities.map((e) => e.id).sort(), eigen.entities.map((e) => e.id).sort());
+  assert.deepEqual(hub.entities.map((e) => e.id), ['1', '2']);
+  assert.ok(hub.details.some((d) => /Entscheidung Daniel, 01\.12\.2026/.test(d)), 'the reason recorded at the Hub rule is shown');
+  // FAST only in the tag name exempts nothing, on either side.
+  const nurName = run('dritt-tag-falsch-fast-nur-im-tagnamen');
+  assert.equal(nurName.find((f) => f.rule === 'hub:container.dritt_tag_ohne_einwilligung').entities.length, 2);
+  assert.equal(nurName.some((f) => f.rule === 'consent-exempt-blocked' || f.rule === 'hub:container.fast_hinter_consent'), false);
+  // Without template names the extension cannot know: the Hub rule says "not checkable", it does not guess from the tag name.
+  const web = bsp('fast-consent-falsch-needed').web;
+  const blind = qa.runHubRules(snapshot(web)).find((x) => x.regel === 'container.fast_hinter_consent');
+  assert.equal(blind.zustand, 'nicht_pruefbar');
 });
 
 test('SST server address findings are warnings, never critical', () => {

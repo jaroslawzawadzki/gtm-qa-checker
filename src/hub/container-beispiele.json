@@ -204,6 +204,65 @@
         "server": {
         "tag": [{ "tagId": "1", "name": "Anzeigen - purchase", "type": "cvt_EEEEE", "firingTriggerId": ["11"], "parameter": [{ "type": "template", "key": "uetTagId", "value": "00000000" }, { "type": "template", "key": "eventType", "value": "custom" }, { "type": "template", "key": "pageType", "value": "purchase" }] }],
         "trigger": [{ "triggerId": "11", "name": "DT - purchase", "type": "customEvent" }], "variable": [] } }
+    },
+    {
+      "id": "dritt-tag-richtig-fast", "regel": "container.dritt_tag_ohne_einwilligung", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Entscheidung Daniel, 01.12.2026: FAST ist von der Consent-Pruefung ausgenommen. Form wie Fall A: FAST Script (Galerie-Vorlage) und FAST Conversion (eigene Vorlage), beide ohne Einwilligungs-Einstellung",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Skript Basis", "type": "cvt_FFFFF", "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [] },
+                { "tagId": "2", "name": "Bestellung melden", "type": "cvt_123456789_7", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "wert", "value": "{{dlv - wert}}" }] }],
+        "trigger": [{ "triggerId": "10", "name": "Kauf", "type": "customEvent" }], "variable": [],
+        "customTemplate": [{ "templateId": "6", "name": "FAST Script", "galleryReference": { "galleryTemplateId": "FFFFF" } }, { "containerId": "123456789", "templateId": "7", "name": "FAST Conversion" }] }, "server": null }
+    },
+    {
+      "id": "dritt-tag-falsch-fast-nur-im-tagnamen", "regel": "container.dritt_tag_ohne_einwilligung", "art": "falsch", "soll": "verletzt", "soll_treffer": 2,
+      "soll_beleg": "Nachbau: der Name des Tags zaehlt nicht. Ein Tag, das FAST heisst, aber eine andere Vorlage nutzt, bleibt ein Dritt-Tag; ebenso eine Vorlage, in deren Namen FAST nur ein Wortteil ist",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "FAST - Pixel", "type": "cvt_HHHHH", "firingTriggerId": ["2147479553"], "parameter": [] },
+                { "tagId": "2", "name": "Fruehstueck", "type": "cvt_JJJJJ", "firingTriggerId": ["2147479553"], "parameter": [] }],
+        "trigger": [], "variable": [],
+        "customTemplate": [{ "templateId": "3", "name": "Pixel Vorlage", "galleryReference": { "galleryTemplateId": "HHHHH" } }, { "templateId": "4", "name": "Breakfast Tracker", "galleryReference": { "galleryTemplateId": "JJJJJ" } }] }, "server": null }
+    },
+    {
+      "id": "fast-consent-falsch-needed", "regel": "container.fast_hinter_consent", "art": "falsch", "soll": "verletzt", "soll_treffer": 2,
+      "soll_beleg": "Entscheidung Daniel, 01.12.2026: FAST darf nicht hinter Consent liegen. Nachbau: beide FAST-Tags verlangen eine zusaetzliche Einwilligung",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Skript Basis", "type": "cvt_FFFFF", "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "needed", "consentType": { "type": "list", "list": [{ "type": "template", "value": "ad_storage" }] } }, "parameter": [] },
+                { "tagId": "2", "name": "Bestellung melden", "type": "cvt_123456789_7", "firingTriggerId": ["10"], "consentSettings": { "consentStatus": "needed", "consentType": { "type": "list", "list": [{ "type": "template", "value": "ad_storage" }, { "type": "template", "value": "analytics_storage" }] } }, "parameter": [] }],
+        "trigger": [{ "triggerId": "10", "name": "Kauf", "type": "customEvent" }], "variable": [],
+        "customTemplate": [{ "templateId": "6", "name": "FAST Script", "galleryReference": { "galleryTemplateId": "FFFFF" } }, { "containerId": "123456789", "templateId": "7", "name": "FAST Conversion" }] }, "server": null }
+    },
+    {
+      "id": "fast-consent-richtig-ohne-einwilligung", "regel": "container.fast_hinter_consent", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Form wie Fall A: FAST Script ohne Einwilligungs-Einstellung, FAST Conversion mit der Angabe, dass keine zusaetzliche Einwilligung noetig ist",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Skript Basis", "type": "cvt_FFFFF", "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [] },
+                { "tagId": "2", "name": "Bestellung melden", "type": "cvt_123456789_7", "firingTriggerId": ["10"], "consentSettings": { "consentStatus": "notNeeded" }, "parameter": [] }],
+        "trigger": [{ "triggerId": "10", "name": "Kauf", "type": "customEvent" }], "variable": [],
+        "customTemplate": [{ "templateId": "6", "name": "FAST Script", "galleryReference": { "galleryTemplateId": "FFFFF" } }, { "containerId": "123456789", "templateId": "7", "name": "FAST Conversion" }] }, "server": null }
+    },
+    {
+      "id": "fast-consent-richtig-nur-tagname", "regel": "container.fast_hinter_consent", "art": "richtig", "soll": "nicht_anwendbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: ein Tag, das FAST heisst, aber eine andere Vorlage nutzt, ist kein FAST-Tag, auch wenn es eine Einwilligung verlangt",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "FAST - Pixel", "type": "cvt_HHHHH", "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "needed", "consentType": { "type": "list", "list": [{ "type": "template", "value": "ad_storage" }] } }, "parameter": [] }],
+        "trigger": [], "variable": [],
+        "customTemplate": [{ "templateId": "3", "name": "Pixel Vorlage", "galleryReference": { "galleryTemplateId": "HHHHH" } }] }, "server": null }
+    },
+    {
+      "id": "fast-consent-nicht-pruefbar-vorlage-fehlt", "regel": "container.fast_hinter_consent", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: die Vorlage des Tags steht nicht in der gelesenen Version. Ob es ein FAST-Tag ist, wird nicht am Tag-Namen geraten",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "FAST Script", "type": "cvt_FFFFF", "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "needed", "consentType": { "type": "list", "list": [{ "type": "template", "value": "ad_storage" }] } }, "parameter": [] }],
+        "trigger": [], "variable": [] }, "server": null }
+    },
+    {
+      "id": "fast-consent-nicht-pruefbar-ausloeser", "regel": "container.fast_hinter_consent", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: FAST Script ohne Einwilligungs-Einstellung, aber an einem Ausloeser, dessen Bedingung ein Ereignis der CMP nennt. Ob das FAST hinter Consent legt, ist am Container nicht zu entscheiden",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Skript Basis", "type": "cvt_FFFFF", "firingTriggerId": ["30"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [] }],
+        "trigger": [{ "triggerId": "30", "name": "CE - Zustimmung", "type": "customEvent", "customEventFilter": [{ "type": "equals", "parameter": [{ "type": "template", "key": "arg0", "value": "{{_event}}" }, { "type": "template", "key": "arg1", "value": "cmp_consent_given" }] }] }], "variable": [],
+        "customTemplate": [{ "templateId": "6", "name": "FAST Script", "galleryReference": { "galleryTemplateId": "FFFFF" } }] }, "server": null }
     }
   ]
 }

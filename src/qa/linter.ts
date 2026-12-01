@@ -86,7 +86,7 @@ export function runLint(snap: Snapshot, settings: Settings, opts: LintOptions = 
 
   const sst = analyzeSst(ctx);
   for (const r of sst.inventory?.routes ?? []) ctx.sstRouted.add(r.tag.id);
-  let findings = [...ALL_RULES.flatMap((rule) => rule(ctx)), ...sst.findings, ...hubFindings(snap)];
+  let findings = [...ALL_RULES.flatMap((rule) => rule(ctx)), ...sst.findings, ...hubFindings(snap, ctx.templates)];
   const notLoaded = tags.filter((x) => !x.paused && !x.paramsComplete);
   if (notLoaded.length) {
     findings.push({

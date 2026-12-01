@@ -6,4 +6,4 @@ export { HUB_REGELSTAND, hubFindings, runHubRules, snapshotToApi, isHubRule } fr
 export { isPiiParameterName } from '../src/qa/rules';
 export { DEFAULT_SETTINGS } from '../src/shared/storage';
 export { setLang } from '../src/i18n';
-export { CONTAINER_REGELN, wendeAn, regelNachSchluessel, regelstand } from '../src/hub/container-regeln.mjs';
+export { CONTAINER_REGELN, wendeAn, regelNachSchluessel, regelstand, vorlagenName } from '../src/hub/container-regeln.mjs';

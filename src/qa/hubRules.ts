@@ -1,8 +1,8 @@
-// Runs the six Tracking Hub container rules on a snapshot, with the SAME rule code as the Hub
+// Runs the Tracking Hub container rules (seven since 2026-12-01) on a snapshot, with the SAME rule code as the Hub
 // (src/hub/container-regeln.mjs is a verbatim copy, see scripts/hub-sync.mjs). This file only converts the
 // extension's normalized snapshot into the Tag Manager API shape the Hub rules read, and their result into findings.
 //
-// The local result is a preview. Binding is the Hub's result. All six rules are drafts ("Testentwurf"): a hit is a
+// The local result is a preview. Binding is the Hub's result. All rules are drafts ("Testentwurf"): a hit is a
 // suspicion, never "critical", until Daniel or Jaro have released the rule in the Hub.
 import { CONTAINER_REGELN, regelstand, wendeAn, type HubContainer, type HubEingabe, type HubErgebnis } from '../hub/container-regeln.mjs';
 import type { GtmCondition, GtmParameter, GtmTag, Snapshot } from '../shared/types';
@@ -47,8 +47,10 @@ const parameter = (p: GtmParameter): ApiParameter => ({ type: p.type, key: p.key
 const condition = (c: GtmCondition) => ({ type: c.op, negate: c.negate, parameter: [{ key: 'arg0', value: c.left }, { key: 'arg1', value: c.right }] });
 
 /** The snapshot as a container version in the Tag Manager API shape (ids stay ids, nothing is matched by name). */
-export function snapshotToApi(snap: Snapshot): HubContainer {
+export function snapshotToApi(snap: Snapshot, templates: Map<string, string> = new Map()): HubContainer {
   return {
+    // Template names by tag type id (cvt_…). The Hub rules recognise FAST by the template name, never by the tag name.
+    customTemplate: [...templates].map(([typ, name]) => ({ typ, name })),
     tag: Object.values(snap.tags).map((x) => ({
       tagId: x.id,
       name: x.name,
@@ -84,19 +86,19 @@ export function hubNotCheckableReason(snap: Snapshot): string | null {
 }
 
 /** Raw Hub results for a snapshot (one container: the partner container is unknown locally). */
-export function runHubRules(snap: Snapshot): HubErgebnis[] {
+export function runHubRules(snap: Snapshot, templates: Map<string, string> = new Map()): HubErgebnis[] {
   const reason = hubNotCheckableReason(snap);
   if (reason) return CONTAINER_REGELN.map((r) => ({ regel: r.schluessel, version: r.version, zustand: 'nicht_pruefbar' as const, treffer: [], unsicher: [], grund: reason }));
-  const api = snapshotToApi(snap);
+  const api = snapshotToApi(snap, templates);
   const eingabe: HubEingabe = isServerContainer(Object.values(snap.tags)) ? { web: null, server: api } : { web: api, server: null };
   return CONTAINER_REGELN.map((r) => wendeAn(r, eingabe));
 }
 
 /** Hub results as findings. Hits are warnings (suspicion), "not checkable" is info; fulfilled rules produce nothing. */
-export function hubFindings(snap: Snapshot): Finding[] {
+export function hubFindings(snap: Snapshot, templates: Map<string, string> = new Map()): Finding[] {
   const findings: Finding[] = [];
   const refOf = (id: string | null, name: string): EntityRef => ({ kind: 'tag', id: id ?? '', name: id && snap.tags[id] ? snap.tags[id].name : name });
-  for (const e of runHubRules(snap)) {
+  for (const e of runHubRules(snap, templates)) {
     const regel = CONTAINER_REGELN.find((r) => r.schluessel === e.regel)!;
     const short = e.regel.replace(/^container\./, '');
     if (e.zustand === 'verletzt') {
@@ -107,7 +109,9 @@ export function hubFindings(snap: Snapshot): Finding[] {
         title: t('hit', { rule: short, count: e.treffer.length }),
         message: t('hitMessage', { text: regel.text, state: `${e.regel}@${e.version}` }),
         entities: e.treffer.map((x) => refOf(x.tag_id, x.tag)),
-        details: [...e.treffer.map((x) => `${x.tag} [${x.typ}]: ${x.grund}`), ...e.unsicher.map((x) => `${x.tag} [${x.typ}]: ${t('uncertain', { reason: x.grund })}`)],
+        details: [...e.treffer.map((x) => `${x.tag} [${x.typ}]: ${x.grund}`), ...e.unsicher.map((x) => `${x.tag} [${x.typ}]: ${t('uncertain', { reason: x.grund })}`),
+          // The reason recorded at the rule in the Hub (e.g. a decision and the evaluation it refers to), verbatim.
+          ...(regel.begruendung ? [regel.begruendung] : [])],
       });
     } else if (e.zustand === 'nicht_pruefbar') {
       findings.push({
