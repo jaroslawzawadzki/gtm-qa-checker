@@ -1,4 +1,5 @@
 // "QA" tab: pick a scope, run the linter, browse findings by severity.
+import { hubSync, hubSyncState } from '../../qa/hubMarksService';
 import { isHubRule } from '../../qa/hubRules';
 import { countSeverities, type LintResult } from '../../qa/linter';
 import type { Finding, Fix, Severity } from '../../qa/rules';
@@ -258,18 +259,28 @@ export class QaTab {
           {
             class: 'btn primary small',
             onClick: async () => {
-              await addSuppression({
-                rule: f.rule,
-                findingKey: f.key,
-                entities: f.entities.map(entityKey),
-                // Ids only make sense inside one container; an exception for all containers stays name-based.
-                entityIds: scope.value === 'container' ? f.entities.map(entityIdKey) : undefined,
-                containerId: scope.value === 'container' ? context.containerId : undefined,
-                publicId: scope.value === 'container' ? context.publicId : undefined,
-                title: f.title,
-                reason: reason.value.trim() || undefined,
-              });
               const why = reason.value.trim();
+              // With the Hub switch on a marking is a verdict for everybody and needs its reason.
+              if (hubSyncState.on && !why) {
+                this.setStatus(t('hubReasonNeeded'), false);
+                return;
+              }
+              // A Hub rule cannot be hidden locally (the Hub result is binding): its marking goes to the Hub only.
+              if (!isHubRule(f.rule)) {
+                await addSuppression({
+                  rule: f.rule,
+                  findingKey: f.key,
+                  entities: f.entities.map(entityKey),
+                  // Ids only make sense inside one container; an exception for all containers stays name-based.
+                  entityIds: scope.value === 'container' ? f.entities.map(entityIdKey) : undefined,
+                  containerId: scope.value === 'container' ? context.containerId : undefined,
+                  publicId: scope.value === 'container' ? context.publicId : undefined,
+                  title: f.title,
+                  reason: why || undefined,
+                });
+              }
+              // To the Hub's knowledge base (only with the switch on; without a connection it waits in the outbox).
+              const hub = await hubSync.mark({ container: context.publicId, finding: f, verdict: 'wrong', reason: why });
               // Same record as the Preview feedback, for the shared database later.
               await addFeedback({ source: 'qa', verdict: 'wrong', kind: f.rule, publicId: context.publicId, finding: f.title, reason: why || undefined });
               const taught =
@@ -284,7 +295,7 @@ export class QaTab {
                 ));
               await this.ctl.reapplyExceptions();
               if (this.ctl.lastLint) this.renderResult(this.ctl.lastLint);
-              this.setStatus(taught ? t('excSavedTaught') : t('excSaved'), true);
+              this.setStatus(`${taught ? t('excSavedTaught') : t('excSaved')}${hub.queued ? ` ${hub.sent ? t('hubSent') : t('hubWaiting')}` : ''}`, true);
             },
           },
           t('excSave'),
@@ -307,7 +318,7 @@ export class QaTab {
         h(
           'ul',
           { class: 'list' },
-          ...r.hidden.map(({ finding, suppressions }) =>
+          ...r.hidden.map(({ finding, suppressions, remote }) =>
             h(
               'li',
               {},
@@ -318,9 +329,11 @@ export class QaTab {
                 h(
                   'div',
                   { class: 'small muted' },
-                  suppressions
-                    .map((s) => `${s.containerId ? t('ctxContainer', { id: s.publicId ?? s.containerId }) : t('allContainers')}${s.reason ? ` – ${s.reason}` : ''}`)
-                    .join('; '),
+                  [
+                    ...suppressions.map((s) => `${s.containerId ? t('ctxContainer', { id: s.publicId ?? s.containerId }) : t('allContainers')}${s.reason ? ` – ${s.reason}` : ''}`),
+                    // From the Hub's knowledge base: who marked it, when and why.
+                    ...(remote ?? []).map((n) => t(n.art === 'ausnahme' ? 'hubHiddenException' : 'hubHiddenVerdict', { who: n.wer, when: n.wann ? new Date(n.wann).toLocaleDateString() : '?', why: n.warum })),
+                  ].join('; '),
                 ),
               ),
               h(
@@ -329,6 +342,9 @@ export class QaTab {
                   class: 'btn small',
                   onClick: async () => {
                     for (const s of suppressions) await removeException('suppression', s.id);
+                    // A marking from the Hub is taken back with a new verdict ("it is an error"), never overwritten.
+                    // A released exception is ended in the Hub, not here.
+                    if (remote?.some((n) => n.art === 'urteil')) await hubSync.mark({ container: this.ctl.store.context.publicId, finding, verdict: 'correct' });
                     await this.ctl.reapplyExceptions();
                     if (this.ctl.lastLint) this.renderResult(this.ctl.lastLint);
                   },
@@ -400,9 +416,10 @@ export class QaTab {
         ? h('div', { class: 'chips' }, ...f.entities.map((e) => h('span', { class: 'chip', title: kindLabel(e.kind) }, e.name)))
         : null,
       fixes.length ? this.renderFixes(fixes) : details.length ? h('pre', { class: 'params' }, details.join('\n')) : null,
-      // No local "not an error" for Hub rules: their exceptions are released in the Hub, and the Hub result is binding.
-      isHubRule(f.rule) ? null : h('button', { class: 'btn small', onClick: () => ((form.hidden = !form.hidden), form.hidden || form.querySelector('textarea')?.focus()) }, t('notAnError')),
-      isHubRule(f.rule) ? null : form,
+      // No LOCAL "not an error" for Hub rules: the Hub result is binding. With the Hub switch on the marking goes to
+      // the Hub as a verdict, so the button is offered for Hub rules too.
+      isHubRule(f.rule) && !hubSyncState.on ? null : h('button', { class: 'btn small', onClick: () => ((form.hidden = !form.hidden), form.hidden || form.querySelector('textarea')?.focus()) }, t('notAnError')),
+      isHubRule(f.rule) && !hubSyncState.on ? null : form,
     );
   }
 }

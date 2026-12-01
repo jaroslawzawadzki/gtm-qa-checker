@@ -10,6 +10,7 @@ import { h } from '../content/panel/dom';
 import { BRAND_MARK_SVG, installFonts } from '../content/panel/styles';
 import { defineMessages, getLang, isLang, setLang } from '../i18n';
 import type { LlmResponse, RuntimeMsg } from '../shared/messages';
+import { hubSync } from '../shared/hubSyncInstance';
 import { addAiRule, addFeedback, loadExceptions } from '../shared/exceptions';
 import { loadPreviewQa, previewQaKey, type MarkCounts, type PreviewQa } from '../shared/previewQa';
 import { loadSettings } from '../shared/storage';
@@ -665,6 +666,14 @@ class PreviewAuditor {
       finding: n.text,
       fix: n.fix,
       reason: reason || undefined,
+    });
+    // The same thumb as a verdict in the Hub's knowledge base (only with the Hub switch on). A Preview note has no
+    // Hub rule: it goes under the extension's own rule key (preview-live-<kind> / preview-ai), per event and tag.
+    await hubSync.mark({
+      container: this.publicId ?? undefined,
+      finding: { rule: n.source === 'ai' ? 'preview-ai' : `preview-live-${n.kind ?? 'note'}`, key: eventName(n.event), severity: n.severity, title: n.text, message: '', entities: n.tag ? [{ kind: 'tag', id: n.tag, name: n.tag }] : [], details: [] },
+      verdict,
+      reason: reason || (verdict === 'wrong' ? n.text : ''),
     });
     if (teach && reason) {
       const params = { finding: n.text, tag: n.tag ? ` (tag "${n.tag}")` : '', event: eventName(n.event), reason };

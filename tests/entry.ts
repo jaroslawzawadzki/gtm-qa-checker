@@ -8,5 +8,8 @@ export { DEFAULT_SETTINGS } from '../src/shared/storage';
 export { extractEntities } from '../src/adapters/gtmApiAdapter';
 export { GtmStore } from '../src/content/store';
 export { APPROVED_HUB_RULES } from '../src/qa/hubRules';
+export { applyHubMarkings, findingMarks } from '../src/qa/hubMarks';
+export { HubSync, HubError, fetchTransport, PENDING } from '../src/shared/hubSync';
+export { regelSchluessel, abdrueckeAus, meldung } from '../src/hub/markierungen.mjs';
 export { setLang } from '../src/i18n';
 export { CONTAINER_REGELN, wendeAn, regelNachSchluessel, regelstand, vorlagenName } from '../src/hub/container-regeln.mjs';

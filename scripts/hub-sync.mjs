@@ -15,6 +15,8 @@ import { resolve } from 'node:path';
 const DATEIEN = {
   'container-regeln.mjs': 'backend-n8n/agenten/container-regeln.mjs',
   'container-beispiele.json': 'backend-n8n/agenten/fixtures/container-beispiele.json',
+  // Markings ("not an error", thumbs) as verdicts in the Hub: the logic both sides must agree on.
+  'markierungen.mjs': 'backend-n8n/agenten/markierungen.mjs',
 };
 const ZIEL = resolve('src/hub');
 const sha = (pfad) => createHash('sha256').update(readFileSync(pfad)).digest('hex');

@@ -29,6 +29,8 @@ export interface Finding {
   details: string[];
   /** Concrete fixes per element (e.g. the name it should have), shown as a "How to fix" list. */
   fixes?: Fix[];
+  /** Hub rule hits behind this finding: tag id and the Hub's fingerprint of the fact (for markings in the Hub). */
+  hubTreffer?: { tag_id: string | null; abdruck: string }[];
 }
 
 export interface Fix {

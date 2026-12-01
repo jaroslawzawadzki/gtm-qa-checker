@@ -789,6 +789,7 @@ export class Panel {
     const markersNaming = h('input', { type: 'checkbox', checked: !s.markersHideNaming }) as HTMLInputElement;
     const guide = h('input', { type: 'checkbox', checked: s.settingsGuide }) as HTMLInputElement;
     const previewAi = h('input', { type: 'checkbox', checked: s.previewAutoAi }) as HTMLInputElement;
+    const hubSyncBox = h('input', { type: 'checkbox', checked: s.hubSync === true }) as HTMLInputElement;
     const exempt = h('input', { type: 'text', value: s.consentExempt.join(', ') }) as HTMLInputElement;
 
     const language = h(
@@ -822,6 +823,7 @@ export class Panel {
         markersHideNaming: !markersNaming.checked,
         settingsGuide: guide.checked,
         previewAutoAi: previewAi.checked,
+        hubSync: hubSyncBox.checked,
         consentExempt: exempt.value.split(',').map((x) => x.trim()).filter(Boolean),
       });
       this.flash(status, t('saved'), true);
@@ -860,6 +862,7 @@ export class Panel {
         h('label', { class: 'inline' }, markersNaming, ` ${t('markersNaming')}`),
         h('label', { class: 'inline' }, guide, ` ${t('settingsGuide')}`),
         h('label', { class: 'inline' }, previewAi, ` ${t('previewAutoAi')}`),
+        h('label', { class: 'inline' }, hubSyncBox, ` ${t('hubSyncSetting')}`),
         h('label', {}, t('namingPattern')), naming,
         h('label', {}, t('expectedSgtm')), sgtmUrl,
         h('label', {}, t('consentExempt')), exempt,

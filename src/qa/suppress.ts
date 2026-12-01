@@ -17,6 +17,8 @@ export const entityIdKey = (e: Pick<EntityRef, 'kind' | 'id'>) => `${e.kind}:${e
 export interface HiddenFinding {
   finding: Finding;
   suppressions: Suppression[];
+  /** Hidden by the Hub's knowledge base (a colleague's marking or a released exception): who, when, why. */
+  remote?: { art: 'urteil' | 'ausnahme'; wer: string; wann: string | null; warum: string; bis?: string | null }[];
 }
 
 /**

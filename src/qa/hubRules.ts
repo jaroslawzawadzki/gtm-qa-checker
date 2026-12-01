@@ -122,6 +122,7 @@ export function hubFindings(snap: Snapshot, templates: Map<string, string> = new
         title: t('hit', { rule: short, count: e.treffer.length }),
         message: t('hitMessage', { text: regel.text, state: `${e.regel}@${e.version}` }),
         entities: e.treffer.map((x) => refOf(x.tag_id, x.tag)),
+        hubTreffer: e.treffer.map((x) => ({ tag_id: x.tag_id, abdruck: x.abdruck })),
         details: [...e.treffer.map((x) => `${x.tag} [${x.typ}]: ${x.grund}`), ...e.unsicher.map((x) => `${x.tag} [${x.typ}]: ${t('uncertain', { reason: x.grund })}`),
           // The reason recorded at the rule in the Hub (e.g. a decision and the evaluation it refers to), verbatim.
           ...(regel.begruendung ? [regel.begruendung] : [])],

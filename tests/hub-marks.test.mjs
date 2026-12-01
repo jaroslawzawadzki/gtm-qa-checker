@@ -1,0 +1,173 @@
+// Markings to the Hub's knowledge base and back (2026-12-01). The Hub side (database functions, nightly check) is
+// tested in the Hub repository (scripts/agenten/container-probe.mjs, section 9b) with the SAME module
+// src/hub/markierungen.mjs. Here: what the extension sends, what it does without a connection, and what a second
+// user sees. The "Hub" in these tests is a small stand-in that keeps verdicts the way the Hub's view does
+// (the latest verdict per container, rule and fact fingerprint counts).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as qa from './.build/qa.mjs';
+
+qa.setLang('en');
+const beispiele = JSON.parse(readFileSync('src/hub/container-beispiele.json', 'utf8')).beispiele;
+/** A Hub example as an export: a real export carries a variableId on every variable (the Hub examples leave it out). */
+const web = (id) => {
+  const v = structuredClone(beispiele.find((b) => b.id === id).eingabe.web);
+  return { ...v, variable: (v.variable ?? []).map((x, i) => ({ variableId: String(100 + i), ...x })), builtInVariable: [] };
+};
+const p = (key, value) => ({ type: 'template', key, value });
+
+/** Lint result of a container, loaded through the extension's real adapter and store. */
+function lintOf(version) {
+  const store = new qa.GtmStore();
+  store.ingest(qa.extractEntities({ exportFormatVersion: 2, containerVersion: { containerVersionId: '7', ...version } }), null, 'test');
+  return qa.runLint(store.snapshots.get('import:test'), { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false }, { templates: store.templates });
+}
+/** Stand-in for the Hub: keeps verdicts, answers like agenten_markierung_melden / agenten_markierungen_lesen. */
+function hub() {
+  const state = { online: true, an: true, urteile: [], seen: new Set(), calls: [] };
+  const transport = {
+    async rpc(name, args) {
+      state.calls.push(name);
+      if (!state.online) throw new qa.HubError('no connection', 0);
+      if (name === 'agenten_markierung_melden') {
+        if (!state.an) throw new qa.HubError('Markierungen sind ausgeschaltet', 400, '55000');
+        if (args.p_begruendung === 'REFUSE') throw new qa.HubError('einen kritischen Befund beurteilt nur ein Freigeber', 403, '42501');
+        if (state.seen.has(args.p_markierung_id)) return { neu: false };
+        state.seen.add(args.p_markierung_id);
+        state.urteile.push({ ...args, wer: state.user, wann: new Date(1764590000000 + state.urteile.length * 1000).toISOString() });
+        return { neu: true };
+      }
+      if (name === 'agenten_markierungen_lesen') {
+        if (!state.an) return { an: false, markierungen: [] };
+        const latest = new Map();
+        for (const u of state.urteile.filter((x) => x.p_container === args.p_container)) for (const a of u.p_abdruecke) latest.set(`${u.p_regel}|${a}`, { u, a });
+        return { an: true, markierungen: [...latest.values()].filter(({ u }) => u.p_ergebnis === 'widerlegt').map(({ u, a }) => ({ art: 'urteil', regel: u.p_regel, abdruck: a, wer: u.wer, wann: u.wann, warum: u.p_begruendung, von_freigeber: false })) };
+      }
+      throw new Error(`unexpected call ${name}`);
+    },
+  };
+  return { state, transport };
+}
+/** One user's extension: own local storage, own switch, the shared Hub. */
+function user(h, name, { enabled = true } = {}) {
+  const mem = new Map();
+  let n = 0;
+  const sync = new qa.HubSync({ enabled: () => enabled, transport: { rpc: (a, b) => ((h.state.user = name), h.transport.rpc(a, b)) }, store: { get: async (k) => mem.get(k), set: async (k, v) => void mem.set(k, v) }, now: () => 1764590000000 + n, random: () => `${name}${n++}abcdef` });
+  const view = async (container, version) => qa.applyHubMarkings(lintOf(version), (await sync.fetch(container)).markings);
+  return { sync, mem, view };
+}
+const HUB_RULE = 'hub:container.conversion_id_text';
+const find = (r, rule) => r.findings.find((f) => f.rule === rule);
+const hiddenOf = (r, rule) => r.hidden.find((x) => x.finding.rule === rule);
+
+test('walk-through: user A marks a Hub finding, user B at the same container no longer sees it, with who, when and why', async () => {
+  const h = hub();
+  const a = user(h, 'anna@example.invalid');
+  const b = user(h, 'ben@example.invalid');
+  const container = web('conversion-id-falsch-text');
+  // Before: both see the finding.
+  assert.equal(find(await b.view('GTM-TESTAA', container), HUB_RULE).entities.length, 2);
+  // 1. A marks it "not an error".
+  const f = find(await a.view('GTM-TESTAA', container), HUB_RULE);
+  const sent = await a.sync.mark({ container: 'GTM-TESTAA', finding: f, verdict: 'wrong', reason: 'test account, intended' });
+  assert.deepEqual([sent.queued, sent.sent, (await a.sync.outbox()).length], [true, true, 0]);
+  const u = h.state.urteile[0];
+  assert.deepEqual([u.p_container, u.p_regel, u.p_ergebnis, u.p_begruendung, u.p_abdruecke.length, u.p_details.tag_ids], ['GTM-TESTAA', 'container.conversion_id_text', 'widerlegt', 'test account, intended', 2, ['1', '2']]);
+  assert.deepEqual(u.p_abdruecke, f.hubTreffer.map((x) => x.abdruck).sort(), 'the fingerprints are the ones the Hub rule code computed');
+  // 2. B opens the same container: the finding is hidden, with the note.
+  const beiB = await b.view('GTM-TESTAA', container);
+  assert.equal(find(beiB, HUB_RULE), undefined);
+  assert.deepEqual(hiddenOf(beiB, HUB_RULE).remote, [{ art: 'urteil', wer: 'anna@example.invalid', wann: u.wann, warum: 'test account, intended', bis: null }]);
+  // and A herself after a reload.
+  assert.equal(find(await a.view('GTM-TESTAA', container), HUB_RULE), undefined);
+  // Counter-examples: another container, and the same container after the fact changed, show the finding.
+  assert.equal(find(await b.view('GTM-TESTBB', container), HUB_RULE).entities.length, 2);
+  const changed = structuredClone(container);
+  changed.tag[0].consentSettings = { consentStatus: 'needed', consentType: { type: 'list', list: [{ type: 'template', value: 'ad_storage' }] } };
+  assert.deepEqual(find(await b.view('GTM-TESTAA', changed), HUB_RULE).entities.map((e) => e.id), ['1'], 'the changed tag is a new fact; the unchanged one stays hidden');
+  // B takes it back ("it is an error"): visible again for everybody, nothing overwritten.
+  await b.sync.mark({ container: 'GTM-TESTAA', finding: hiddenOf(beiB, HUB_RULE).finding, verdict: 'correct' });
+  assert.equal(find(await a.view('GTM-TESTAA', container), HUB_RULE).entities.length, 2);
+  assert.equal(h.state.urteile.length, 2);
+});
+
+test('own rules of the extension go to the Hub under the extension\'s rule key, per element', async () => {
+  const h = hub();
+  const a = user(h, 'anna@example.invalid');
+  const b = user(h, 'ben@example.invalid');
+  const container = { tag: [{ tagId: '1', name: 'Old tag', type: 'html', paused: true, firingTriggerId: ['2147479553'], parameter: [p('html', '<script></script>')] }, { tagId: '2', name: 'Other', type: 'html', paused: true, firingTriggerId: ['2147479553'], parameter: [p('html', '<script></script>')] }], trigger: [], variable: [], builtInVariable: [] };
+  const f = find(await a.view('GTM-TESTAA', container), 'tag-paused');
+  await a.sync.mark({ container: 'GTM-TESTAA', finding: f, entities: [f.entities[0]], verdict: 'wrong', reason: 'kept on purpose' });
+  assert.equal(h.state.urteile[0].p_regel, 'extension.tag-paused');
+  assert.equal(qa.regelSchluessel('tag-paused'), 'extension.tag-paused');
+  assert.deepEqual(find(await b.view('GTM-TESTAA', container), 'tag-paused').entities.map((e) => e.id), ['2'], 'only the marked element is hidden for the second user');
+});
+
+test('without a connection: the marking waits in the outbox, stays hidden for its author, and is handed in once later', async () => {
+  const h = hub();
+  const a = user(h, 'anna@example.invalid');
+  const b = user(h, 'ben@example.invalid');
+  const container = web('conversion-id-falsch-text');
+  h.state.online = false;
+  const f = find(await a.view('GTM-TESTAA', container), HUB_RULE);
+  const r = await a.sync.mark({ container: 'GTM-TESTAA', finding: f, verdict: 'wrong', reason: 'intended' });
+  assert.deepEqual([r.queued, r.sent, (await a.sync.outbox()).length, h.state.urteile.length], [true, false, 1, 0]);
+  // For the author the finding is already hidden (marked "not sent yet"); the colleague cannot know yet.
+  assert.equal(hiddenOf(await a.view('GTM-TESTAA', container), HUB_RULE).remote[0].wer, qa.PENDING);
+  h.state.online = true;
+  assert.equal(find(await b.view('GTM-TESTAA', container), HUB_RULE).entities.length, 2);
+  // Later: handed in, exactly once, also when flush runs twice or the Hub got it but the answer was lost.
+  assert.deepEqual(await a.sync.flush(), { sent: 1, left: 0, refused: 0, lastError: undefined });
+  assert.deepEqual(await a.sync.flush(), { sent: 0, left: 0, refused: 0, lastError: undefined });
+  assert.equal(h.state.urteile.length, 1);
+  assert.equal(find(await b.view('GTM-TESTAA', container), HUB_RULE), undefined);
+  // The colleague, offline later, still has the last known state.
+  h.state.online = false;
+  assert.equal(find(await b.view('GTM-TESTAA', container), HUB_RULE), undefined);
+});
+
+test('a marking the Hub refuses (critical finding, not a releaser) leaves the outbox and is kept as refused', async () => {
+  const h = hub();
+  const a = user(h, 'anna@example.invalid');
+  const f = find(await a.view('GTM-TESTAA', web('conversion-id-falsch-text')), HUB_RULE);
+  const r = await a.sync.mark({ container: 'GTM-TESTAA', finding: f, verdict: 'wrong', reason: 'REFUSE' });
+  assert.deepEqual([r.sent, (await a.sync.outbox()).length, (await a.sync.rejected()).length], [false, 0, 1]);
+  assert.match((await a.sync.rejected())[0].lastError, /Freigeber/);
+});
+
+test('switch off (default): nothing is sent, fetched or queued, and the result is unchanged', async () => {
+  assert.equal(qa.DEFAULT_SETTINGS.hubSync, false);
+  const h = hub();
+  const on = user(h, 'anna@example.invalid');
+  const off = user(h, 'ben@example.invalid', { enabled: false });
+  const container = web('conversion-id-falsch-text');
+  const f = find(await on.view('GTM-TESTAA', container), HUB_RULE);
+  await on.sync.mark({ container: 'GTM-TESTAA', finding: f, verdict: 'wrong', reason: 'intended' });
+  const calls = h.state.calls.length;
+  const r = await off.sync.mark({ container: 'GTM-TESTAA', finding: f, verdict: 'wrong', reason: 'x' });
+  assert.deepEqual([r.queued, r.sent, off.mem.size, h.state.calls.length], [false, false, 0, calls]);
+  assert.equal(find(await off.view('GTM-TESTAA', container), HUB_RULE).entities.length, 2, 'with the switch off the team\'s marking is not applied');
+  assert.equal(h.state.calls.length, calls);
+  // Hub switch off on the Hub side: the marking waits, nothing is lost.
+  h.state.an = false;
+  const waits = await on.sync.mark({ container: 'GTM-TESTBB', finding: f, verdict: 'wrong', reason: 'intended' });
+  assert.deepEqual([waits.sent, (await on.sync.outbox()).length], [false, 1]);
+});
+
+test('a marking without a reason or without a container id is not queued', async () => {
+  const h = hub();
+  const a = user(h, 'anna@example.invalid');
+  const f = find(await a.view('GTM-TESTAA', web('conversion-id-falsch-text')), HUB_RULE);
+  assert.deepEqual([(await a.sync.mark({ container: 'GTM-TESTAA', finding: f, verdict: 'wrong', reason: '' })).queued, (await a.sync.mark({ container: undefined, finding: f, verdict: 'wrong', reason: 'x' })).queued, (await a.sync.outbox()).length], [false, false, 0]);
+});
+
+test('transport: the Hub login session is used at call time, no session means "not logged in", errors keep their code', async () => {
+  const seen = [];
+  const fake = async (url, init) => { seen.push({ url, headers: init.headers, body: JSON.parse(init.body) }); return { ok: false, status: 403, json: async () => ({ code: '42501', message: 'einen kritischen Befund beurteilt nur ein Freigeber' }) }; };
+  await assert.rejects(qa.fetchTransport(async () => null, fake).rpc('agenten_markierungen_lesen', {}), (e) => e instanceof qa.HubError && e.status === 401);
+  assert.equal(seen.length, 0, 'without a session nothing leaves the browser');
+  await assert.rejects(qa.fetchTransport(async () => ({ url: 'https://hub.example.invalid/', apikey: 'public-key', accessToken: 'session-token' }), fake).rpc('agenten_markierungen_lesen', { p_container: 'GTM-TESTAA' }), (e) => e.code === '42501' && e.status === 403);
+  assert.deepEqual([seen[0].url, seen[0].headers.Authorization, seen[0].headers.apikey, seen[0].body], ['https://hub.example.invalid/rest/v1/rpc/agenten_markierungen_lesen', 'Bearer session-token', 'public-key', { p_container: 'GTM-TESTAA' }]);
+  await assert.rejects(qa.fetchTransport(async () => ({ url: 'https://hub.example.invalid', apikey: 'k', accessToken: 't' }), async () => { throw new TypeError('failed to fetch'); }).rpc('x', {}), (e) => e.status === 0);
+});

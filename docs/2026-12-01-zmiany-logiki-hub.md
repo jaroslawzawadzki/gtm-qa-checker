@@ -68,7 +68,19 @@ tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testo
     nie zgłasza, bo taki tag się uruchamia.
 26. **Reguły Huba dla kontenera web nic nie mówią przy kontenerze serwera** (`hubRules.ts`): zamiast „nie da się
     sprawdzić: nie wczytano kontenera web” nie ma znaleziska.
-27. **Testy** (`tests/`, `npm test`): 24 testy; `tests/field-findings.test.mjs` idzie przez prawdziwy adapter i store,
+28. **Oznaczenia („to nie błąd”, kciuki) do bazy wiedzy w Hubie i z powrotem, za przełącznikiem, domyślnie wyłączone**
+    (`shared/hubSync.ts`, `shared/hubSyncInstance.ts`, `qa/hubMarks.ts`, `qa/hubMarksService.ts`, `src/hub/markierungen.mjs`,
+    ustawienie `hubSync`): oznaczenie trafia do Huba jako werdykt człowieka, a przy otwarciu kontenera rozszerzenie
+    pobiera aktywne werdykty i wyjątki i ukrywa znalezisko z adnotacją kto, kiedy i dlaczego.
+29. **Bez połączenia oznaczenie czeka w kolejce** (`hubSync.ts`): lokalnie działa jak dotąd, a po powrocie połączenia
+    jest dosyłane dokładnie raz (identyfikator oznaczenia).
+30. **Reguły Huba można oznaczyć, gdy przełącznik jest włączony** (`qaTab.ts`): oznaczenie reguły Huba idzie tylko
+    do Huba, nie do lokalnej listy wyjątków; przy wyłączonym przełączniku jest jak wcześniej.
+31. **Logowanie do Huba nie jest jeszcze podłączone** (`hubSync.ts` `loadHubSession`): sesja ma przyjść z logowania
+    w Hubie i leżeć tylko w `chrome.storage.session`; samo przekazanie sesji z Huba do rozszerzenia nie jest zbudowane,
+    więc bez niego przełącznik nic nie wyśle (oznaczenia czekają w kolejce).
+27. **Testy** (`tests/`, `npm test`): 31 testów (w tym `tests/hub-marks.test.mjs`: przebieg użytkownik A, użytkownik B,
+    bez połączenia, przełącznik wyłączony); `tests/field-findings.test.mjs` idzie przez prawdziwy adapter i store,
     a każdy fałszywy alarm z kontroli terenowej ma przykład i kontrprzykład. Testy do punktów 8, 13, 14, 15, 18
     i 20 do 26 były raz celowo czerwone (zmiana cofnięta, test czerwony, przywrócona).
 

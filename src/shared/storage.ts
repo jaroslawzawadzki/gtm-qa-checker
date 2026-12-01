@@ -21,6 +21,11 @@ export interface Settings {
   previewAutoAi: boolean;
   /** Show the agency's Google tag best practices on GTM's container Settings page. */
   settingsGuide: boolean;
+  /**
+   * Send "not an error" and thumb markings to the Tracking Hub's knowledge base and fetch the team's markings.
+   * Off by default; needs the Hub login. With it off nothing is sent, fetched or queued.
+   */
+  hubSync: boolean;
   /** Tags exempt from consent checks: tag type id (cvt_…) or template name. Empty by default – see DEFAULT_SETTINGS. */
   consentExempt: string[];
   /** Keywords used to classify value variables / dataLayer keys. */
@@ -49,6 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
   markersHideNaming: false,
   settingsGuide: true,
   previewAutoAi: true,
+  hubSync: false,
   // FAST needs no consent, and FAST behind consent is wrong (decision Daniel, 2026-12-01). Matched on the template
   // name or tag type id, never on the tag's own name (see isConsentExempt).
   consentExempt: ['FAST'],
