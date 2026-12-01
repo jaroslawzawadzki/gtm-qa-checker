@@ -31,6 +31,11 @@ export interface Finding {
   fixes?: Fix[];
   /** Hub rule hits behind this finding: tag id and the Hub's fingerprint of the fact (for markings in the Hub). */
   hubTreffer?: { tag_id: string | null; abdruck: string }[];
+  /**
+   * Own rules of the extension: fingerprint of the fact per element ("kind:id"; "" = the finding as a whole), built
+   * from the rule, the finding key and the values the element carries (src/qa/facts.ts). Set by the linter.
+   */
+  abdruecke?: Record<string, string>;
 }
 
 export interface Fix {

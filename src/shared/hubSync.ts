@@ -92,7 +92,9 @@ export class HubSync {
     const entities = input.entities ?? f.entities;
     const abdruecke = f.hubTreffer
       ? abdrueckeAus({ regel: f.rule, treffer: f.hubTreffer, nurTags: input.entities ? entities.map((e) => e.id) : null })
-      : abdrueckeAus({ regel: f.rule, schluessel: f.key, elemente: entities });
+      : entities.length
+        ? [...new Set(entities.map((e) => f.abdruecke?.[`${e.kind}:${e.id}`] ?? abdrueckeAus({ regel: f.rule, schluessel: f.key, elemente: [e] })[0]))].sort()
+        : [f.abdruecke?.[''] ?? abdrueckeAus({ regel: f.rule, schluessel: f.key })[0]];
     let m: HubMeldung;
     try {
       m = meldung({

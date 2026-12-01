@@ -38,17 +38,22 @@ export function regelSchluessel(regel) {
 /**
  * Abdruecke der Sachverhalte, fuer die eine Markierung gilt.
  *   Hub-Regel: die Abdruecke der Treffer (aus container-regeln.mjs: Tag, Ausloeser, Einwilligung). nurTags grenzt auf Tag-Kennungen ein.
- *   Regel der Extension: je Element ein Abdruck aus Regel, Schluessel des Befunds und Art:Kennung des Elements;
- *   ohne Element einer fuer den Befund als Ganzes. Aendert sich die Kennung oder der Schluessel, ist es ein neuer Sachverhalt.
+ *   Regel der Extension: je Element ein Abdruck aus Regel, Schluessel des Befunds, Art:Kennung des Elements UND den
+ *   Werten, auf die sich die Regel stuetzt (werte am Element: seine Einstellung samt Ausloesern, Einwilligung und den
+ *   Variablen, auf die es verweist). Ohne Element einer fuer den Befund als Ganzes (mit werte, wenn es welche gibt).
+ *   Aendert sich einer dieser Werte, ist es ein neuer Sachverhalt, und eine Markierung fuer den alten greift nicht mehr.
+ *   Ein Abdruck ohne Werte (nur Kennung) gilt weiter, auch wenn sich der Inhalt aendert: deshalb gibt die Extension
+ *   die Werte immer mit (Auftrag Daniel, 01.12.2026, Schritt 0).
  */
-export function abdrueckeAus({ regel, treffer = null, schluessel = "", elemente = [], nurTags = null }) {
+export function abdrueckeAus({ regel, treffer = null, schluessel = "", elemente = [], nurTags = null, werte = null }) {
   if (treffer) {
     const nur = nurTags ? new Set(liste(nurTags).map(text)) : null;
     return [...new Set(liste(treffer).filter((t) => !nur || nur.has(text(t?.tag_id))).map((t) => text(t?.abdruck)).filter(Boolean))].sort();
   }
-  const ids = liste(elemente).map((e) => `${text(e?.kind)}:${text(e?.id)}`).sort();
   const basis = ["extension", regelSchluessel(regel), text(schluessel)];
-  return ids.length ? [...new Set(ids.map((id) => abdruckAus([...basis, id])))].sort() : [abdruckAus(basis)];
+  const mit = (teile, w) => abdruckAus(w === null || w === undefined ? teile : [...teile, w]);
+  const el = liste(elemente).map((e) => ({ id: `${text(e?.kind)}:${text(e?.id)}`, werte: e?.werte ?? null })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return el.length ? [...new Set(el.map((e) => mit([...basis, e.id], e.werte)))].sort() : [mit(basis, werte)];
 }
 
 /** Kennung einer Markierung: macht das Nachreichen idempotent. zufall kommt vom Aufrufer (Extension: crypto.getRandomValues). */

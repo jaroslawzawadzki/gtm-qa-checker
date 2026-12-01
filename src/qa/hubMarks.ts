@@ -11,8 +11,11 @@ export function findingMarks(f: Finding): { abdruck: string; entity: EntityRef |
     // Hub rule: the fingerprints come from the Hub rule code itself (tag, triggers, consent settings).
     return f.hubTreffer.map((x) => ({ abdruck: x.abdruck, entity: f.entities.find((e) => e.kind === 'tag' && e.id === x.tag_id) ?? null }));
   }
-  if (!f.entities.length) return [{ abdruck: abdrueckeAus({ regel: f.rule, schluessel: f.key })[0], entity: null }];
-  return f.entities.map((e) => ({ abdruck: abdrueckeAus({ regel: f.rule, schluessel: f.key, elemente: [e] })[0], entity: e }));
+  // Own rule: the linter computed the fingerprints with the element's values (src/qa/facts.ts). A finding that did
+  // not come from the linter (Preview note) has only rule, key and element id to offer.
+  const of = (e: EntityRef | null) => f.abdruecke?.[e ? `${e.kind}:${e.id}` : ''] ?? abdrueckeAus({ regel: f.rule, schluessel: f.key, elemente: e ? [e] : [] })[0];
+  if (!f.entities.length) return [{ abdruck: of(null), entity: null }];
+  return f.entities.map((e) => ({ abdruck: of(e), entity: e }));
 }
 
 /** Why a finding (or part of it) is hidden: the marking from the Hub. */

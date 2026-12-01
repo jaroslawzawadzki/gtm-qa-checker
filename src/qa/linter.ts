@@ -3,6 +3,8 @@
 import type { Settings } from '../shared/storage';
 import type { EntityKind, ScopeKey, Snapshot } from '../shared/types';
 import { getLang, LOCALE } from '../i18n';
+import { abdrueckeAus } from '../hub/markierungen.mjs';
+import { entityFacts } from './facts';
 import { APPROVED_HUB_RULES, hubFindings } from './hubRules';
 import { t } from './i18n';
 import { Resolver } from './resolver';
@@ -102,6 +104,15 @@ export function runLint(snap: Snapshot, settings: Settings, opts: LintOptions = 
       details: notLoaded.map((x) => `${x.name} [${x.type}]`),
     });
   }
+  // Fingerprint of the fact behind each finding of an own rule (Hub rules bring theirs): what a marking in the Hub's
+  // knowledge base is tied to. It contains the values of the element, so a changed element is a new fact.
+  findings = findings.map((f) => {
+    if (f.hubTreffer) return f;
+    const abdruecke: Record<string, string> = {};
+    for (const e of f.entities) abdruecke[`${e.kind}:${e.id}`] = abdrueckeAus({ regel: f.rule, schluessel: f.key, elemente: [{ kind: e.kind, id: e.id, werte: entityFacts(snap, e.kind, e.id) }] })[0];
+    if (!f.entities.length) abdruecke[''] = abdrueckeAus({ regel: f.rule, schluessel: f.key })[0];
+    return { ...f, abdruecke };
+  });
   if (opts.onlyEntities) {
     const only = opts.onlyEntities;
     findings = findings

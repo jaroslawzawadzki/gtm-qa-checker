@@ -39,8 +39,10 @@ export function abdrueckeAus(input: {
   regel: string;
   treffer?: { tag_id: string | null; abdruck: string }[] | null;
   schluessel?: string;
-  elemente?: { kind: string; id: string }[];
+  /** werte: the values the rule relies on for this element; part of the fingerprint. */
+  elemente?: { kind: string; id: string; werte?: unknown }[];
   nurTags?: string[] | null;
+  werte?: unknown;
 }): string[];
 export function markierungsKennung(zeit: number, zufall: string): string;
 export function meldung(input: {

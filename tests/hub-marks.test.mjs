@@ -104,6 +104,25 @@ test('own rules of the extension go to the Hub under the extension\'s rule key, 
   assert.deepEqual(find(await b.view('GTM-TESTAA', container), 'tag-paused').entities.map((e) => e.id), ['2'], 'only the marked element is hidden for the second user');
 });
 
+test('fingerprint of an own rule carries the values the rule relies on: same tag id, changed value, the finding is back', async () => {
+  const h = hub();
+  const a = user(h, 'anna@example.invalid');
+  const b = user(h, 'ben@example.invalid');
+  const container = (value, other = 'x') => ({ tag: [{ tagId: '1', name: 'Ads purchase', type: 'awct', firingTriggerId: ['10'], parameter: [p('conversionId', '123456789'), p('conversionValue', value), p('orderId', '{{DLV - id}}')] },
+    { tagId: '2', name: 'Unrelated', type: 'html', firingTriggerId: ['2147479553'], parameter: [p('html', `<script>/* ${other} */</script>`)] }],
+    trigger: [{ triggerId: '10', name: 'ce - purchase', type: 'customEvent', customEventFilter: [{ type: 'equals', parameter: [p('arg0', '{{_event}}'), p('arg1', 'purchase')] }] }],
+    variable: [{ variableId: '3', name: 'DLV - id', type: 'v', parameter: [p('name', 'ecommerce.transaction_id')] }], builtInVariable: [] });
+  const f = find(await a.view('GTM-TESTAA', container('abc')), 'data-type');
+  await a.sync.mark({ container: 'GTM-TESTAA', finding: f, verdict: 'wrong', reason: 'placeholder on purpose' });
+  assert.equal(find(await b.view('GTM-TESTAA', container('abc')), 'data-type'), undefined, 'unchanged: hidden for the second user');
+  assert.equal(find(await b.view('GTM-TESTAA', container('abc', 'y')), 'data-type'), undefined, 'a change in another tag does not bring it back');
+  assert.ok(find(await b.view('GTM-TESTAA', container('abd')), 'data-type'), 'the value the rule relies on changed: the finding is back');
+  // The trigger the tag hangs on is part of the facts too.
+  const anders = container('abc');
+  anders.trigger[0].customEventFilter[0].parameter[1].value = 'order';
+  assert.ok(find(await b.view('GTM-TESTAA', anders), 'data-type'), 'a changed trigger condition is a new fact');
+});
+
 test('without a connection: the marking waits in the outbox, stays hidden for its author, and is handed in once later', async () => {
   const h = hub();
   const a = user(h, 'anna@example.invalid');
