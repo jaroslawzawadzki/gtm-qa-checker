@@ -102,14 +102,47 @@ test('per tag type: a Google tag without additional consent is not an error; a b
   assert.equal(pixel.allFindings.find((f) => f.rule === 'hub:container.dritt_tag_ohne_einwilligung').entities.length, 1);
 });
 
-test('consent exemption: by tag type id or template name, never by the tag name; no default exemption', () => {
-  assert.deepEqual(qa.DEFAULT_SETTINGS.consentExempt, []);
+test('consent exemption: by tag type id or template name, never by the tag name; FAST exempt by default, FAST behind consent is a warning', () => {
+  assert.deepEqual(qa.DEFAULT_SETTINGS.consentExempt, ['FAST']);
   const cv = { tag: [{ tagId: '1', name: 'FAST - Purchase', type: 'cvt_PIXEL', firingTriggerId: ['2147479553'], consentSettings: { consentStatus: 'needed', consentType: { list: [{ value: 'ad_storage' }] } }, parameter: [] }], trigger: [], variable: [] };
   const exempt = (settings, templates) => qa.runLint(snapshot(cv), { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false, ...settings }, { templates }).allFindings.some((f) => f.rule === 'consent-exempt-blocked');
   assert.equal(exempt({ consentExempt: ['FAST'] }, new Map([['cvt_PIXEL', 'Some Pixel']])), false, 'the tag NAME must not exempt a tag');
   assert.equal(exempt({ consentExempt: ['cvt_PIXEL'] }, new Map()), true, 'type id exempts');
   assert.equal(exempt({ consentExempt: ['FAST'] }, new Map([['cvt_PIXEL', 'FAST Conversion']])), true, 'template name exempts');
-  assert.equal(exempt({}, new Map([['cvt_PIXEL', 'FAST Conversion']])), false, 'nothing is exempt by default');
+  assert.equal(exempt({ consentExempt: [] }, new Map([['cvt_PIXEL', 'FAST Conversion']])), false, 'an empty list exempts nothing');
+  assert.equal(exempt({}, new Map([['cvt_PIXEL', 'FAST Conversion']])), true, 'FAST is exempt by default');
+  assert.equal(exempt({}, new Map([['cvt_PIXEL', 'Breakfast Pixel']])), false, 'whole words only');
+  const f = qa.runLint(snapshot(cv), { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false }, { templates: new Map([['cvt_PIXEL', 'FAST Conversion']]) }).allFindings.find((x) => x.rule === 'consent-exempt-blocked');
+  assert.equal(f.severity, 'warning', 'FAST behind consent is a setup error, not an info');
+  // Without consent on the FAST tag there is nothing to report.
+  const ohne = structuredClone(cv);
+  delete ohne.tag[0].consentSettings;
+  assert.equal(qa.runLint(snapshot(ohne), { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false }, { templates: new Map([['cvt_PIXEL', 'FAST Conversion']]) }).allFindings.some((x) => x.rule === 'consent-exempt-blocked'), false);
+});
+
+test('SST server address findings are warnings, never critical', () => {
+  const tag = (id, url) => ({ tagId: id, name: `Google tag ${id}`, type: 'googtag', firingTriggerId: ['2147479553'], parameter: [{ type: 'template', key: 'tagId', value: `G-TEST00000${id}` },
+    { type: 'list', key: 'configSettingsTable', list: [{ type: 'map', map: [{ key: 'parameter', value: 'server_container_url' }, { key: 'parameterValue', value: url }] }] }] });
+  const cv = { tag: [tag('1', 'https://sst.example.test'), tag('2', 'https://ss.example.test')], trigger: [], variable: [] };
+  const r = lint(snapshot(cv), { expectedServerContainerUrl: 'https://sst.example.test' });
+  const sst = r.allFindings.filter((f) => ['sst-url-mismatch', 'sst-url-expected'].includes(f.rule));
+  assert.deepEqual(sst.map((f) => f.rule).sort(), ['sst-url-expected', 'sst-url-mismatch']);
+  assert.ok(sst.every((f) => f.severity === 'warning'));
+});
+
+test('purchase without transaction id: the trigger NAME does not count; unreadable = not checkable', () => {
+  const ads = (triggerId) => ({ tagId: '1', name: 'Ads conversion', type: 'awct', firingTriggerId: [triggerId], parameter: [{ type: 'template', key: 'conversionId', value: '123456789' }, { type: 'template', key: 'conversionValue', value: '{{DLV - value}}' }] });
+  const variable = [{ name: 'DLV - value', type: 'v', parameter: [{ key: 'name', value: 'ecommerce.value' }] }];
+  const ce = (name, event) => ({ triggerId: '10', name, type: 'customEvent', customEventFilter: [{ type: 'equals', parameter: [{ key: 'arg0', value: '{{_event}}' }, { key: 'arg1', value: event }] }] });
+  const found = (cv) => lint(snapshot(cv)).allFindings.filter((f) => f.rule === 'conversion-no-transaction-id').map((f) => f.severity);
+  assert.deepEqual(found({ tag: [ads('10')], trigger: [ce('ce - something', 'purchase')], variable }), ['warning'], 'condition says purchase');
+  assert.deepEqual(found({ tag: [ads('10')], trigger: [ce('ce - purchase', 'add_to_cart')], variable }), [], 'the name says purchase, the condition does not');
+  const group = { triggerId: '10', name: 'Purchase group', type: 'triggerGroup' };
+  assert.deepEqual(found({ tag: [ads('10')], trigger: [group], variable }), ['info'], 'no readable condition: not checkable, not a guess from the name');
+  assert.deepEqual(found({ tag: [ads('99')], trigger: [], variable }), ['info'], 'missing trigger: not checkable');
+  const ga4 = { tagId: '1', name: 'GA4 event', type: 'gaawe', firingTriggerId: ['10'], parameter: [{ type: 'template', key: 'eventName', value: 'purchase' },
+    { type: 'list', key: 'eventSettingsTable', list: [{ type: 'map', map: [{ key: 'parameter', value: 'value' }, { key: 'parameterValue', value: '{{DLV - value}}' }] }] }] };
+  assert.deepEqual(found({ tag: [ga4], trigger: [group], variable }), ['warning'], 'the event name in the tag settles it');
 });
 
 test('ids instead of names: a broken reference belongs to the entity that holds it, not to a namesake', () => {

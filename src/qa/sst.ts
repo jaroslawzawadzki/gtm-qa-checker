@@ -131,7 +131,8 @@ export function analyzeSst(ctx: LintContext): { inventory: SstInventory | null; 
     findings.push({
       rule: 'sst-url-mismatch',
       key: 'sst-url-mismatch',
-      severity: 'critical',
+      // Warning, not critical: no approved Hub rule behind it, and two hosts are normal during a move to same-origin.
+      severity: 'warning',
       title: t('sstUrlMismatchTitle', { count: hosts.length }),
       message: t('sstUrlMismatchMessage'),
       entities: routes.map((r) => r.tag),
@@ -145,7 +146,7 @@ export function analyzeSst(ctx: LintContext): { inventory: SstInventory | null; 
       findings.push({
         rule: 'sst-url-expected',
         key: 'sst-url-expected',
-        severity: 'critical',
+        severity: 'warning',
         title: t('sstUrlExpectedTitle'),
         message: t('sstUrlExpectedMessage', { host: host(expected) }),
         entities: wrong.map((r) => r.tag),

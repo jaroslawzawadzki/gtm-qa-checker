@@ -49,10 +49,9 @@ export const DEFAULT_SETTINGS: Settings = {
   markersHideNaming: false,
   settingsGuide: true,
   previewAutoAi: true,
-  // No default exemption (was ['FAST']). Decision Daniel, 2026-12-01: FAST stays a suspicion in the Hub until its
-  // template code is shown to check consent itself; neither FAST template does (smarketer-de/fast-gtm-script and
-  // fast-gtm-conversion, read 2026-12-01). The preview must not say the opposite of the Hub.
-  consentExempt: [],
+  // FAST needs no consent, and FAST behind consent is wrong (decision Daniel, 2026-12-01). Matched on the template
+  // name or tag type id, never on the tag's own name (see isConsentExempt).
+  consentExempt: ['FAST'],
   financialKeywords: {
     gross: ['brutto', 'gross', 'total', 'incl', 'with_tax'],
     net: ['netto', 'net', 'subtotal', 'excl', 'without_tax'],

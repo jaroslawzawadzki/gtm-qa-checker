@@ -22,8 +22,9 @@ tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testo
    kontenerów” i stare listy dalej działają po nazwie.
 7. **Zwolnienie z kontroli zgód po ID typu tagu albo nazwie szablonu, nie po nazwie tagu** (`rules.ts`
    `isConsentExempt`): nazwa tagu to dowolny tekst i nic nie mówi o tym, co tag robi.
-8. **Brak domyślnego zwolnienia dla FAST** (`storage.ts`, było `['FAST']`): decyzja Daniela z 01.12.,
-   bo oba szablony FAST nie sprawdzają zgody w kodzie, więc w Hubie FAST zostaje podejrzeniem do czasu dowodu.
+8. **FAST zostaje domyślnie zwolniony z kontroli zgód, a FAST za zgodą to ostrzeżenie** (`storage.ts`,
+   `rules.ts` `consent-exempt-blocked`, było „info”): decyzja Daniela z 01.12., FAST nie wymaga zgody,
+   a FAST schowany za zgodą jest błędem konfiguracji; dopasowanie po nazwie szablonu, nie po nazwie tagu.
 9. **Tagi banera (CMP, `gtag('consent', ...)`) nie liczą się jako tag firmy trzeciej bez zgody**
    (`rules.ts`, funkcja `istBannerTag` z Huba): baner musi działać przed zgodą, to jego zadanie.
 10. **Tagi Google bez dodatkowej zgody to nie błąd**: tagi Google same sprawdzają Consent Mode, więc
@@ -31,7 +32,13 @@ tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testo
 11. **GA4 PII po całych częściach nazwy** (`rules.ts` `isPiiParameterName`): `email_opt_in`, `has_email`
     czy `address_type` to flagi, nie dane osobowe, a stałe `true`/`false`/liczba też nie są zgłaszane.
 12. **Teksty w ustawieniach** (`panel/i18n.ts`): opis pola zwolnień mówi teraz o ID typu i nazwie szablonu.
-13. **Testy** (`tests/`, `npm test`): 11 testów, do każdej zmienionej reguły co najmniej jeden.
+13. **`sst-url-mismatch` i `sst-url-expected` to ostrzeżenie zamiast „krytyczne”** (`sst.ts`): nie stoi za
+    nimi zatwierdzona reguła Huba, a przy przejściu na same-origin dwa hosty są przez chwilę normalne.
+14. **Zakup w `conversion-no-transaction-id` tylko z nazwy zdarzenia w tagu albo z warunków triggera**
+    (`rules.ts`, `semantics.ts` `triggerConditionValues`): nazwa triggera to dowolny tekst, a gdy warunków
+    nie da się odczytać, reguła mówi „nie da się sprawdzić” (info) zamiast zgadywać.
+15. **Testy** (`tests/`, `npm test`): 13 testów, do każdej zmienionej reguły co najmniej jeden; testy do
+    punktów 8, 13 i 14 były raz celowo czerwone (zmiana cofnięta, 3 testy czerwone, przywrócona).
 
 ## Jak oba narzędzia zostają na tym samym stanie
 
@@ -43,11 +50,11 @@ tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testo
 - Stan reguł (np. `container.testcode_live@1;...`) jest w `STAND.json` i w kodzie, test sprawdza zgodność.
 - Plików w `src/hub/` nie edytujemy ręcznie. Zmiana reguły idzie najpierw do Huba, potem `hub:sync`.
 
-## Czego nie zmieniałem, do Twojej decyzji
+## Czego nie zmieniałem
 
-- Domyślna reguła AI nr 2 (`exceptions.ts`: „FAST nie wymaga zgody”) została, choć kłóci się z punktem 8.
-- `sst-url-mismatch` i `sst-url-expected` dalej zgłaszają „krytyczne” bez zatwierdzonej reguły w Hubie.
-- Reguła `conversion-no-transaction-id` dalej rozpoznaje zakup także po nazwie triggera.
+- Domyślna reguła AI nr 2 (`exceptions.ts`: „FAST nie wymaga zgody”) zostaje, zgodnie z punktem 8.
+- W Hubie reguła `container.dritt_tag_ohne_einwilligung` nie ma jeszcze wyjątku dla FAST, więc podgląd
+  reguł Huba może zgłosić tag FAST bez zgody jako podejrzenie; to zmienia się w Hubie, nie tutaj.
 - Reguła zakupu z Huba (deduplikacja) lokalnie zawsze daje „nie da się sprawdzić”, bo rozszerzenie widzi
   tylko jeden kontener naraz.
 - Wersja w `manifest.json` i `package.json` bez zmian, bez release.

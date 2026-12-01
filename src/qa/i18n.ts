@@ -81,6 +81,8 @@ export const t = defineMessages({
     allPagesMessage: 'The conversion tag fires on a trigger without conditions (All Pages / DOM Ready) – this usually indicates an error or a "soft conversion".',
     noTransactionIdTitle: 'Purchase without transaction ID',
     noTransactionIdMessage: 'The purchase tag sends a value but no transaction ID – no deduplication when the thank-you page is reloaded.',
+    noTransactionIdUncheckedTitle: 'Not checkable – is this a purchase tag? (value without transaction ID)',
+    noTransactionIdUncheckedMessage: 'The tag sends a value but no transaction ID. Whether it is a purchase cannot be read from the event name or the trigger conditions; the trigger name does not count.',
     piiTitle: 'GA4: possible personal data in parameters – {name}',
     piiMessage:
       'GA4 event parameters must not contain customer personal data (email, phone). If it is shop data ' +
@@ -236,6 +238,8 @@ export const t = defineMessages({
     allPagesMessage: 'Das Conversion-Tag wird durch einen Trigger ohne Bedingungen ausgelöst (All Pages / DOM Ready) – das deutet meist auf einen Fehler oder eine „Soft Conversion“ hin.',
     noTransactionIdTitle: 'Kauf ohne Transaktions-ID',
     noTransactionIdMessage: 'Das Kauf-Tag sendet einen Wert, aber keine Transaktions-ID – keine Deduplizierung beim Neuladen der Danke-Seite.',
+    noTransactionIdUncheckedTitle: 'Nicht prüfbar – ist das ein Kauf-Tag? (Wert ohne Transaktions-ID)',
+    noTransactionIdUncheckedMessage: 'Das Tag sendet einen Wert, aber keine Transaktions-ID. Ob es ein Kauf ist, lässt sich weder am Ereignisnamen noch an den Bedingungen des Auslösers ablesen; der Name des Auslösers zählt nicht.',
     piiTitle: 'GA4: mögliche personenbezogene Daten in Parametern – {name}',
     piiMessage:
       'GA4-Ereignisparameter dürfen keine personenbezogenen Kundendaten (E-Mail, Telefon) enthalten. Handelt es sich um Shop-Daten ' +
@@ -386,6 +390,8 @@ export const t = defineMessages({
     allPagesMessage: 'Tag konwersji odpala się na regule bez warunków (All Pages / DOM Ready) – zwykle oznacza błąd lub „soft conversion”.',
     noTransactionIdTitle: 'Zakup bez ID transakcji',
     noTransactionIdMessage: 'Tag zakupu wysyła wartość, ale bez ID transakcji – brak deduplikacji przy odświeżeniu strony podziękowania.',
+    noTransactionIdUncheckedTitle: 'Nie do sprawdzenia – czy to tag zakupu? (wartość bez ID transakcji)',
+    noTransactionIdUncheckedMessage: 'Tag wysyła wartość, ale bez ID transakcji. Czy to zakup, nie da się odczytać ani z nazwy zdarzenia, ani z warunków triggera; nazwa triggera się nie liczy.',
     piiTitle: 'GA4: możliwe dane osobowe w parametrach – {name}',
     piiMessage:
       'Parametry zdarzeń GA4 nie mogą zawierać danych osobowych klienta (e-mail, telefon). Jeśli to dane sklepu ' +

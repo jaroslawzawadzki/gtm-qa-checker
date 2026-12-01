@@ -5,7 +5,7 @@ import { istBannerTag } from '../hub/container-regeln.mjs';
 import { t } from './i18n';
 import { describeSource, Resolver, sourceKey, sourceText, type Source } from './resolver';
 import { namingTaxonomy } from './taxonomy';
-import { isAllPages, normalizeName, paramLeaves, type FieldUse, type SemanticField } from './semantics';
+import { isAllPages, normalizeName, paramLeaves, triggerConditionValues, type FieldUse, type SemanticField } from './semantics';
 
 export type Severity = 'critical' | 'warning' | 'info';
 
@@ -340,11 +340,29 @@ export const conversions: Rule = (ctx) => {
       });
     }
     const events = ctx.events.get(tag.id) ?? [];
-    const isPurchase = events.some((e) => PURCHASE_EVENT.test(e)) || triggers.some((x) => x && PURCHASE_EVENT.test(x.name));
+    // Purchase = the event name in the tag, or what the trigger CONDITIONS say. A trigger's name is free text and
+    // does not count. A fixed event name in the tag settles it; otherwise every firing trigger must be readable.
+    const eventName = tag.type === 'gaawe' ? paramLeaves(tag.parameters).find((l) => l.path === 'eventName')?.value : undefined;
+    const fixedName = eventName && !Resolver.references(eventName).length ? eventName : undefined;
+    const conditions = triggers.map(triggerConditionValues);
+    const isPurchase = fixedName ? PURCHASE_EVENT.test(fixedName) : conditions.some((c) => c?.some((v) => PURCHASE_EVENT.test(v)));
+    const unreadable = !fixedName && !isPurchase && (triggers.length === 0 || conditions.some((c) => c === null));
     const fields = new Set(ctx.uses.filter((u) => u.tag === tag).map((u) => u.field));
     // Microsoft UET has no transaction id field; GA4 may take it from the dataLayer ecommerce object.
     const ecommerceObject = tag.type === 'gaawe' && paramLeaves(tag.parameters).some((l) => l.name === 'sendEcommerceData' && l.value === 'true');
-    if (isPurchase && ['awct', 'gaawe'].includes(tag.type) && !ecommerceObject && fields.has('value') && !fields.has('transaction_id')) {
+    const candidate = ['awct', 'gaawe'].includes(tag.type) && !ecommerceObject && fields.has('value') && !fields.has('transaction_id');
+    if (candidate && unreadable) {
+      findings.push({
+        rule: 'conversion-no-transaction-id',
+        key: `${tag.id}:not-checkable`,
+        severity: 'info',
+        title: t('noTransactionIdUncheckedTitle'),
+        message: t('noTransactionIdUncheckedMessage'),
+        entities: [ref(tag)],
+        details: [`${tag.name} – ${events.join(', ')}`],
+      });
+    }
+    if (isPurchase && candidate) {
       findings.push({
         rule: 'conversion-no-transaction-id',
         key: tag.id,
@@ -538,7 +556,8 @@ export const consent: Rule = (ctx) => {
     findings.push({
       rule: 'consent-exempt-blocked',
       key: 'consent-exempt-blocked',
-      severity: 'info',
+      // Not the client's decision like other consent settings: an internal tool behind consent is a setup error.
+      severity: 'warning',
       title: t('consentExemptTitle', { count: unnecessary.length }),
       message: t('consentExemptMessage', { tools: ctx.settings.consentExempt.join(', ') }),
       entities: unnecessary.map(ref),

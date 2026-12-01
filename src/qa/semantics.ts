@@ -108,6 +108,21 @@ export function tagEvents(tag: GtmTag, snap: Snapshot): string[] {
   return [...events];
 }
 
+/**
+ * What a trigger's CONDITIONS say (event name, compared values), never its name. null = not readable: the trigger
+ * is missing, not loaded, or of a type without conditions we can read (e.g. a trigger group).
+ */
+export function triggerConditionValues(t: GtmTrigger | undefined): string[] | null {
+  if (!t || !t.paramsComplete) return null;
+  const rest = [...t.filters.filter, ...t.filters.autoEventFilter].filter((c) => !c.negate).map((c) => c.right);
+  if (t.type === 'customEvent') {
+    const cond = t.filters.customEventFilter.find((c) => c.left === '{{_event}}' && !c.negate);
+    return cond ? [cond.right, ...rest] : null;
+  }
+  if (PAGE_TYPES.has(t.type)) return rest;
+  return rest.length ? rest : null;
+}
+
 /** Trigger fires on every page load without conditions. */
 export function isAllPages(t: GtmTrigger | undefined): boolean {
   return !!t && PAGE_TYPES.has(t.type) && t.type !== 'consentInit' && t.filters.filter.length === 0;
