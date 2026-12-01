@@ -295,13 +295,22 @@ export const dataTypes: Rule = (ctx) => {
   };
   for (const e of [...ctx.tags, ...ctx.variables]) for (const l of paramLeaves(e.parameters)) check(e, l.value);
   for (const tr of ctx.triggers) for (const c of Object.values(tr.filters).flat()) (check(tr, c.left), check(tr, c.right));
+  // What exists is decided from the container data only (user variables plus the built-in variables enabled in THIS
+  // container), never from a fixed list of names. A name we cannot find is a finding only where the data can carry it:
+  //   - built-in list not loaded, or entity set incomplete: not checkable.
+  //   - published version or import: GTM does not publish a reference to a variable that does not exist, so a "missing"
+  //     name there contradicts the container itself. That means OUR data is incomplete: not checkable.
+  //   - workspace with complete data: a warning (a draft can hold a broken reference). Never critical.
+  const draft = ctx.snap.key.startsWith('workspace:');
   for (const [name, owners] of missing) {
+    const state = ctx.resolver.referenceState(name);
+    const reason = state === 'unknown' ? 'missingRefNoBuiltIns' : !ctx.snap.complete ? 'missingRefIncomplete' : !draft ? 'missingRefPublished' : null;
     findings.push({
       rule: 'missing-reference',
       key: name,
-      severity: 'critical',
-      title: t('missingRefTitle', { ref: `{{${name}}}` }),
-      message: t('missingRefMessage'),
+      severity: reason ? 'info' : 'warning',
+      title: t(reason ? 'missingRefUncheckedTitle' : 'missingRefTitle', { ref: `{{${name}}}` }),
+      message: t(reason ?? 'missingRefMessage'),
       entities: [...owners.values()].map(ref),
       details: [...owners.values()].map((e) => e.name),
     });
@@ -414,15 +423,35 @@ export const ga4Pii: Rule = (ctx) =>
 
 // --- 7. hygiene --------------------------------------------------------------------------
 
+/**
+ * Names of the tags this tag runs before or after itself (tag sequencing), read from the tag's own data:
+ * setupTag / teardownTag with tagName, in the public format and under data in GTM's internal format.
+ */
+function sequencedTagNames(tag: GtmTag): string[] {
+  const raw = (tag.raw ?? {}) as Record<string, unknown>;
+  const data = (typeof raw.data === 'object' && raw.data !== null ? raw.data : {}) as Record<string, unknown>;
+  return [raw.setupTag, raw.teardownTag, data.setupTag, data.teardownTag]
+    .flatMap((x) => (Array.isArray(x) ? x : []))
+    .map((x) => (typeof x === 'object' && x !== null ? (x as Record<string, unknown>).tagName : undefined))
+    .filter((x): x is string => typeof x === 'string');
+}
+
 export const hygiene: Rule = (ctx) => {
   const findings: Finding[] = [];
-  const noTrigger = ctx.active.filter((x) => x.firingTriggerIds.length === 0);
+  // A tag without a trigger still fires when another tag runs it as its setup or cleanup tag (tag sequencing).
+  const sequenced = new Set(ctx.active.flatMap(sequencedTagNames));
+  const noTrigger = ctx.active.filter((x) => x.firingTriggerIds.length === 0 && !sequenced.has(x.name));
   if (noTrigger.length) {
     findings.push({ rule: 'tag-no-trigger', key: 'tag-no-trigger', severity: 'warning', title: t('noTriggerTitle', { count: noTrigger.length }), message: t('noTriggerMessage'), entities: noTrigger.map(ref), details: noTrigger.map((x) => x.name) });
   }
-  const brokenTriggers = ctx.tags.filter((x) => [...x.firingTriggerIds, ...x.blockingTriggerIds].some((id) => !ctx.snap.triggers[id]));
+  // Ids from 2147479553 up are GTM's built-in triggers: they exist in every container, whether or not they were loaded.
+  const brokenTriggers = ctx.tags.filter((x) => [...x.firingTriggerIds, ...x.blockingTriggerIds].some((id) => !ctx.snap.triggers[id] && Number(id) < 2147479553));
   if (brokenTriggers.length) {
-    findings.push({ rule: 'tag-missing-trigger', key: 'tag-missing-trigger', severity: 'critical', title: t('brokenTriggerTitle'), message: t('brokenTriggerMessage'), entities: brokenTriggers.map(ref), details: brokenTriggers.map((x) => x.name) });
+    // Same reasoning as missing-reference: a trigger we cannot find is a finding only in a completely loaded workspace.
+    // In an incomplete data set, or in a published version (GTM does not publish a tag with a deleted trigger), the
+    // gap is in OUR data: not checkable.
+    const sure = ctx.snap.complete && ctx.snap.key.startsWith('workspace:');
+    findings.push({ rule: 'tag-missing-trigger', key: 'tag-missing-trigger', severity: sure ? 'warning' : 'info', title: t(sure ? 'brokenTriggerTitle' : 'brokenTriggerUncheckedTitle'), message: t(sure ? 'brokenTriggerMessage' : 'brokenTriggerUncheckedMessage'), entities: brokenTriggers.map(ref), details: brokenTriggers.map((x) => x.name) });
   }
   const paused = ctx.tags.filter((x) => x.paused);
   if (paused.length) {

@@ -5,5 +5,8 @@ export { applySuppressions } from '../src/qa/suppress';
 export { HUB_REGELSTAND, hubFindings, runHubRules, snapshotToApi, isHubRule } from '../src/qa/hubRules';
 export { isPiiParameterName } from '../src/qa/rules';
 export { DEFAULT_SETTINGS } from '../src/shared/storage';
+export { extractEntities } from '../src/adapters/gtmApiAdapter';
+export { GtmStore } from '../src/content/store';
+export { APPROVED_HUB_RULES } from '../src/qa/hubRules';
 export { setLang } from '../src/i18n';
 export { CONTAINER_REGELN, wendeAn, regelNachSchluessel, regelstand, vorlagenName } from '../src/hub/container-regeln.mjs';

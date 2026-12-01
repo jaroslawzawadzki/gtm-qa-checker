@@ -34,11 +34,19 @@ const msg = defineMessages({
   pl: { noContainerContext: 'Brak kontekstu kontenera (otwórz kontener w GTM).' },
 });
 
+/** A built-in variable enabled in the container (they are not part of the user variable list). */
+export interface BuiltInVariable {
+  name: string;
+  type: string;
+}
+
 export interface ExtractedVersion {
   header: VersionHeader;
   tags: GtmTag[];
   triggers: GtmTrigger[];
   variables: GtmVariable[];
+  /** Built-in variables enabled in this version, read from the version itself. */
+  builtIns: BuiltInVariable[];
 }
 
 export interface Extracted {
@@ -46,6 +54,8 @@ export interface Extracted {
   tags: GtmTag[];
   triggers: GtmTrigger[];
   variables: GtmVariable[];
+  /** Built-in variables seen outside a full version (workspace lists), with the scope they belong to. */
+  builtIns: (BuiltInVariable & { scope: ScopeKey | null })[];
   /** Responses listing ALL entities of a kind in a scope; entities missing from them were deleted. */
   fullLists: { scope: ScopeKey | null; kind: EntityKind; ids: string[] }[];
   /** Version list entries without content. */
@@ -139,6 +149,7 @@ export function extractEntities(body: unknown): Extracted {
     tags: [],
     triggers: [],
     variables: [],
+    builtIns: [],
     fullLists: [],
     versionHeaders: [],
     versions: [],
@@ -166,6 +177,13 @@ export function extractEntities(body: unknown): Extracted {
       const container = o.containerVersion.container;
       if (isObj(container) && typeof container.publicId === 'string') out.publicId = container.publicId;
       out.versions.push(publicVersion(o.containerVersion));
+      // Custom templates of the export: the names behind cvt_… tag types (gallery id, or container id + template id).
+      for (const tpl of arr(o.containerVersion.customTemplate).filter(isObj)) {
+        const gallery = isObj(tpl.galleryReference) ? str(tpl.galleryReference.galleryTemplateId) : undefined;
+        const templateId = id(tpl.templateId);
+        if (typeof tpl.name !== 'string' || (!gallery && !templateId)) continue;
+        out.templates.push({ id: gallery ? `cvt_${gallery}` : `cvt_${str(tpl.containerId)}_${templateId}`, name: tpl.name });
+      }
       return;
     }
 
@@ -180,7 +198,9 @@ export function extractEntities(body: unknown): Extracted {
       if (key.folderId !== undefined || key.zoneId !== undefined) return;
       const entity = internalEntity(o);
       if (entity) {
-        if (!(entity.kind === 'variable' && o.isBuiltIn === true)) pushEntity(out, entity);
+        // Built-in variables are not user variables, but which ones are enabled is container data: keep their names.
+        if (entity.kind === 'variable' && o.isBuiltIn === true) out.builtIns.push({ name: entity.name, type: entity.type, scope: entityScope(entity) });
+        else pushEntity(out, entity);
         return;
       }
       if (key.containerVersionId !== undefined && isObj(o.data) && Array.isArray(o.data.tag)) {
@@ -542,17 +562,23 @@ function internalVersion(o: Obj): ExtractedVersion {
   const header = internalHeader(o);
   header.changes = arr(data.changedEntity).filter(isObj).map(internalChange).filter(notNull);
   const entities = [...arr(data.tag), ...arr(data.trigger), ...arr(data.variable)]
-    // Built-in triggers (All Pages, …) are kept because tags reference them; built-in variables are noise.
+    // Built-in triggers (All Pages, …) are kept because tags reference them; built-in variables go to builtIns below.
     .filter((x): x is Obj => isObj(x) && isObj(x.key) && !(x.isBuiltIn === true && x.key.macroId !== undefined))
     .map(internalEntity)
     .filter(notNull);
+  // Which built-in variables are enabled is read from the version itself, never from a fixed list of names.
+  const builtIns = [...arr(data.variable), ...arr(data.builtInVariable)]
+    .filter((x): x is Obj => isObj(x) && isObj(x.key) && x.isBuiltIn === true && x.key.macroId !== undefined)
+    .map(internalEntity)
+    .filter(notNull)
+    .map((e) => ({ name: e.name, type: e.type }));
   const tags = entities.filter((e): e is GtmTag => e.kind === 'tag');
   const triggers = entities.filter((e): e is GtmTrigger => e.kind === 'trigger');
   const variables = entities.filter((e): e is GtmVariable => e.kind === 'variable');
   header.numTags ??= tags.length;
   header.numTriggers ??= triggers.length;
   header.numVariables ??= variables.length;
-  return { header, tags, triggers, variables };
+  return { header, tags, triggers, variables, builtIns };
 }
 
 function internalWorkspace(o: Obj): WorkspaceInfo {
@@ -598,16 +624,36 @@ function publicHeader(o: Obj): VersionHeader {
   };
 }
 
+/** GTM reserves trigger ids from this value up for its built-in triggers. */
+const BUILT_IN_TRIGGER_MIN_ID = 2147479553;
+/** The three built-in triggers whose type other rules read. Any other reserved id is kept as a built-in trigger without a type. */
+const BUILT_IN_TRIGGERS: Record<string, { name: string; type: string }> = {
+  '2147479553': { name: 'All Pages', type: 'pageview' },
+  '2147479572': { name: 'Consent Initialization - All Pages', type: 'consentInit' },
+  '2147479573': { name: 'Initialization - All Pages', type: 'init' },
+};
+
 function publicVersion(o: Obj): ExtractedVersion {
   const header = publicHeader(o);
   header.numTags ??= arr(o.tag).length;
   header.numTriggers ??= arr(o.trigger).length;
   header.numVariables ??= arr(o.variable).length;
+  const tags = arr(o.tag).filter(isObj).map(publicTag).filter(notNull);
+  const triggers = arr(o.trigger).filter(isObj).map(publicTrigger).filter(notNull);
+  // The public format does not list GTM's built-in triggers (ids from 2147479553 up), although tags reference them.
+  // GTM's own data (internal format) lists them, so they are added here for the ids the tags really use.
+  const have = new Set(triggers.map((x) => x.id));
+  for (const triggerId of new Set(tags.flatMap((x) => [...x.firingTriggerIds, ...x.blockingTriggerIds]))) {
+    if (have.has(triggerId) || Number(triggerId) < BUILT_IN_TRIGGER_MIN_ID) continue;
+    const known = BUILT_IN_TRIGGERS[triggerId];
+    triggers.push({ kind: 'trigger', ...publicBase({ name: known?.name ?? `Built-in trigger ${triggerId}`, type: known?.type ?? 'builtIn' }, triggerId), filters: { filter: [], customEventFilter: [], autoEventFilter: [] } });
+  }
   return {
     header,
-    tags: arr(o.tag).filter(isObj).map(publicTag).filter(notNull),
-    triggers: arr(o.trigger).filter(isObj).map(publicTrigger).filter(notNull),
+    tags,
+    triggers,
     variables: arr(o.variable).filter(isObj).map(publicVariable).filter(notNull),
+    builtIns: arr(o.builtInVariable).filter(isObj).filter((b) => typeof b.name === 'string').map((b) => ({ name: String(b.name), type: typeof b.type === 'string' ? b.type : '' })),
   };
 }
 

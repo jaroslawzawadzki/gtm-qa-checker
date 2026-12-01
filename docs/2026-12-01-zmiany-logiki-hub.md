@@ -51,8 +51,26 @@ tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testo
     na nim leżeć dowolny tag.
 19. **Nazwa wyświetlana reguły z Huba** (`hubRules.ts`): tytuł znaleziska pokazuje nazwę z Huba zamiast klucza,
     np. „Tag ohne Einwilligungs-Einstellung (kein Google-Tag)”; klucz reguły zostaje bez zmian.
-20. **Testy** (`tests/`, `npm test`): 15 testów, do każdej zmienionej reguły co najmniej jeden; testy do
-    punktów 8, 13, 14, 15 i 18 były raz celowo czerwone (zmiana cofnięta, test czerwony, przywrócona).
+20. **Zmienne wbudowane z danych kontenera, nie ze stałej listy** (`gtmApiAdapter.ts`, `store.ts`, `resolver.ts`,
+    `types.ts` pole `builtIns`): adapter wyrzucał zmienne wbudowane, a resolver porównywał z listą nazw w kodzie,
+    więc `{{Analytics Client ID}}` w opublikowanym kontenerze dawało fałszywy alarm „krytyczne”.
+21. **`missing-reference` nigdy nie jest „krytyczne”** (`rules.ts`): bez wczytanej listy zmiennych wbudowanych,
+    przy niepełnych danych albo w opublikowanej wersji to „nie da się sprawdzić” (GTM nie publikuje odwołania do
+    nieistniejącej zmiennej, więc brak jest w naszych danych); ostrzeżenie tylko w kompletnie wczytanym workspace.
+22. **`tag-missing-trigger` według tej samej zasady** (`rules.ts`, `gtmApiAdapter.ts`): wbudowane triggery
+    (ID od 2147479553) nie są „brakujące”, a format eksportu, który ich nie wymienia, dostaje je z ID użytych w tagach.
+23. **Nic nie jest „krytyczne” bez reguły zatwierdzonej w Hubie** (`linter.ts`, `hubRules.ts` `APPROVED_HUB_RULES`,
+    `preview.ts`): jedno miejsce obniża „krytyczne” do ostrzeżenia, dopóki lista zatwierdzonych reguł jest pusta;
+    dotyczy też podglądu (tag „failed”, odpowiedź AI).
+24. **Nazwy szablonów z pliku eksportu** (`gtmApiAdapter.ts`): import eksportu nie czytał `customTemplate`,
+    więc FAST i inne szablony były w imporcie nierozpoznane.
+25. **Tag bez triggera uruchamiany jako setup albo cleanup innego tagu** (`rules.ts`): `tag-no-trigger` go już
+    nie zgłasza, bo taki tag się uruchamia.
+26. **Reguły Huba dla kontenera web nic nie mówią przy kontenerze serwera** (`hubRules.ts`): zamiast „nie da się
+    sprawdzić: nie wczytano kontenera web” nie ma znaleziska.
+27. **Testy** (`tests/`, `npm test`): 24 testy; `tests/field-findings.test.mjs` idzie przez prawdziwy adapter i store,
+    a każdy fałszywy alarm z kontroli terenowej ma przykład i kontrprzykład. Testy do punktów 8, 13, 14, 15, 18
+    i 20 do 26 były raz celowo czerwone (zmiana cofnięta, test czerwony, przywrócona).
 
 ## Jak oba narzędzia zostają na tym samym stanie
 

@@ -71,8 +71,8 @@ test('not checkable instead of guessing: tags without loaded parameters', () => 
   assert.equal(voll.allFindings.find((f) => f.rule === 'hub:container.conversion_id_text').entities.length, 2);
   const leer = lint(snapshot(web, { paramsComplete: false }));
   const hub = leer.allFindings.filter((f) => qa.isHubRule(f.rule));
-  assert.equal(hub.length, 9);
-  assert.ok(hub.every((f) => f.severity === 'info' && /not checkable/i.test(f.title)), 'all nine Hub rules must say "not checkable"');
+  assert.equal(hub.length, 8);
+  assert.ok(hub.every((f) => f.severity === 'info' && /not checkable/i.test(f.title)), 'all eight Hub rules that apply to a web container must say "not checkable" (the ninth is about server containers)');
   const nc = leer.allFindings.find((f) => f.rule === 'not-checkable');
   assert.deepEqual(nc.entities.map((e) => e.id).sort(), ['1', '2', '3']);
   assert.equal(leer.allFindings.filter((f) => f.severity !== 'info' && f.entities.some((e) => e.kind === 'tag') && !['tag-missing-trigger'].includes(f.rule)).length, 0, 'no rule may judge a tag it could not read');

@@ -15,6 +15,7 @@ export type Source =
   | { kind: 'text'; value: string } // literal typed straight into the tag
   | { kind: 'mixed'; value: string; parts: Source[] } // text + references, e.g. "{{value}} PLN"
   | { kind: 'missing'; name: string }
+  | { kind: 'unknown'; name: string } // not a user variable, and the container's built-in list was not loaded
   | { kind: 'other'; type: string; variable: string };
 
 export interface Resolved {
@@ -26,32 +27,42 @@ export interface Resolved {
 const REF = /\{\{([^{}]+)\}\}/g;
 const SINGLE_REF = /^\{\{([^{}]+)\}\}$/;
 
-/** GTM built-in variables (enabled per container; they are not part of the variable list). */
-const BUILT_IN = new Set([
-  'Event', '_event', 'Page URL', 'Page Hostname', 'Page Path', 'Referrer', 'Container ID', 'Container Version',
-  'Debug Mode', 'Random Number', 'HTML ID', 'Environment Name', 'Click Element', 'Click Classes', 'Click ID',
-  'Click Target', 'Click URL', 'Click Text', 'Form Element', 'Form Classes', 'Form ID', 'Form Target', 'Form URL',
-  'Form Text', 'Error Message', 'Error URL', 'Error Line', 'Debug Mode', 'New History Fragment', 'Old History Fragment',
-  'New History State', 'Old History State', 'History Source', 'Video Provider', 'Video URL', 'Video Title',
-  'Video Duration', 'Video Percent', 'Video Visible', 'Video Status', 'Video Current Time', 'Scroll Depth Threshold',
-  'Scroll Depth Units', 'Scroll Direction', 'Percent Visible', 'On-Screen Duration', 'Element Visibility Ratio',
-  'Client Name', 'Event Name', 'Request Path', 'Request Method', 'Query String', 'Client Hostname',
-]);
+/**
+ * {{_event}} is GTM's internal name for the event in trigger conditions. It is part of the trigger syntax, not a
+ * variable of the container, so it is the one name known without container data.
+ */
+const SYNTAX_NAMES = new Set(['_event']);
+
+/** known: in the container data. missing: the data is there and the name is not in it. unknown: built-ins not loaded. */
+export type ReferenceState = 'known' | 'missing' | 'unknown';
 
 export class Resolver {
   private readonly byName = new Map<string, GtmVariable>();
   private readonly cache = new Map<string, Resolved>();
+  /** Built-in variables of THIS container (name -> type), read from its data. undefined = not loaded. */
+  private readonly builtIns: Map<string, string> | undefined;
 
   constructor(snapshot: Snapshot) {
     for (const v of Object.values(snapshot.variables)) this.byName.set(v.name, v);
+    this.builtIns = snapshot.builtIns ? new Map(Object.entries(snapshot.builtIns)) : undefined;
   }
 
   variable(name: string): GtmVariable | undefined {
     return this.byName.get(name);
   }
 
+  private isBuiltIn(name: string): boolean {
+    return SYNTAX_NAMES.has(name) || this.builtIns?.has(name) === true;
+  }
+
   isKnownReference(name: string): boolean {
-    return this.byName.has(name) || BUILT_IN.has(name);
+    return this.byName.has(name) || this.isBuiltIn(name);
+  }
+
+  /** Whether a {{Name}} exists, decided from the container data only. Without the built-in list: unknown, not missing. */
+  referenceState(name: string): ReferenceState {
+    if (this.isKnownReference(name)) return 'known';
+    return this.builtIns ? 'missing' : 'unknown';
   }
 
   /** All {{names}} referenced in a parameter value. */
@@ -74,7 +85,8 @@ export class Resolver {
     const v = this.byName.get(name);
     let result: Resolved;
     if (!v) {
-      result = { source: BUILT_IN.has(name) ? { kind: 'builtin', name } : { kind: 'missing', name }, via: [] };
+      const state = this.referenceState(name);
+      result = { source: state === 'known' ? { kind: 'builtin', name } : state === 'missing' ? { kind: 'missing', name } : { kind: 'unknown', name }, via: [] };
     } else {
       const inner = this.fromVariable(v, depth);
       result = { source: inner.source, via: [name, ...inner.via] };
@@ -148,6 +160,8 @@ export function sourceKey(s: Source): string {
       return `mixed:${s.value}`;
     case 'missing':
       return `missing:${s.name}`;
+    case 'unknown':
+      return `unknown:${s.name}`;
     case 'other':
       return `other:${s.variable}`;
   }
@@ -177,6 +191,8 @@ export function describeSource(s: Source): string {
       return t('srcMixed', { value: s.value });
     case 'missing':
       return t('srcMissing', { ref: `{{${s.name}}}` });
+    case 'unknown':
+      return t('srcUnknown', { ref: `{{${s.name}}}` });
     case 'other':
       return t('srcOther', { variable: s.variable, type: s.type });
   }
@@ -206,6 +222,7 @@ export function sourceText(s: Source): string {
       return `${s.variable} ← ${sourceText(s.input)}`;
     case 'builtin':
     case 'missing':
+    case 'unknown':
       return `{{${s.name}}}`;
     case 'other':
       return `${s.variable} (${s.type})`;

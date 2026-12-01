@@ -379,7 +379,7 @@ class PreviewAuditor {
     const fired = tiles.filter((x) => x.section === 'fired');
     for (const tile of tiles) {
       const base = { event: key, tag: tile.name, source: 'live' as const };
-      if (/fail/i.test(tile.status)) notes.push({ ...base, kind: 'failed', severity: 'critical', text: t('failed') });
+      if (/fail/i.test(tile.status)) notes.push({ ...base, kind: 'failed', severity: 'warning', text: t('failed') }); // no released Hub rule behind it: warning, not critical
       const times = Number(tile.status.match(/(\d+)\s*(times|mal|razy)/i)?.[1] ?? 0);
       if (tile.section === 'fired' && times > 1) notes.push({ ...base, kind: 'firedTimes', severity: 'warning', text: t('firedTimes', { n: times }) });
       if (tile.section === 'consent') notes.push({ ...base, kind: 'consent', severity: 'info', text: t('consent') });
@@ -600,7 +600,8 @@ class PreviewAuditor {
       for (const it of items) {
         const event = it.event && keys.has(it.event) ? it.event : batch[0].key;
         this.audits.get(event)!.ai.push({
-          severity: it.severity,
+          // An AI answer is never "critical": that needs a rule released in the Hub.
+          severity: it.severity === 'critical' ? 'warning' : it.severity,
           event,
           tag: it.tag && tagNames.has(it.tag) ? it.tag : null,
           text: it.title,

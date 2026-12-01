@@ -116,6 +116,11 @@ export interface Snapshot {
   tags: Record<string, GtmTag>;
   triggers: Record<string, GtmTrigger>;
   variables: Record<string, GtmVariable>;
+  /**
+   * Built-in variables enabled in this container, name -> type, as read from the container data (never from a fixed
+   * list). undefined = not loaded: then nobody can say whether a {{Name}} without a user variable exists.
+   */
+  builtIns?: Record<string, string>;
   /** true when the entity set is complete (full version / full workspace lists / export). */
   complete: boolean;
   updatedAt: number;

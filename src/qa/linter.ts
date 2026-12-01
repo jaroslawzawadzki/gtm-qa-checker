@@ -3,7 +3,7 @@
 import type { Settings } from '../shared/storage';
 import type { EntityKind, ScopeKey, Snapshot } from '../shared/types';
 import { getLang, LOCALE } from '../i18n';
-import { hubFindings } from './hubRules';
+import { APPROVED_HUB_RULES, hubFindings } from './hubRules';
 import { t } from './i18n';
 import { Resolver } from './resolver';
 import { ALL_RULES, buildReferenceIndex, type Finding, type LintContext, type Severity } from './rules';
@@ -87,6 +87,9 @@ export function runLint(snap: Snapshot, settings: Settings, opts: LintOptions = 
   const sst = analyzeSst(ctx);
   for (const r of sst.inventory?.routes ?? []) ctx.sstRouted.add(r.tag.id);
   let findings = [...ALL_RULES.flatMap((rule) => rule(ctx)), ...sst.findings, ...hubFindings(snap, ctx.templates)];
+  // "Critical" needs a rule a human has released in the Hub (APPROVED_HUB_RULES, empty today). Everything else a rule
+  // calls critical is shown as a warning: one place, so a new rule cannot bring an unreviewed "critical" with it.
+  findings = findings.map((f) => (f.severity === 'critical' && !APPROVED_HUB_RULES.has(f.rule) ? { ...f, severity: 'warning' as const } : f));
   const notLoaded = tags.filter((x) => !x.paused && !x.paramsComplete);
   if (notLoaded.length) {
     findings.push({

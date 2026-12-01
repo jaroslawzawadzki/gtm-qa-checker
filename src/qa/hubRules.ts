@@ -39,6 +39,14 @@ const t = defineMessages({
 /** Rule state of the bundled Hub rule code: "key@version;…" – built the same way as agenten.container_regelstand() in the Hub. */
 export const HUB_REGELSTAND: string = regelstand();
 
+/**
+ * Finding rule ids that may be shown as "critical": only rules a human has released in the Hub (status
+ * menschlich_freigegeben). None is released today (2026-12-01), so the set is empty and nothing is critical.
+ * The release state lives in the Hub's database, not in the synced rule file: an entry here is added by hand,
+ * together with the Hub release it refers to.
+ */
+export const APPROVED_HUB_RULES: ReadonlySet<string> = new Set<string>();
+
 const HUB_PREFIX = 'hub:';
 export const isHubRule = (rule: string): boolean => rule.startsWith(HUB_PREFIX);
 
@@ -98,8 +106,12 @@ export function runHubRules(snap: Snapshot, templates: Map<string, string> = new
 export function hubFindings(snap: Snapshot, templates: Map<string, string> = new Map()): Finding[] {
   const findings: Finding[] = [];
   const refOf = (id: string | null, name: string): EntityRef => ({ kind: 'tag', id: id ?? '', name: id && snap.tags[id] ? snap.tags[id].name : name });
+  const server = isServerContainer(Object.values(snap.tags));
   for (const e of runHubRules(snap, templates)) {
     const regel = CONTAINER_REGELN.find((r) => r.schluessel === e.regel)!;
+    // A rule about the other kind of container does not apply here. Saying "not checkable: web container not read"
+    // on a server container would be noise, not information.
+    if ((server && regel.braucht === 'container_web') || (!server && regel.braucht === 'container_server')) continue;
     // Display name from the Hub (the key stays the identity); older rule files without a name fall back to the key.
     const short = regel.name ?? e.regel.replace(/^container\./, '');
     if (e.zustand === 'verletzt') {
