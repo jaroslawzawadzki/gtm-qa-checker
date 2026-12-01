@@ -78,7 +78,7 @@ export function snapshotToApi(snap: Snapshot, templates: Map<string, string> = n
 }
 
 /** Server containers are recognised by their tag types (sgtm…), not by a name. */
-const isServerContainer = (tags: GtmTag[]): boolean => tags.some((x) => x.type.startsWith('sgtm'));
+export const isServerContainer = (tags: GtmTag[]): boolean => tags.some((x) => x.type.startsWith('sgtm'));
 
 /**
  * Why the snapshot cannot be judged at all, or null. A tag whose parameters were not loaded would look "clean" to

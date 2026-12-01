@@ -131,6 +131,26 @@ test('"also teach the AI": with the switch off nothing is queued and the Hub is 
   assert.deepEqual([(await u.team.pending()).length, h.state.calls.length], [0, 0]);
 });
 
+test('step 7: a container the Hub does not know is proposed as the linked person, with nothing but its id and kind', async () => {
+  const calls = [];
+  const known = new Set(['GTM-KNOWN1']);
+  const raw = { rpc: async (name, args) => { calls.push([name, args]); const neu = !known.has(args.p_container); known.add(args.p_container); return { neu, bekannt: !neu }; } };
+  const device = qa.deviceTransport(raw, async () => 'device-password');
+  assert.deepEqual(await qa.proposeContainer(device, 'GTM-NEWAA1', 'server'), { neu: true, bekannt: false });
+  // Through the device function, with the device password, and only id, kind and an empty name.
+  assert.deepEqual(calls[0], ['agenten_geraet_container_vorschlagen', { p_kennwort: 'device-password', p_container: 'GTM-NEWAA1', p_art: 'server', p_name: null }]);
+  assert.deepEqual(await qa.proposeContainer(device, 'GTM-NEWAA1', 'server'), { neu: false, bekannt: true }, 'the same container counts once');
+  assert.deepEqual(await qa.proposeContainer(device, 'GTM-KNOWN1', 'web'), { neu: false, bekannt: true });
+  // No container id, or not linked: nothing goes out.
+  await assert.rejects(() => qa.proposeContainer(device, undefined, 'web'), /no container id/);
+  await assert.rejects(() => qa.proposeContainer(qa.deviceTransport(raw, async () => null), 'GTM-NEWAA2', 'web'), /not linked/);
+  assert.equal(calls.length, 3);
+  // It is a button the person presses, not something that happens on its own when a container is opened.
+  const tab = readFileSync('src/content/panel/qaTab.ts', 'utf8');
+  assert.match(tab, /button\.addEventListener\('click', async \(\) => \{\s+button\.disabled = true;\s+try \{\s+const res = await proposeToHub\(/);
+  assert.equal(tab.split('proposeToHub(').length - 1, 1, 'exactly one call site, inside the click handler');
+});
+
 test('wiring: the checks, the AI call and "also teach the AI" go through the team-aware functions', () => {
   const quelle = (p) => readFileSync(p, 'utf8');
   assert.match(quelle('src/qa/qaService.ts'), /await refreshHub\(\);\s+const \[\{ settings \}, exceptions\] = await Promise\.all\(\[effectiveSettings\(\)/);

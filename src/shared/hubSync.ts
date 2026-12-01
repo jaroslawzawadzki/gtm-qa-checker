@@ -218,7 +218,20 @@ const DEVICE_FUNCTION: Record<string, string> = {
   // Step 6: team settings and team AI rules, and "also teach the AI" as a rule proposal.
   agenten_team: 'agenten_geraet_team',
   agenten_ki_regel_vorschlagen: 'agenten_geraet_ki_regel_vorschlagen',
+  // Step 7: a container the Hub does not know, proposed for its inventory.
+  agenten_container_vorschlagen: 'agenten_geraet_container_vorschlagen',
 };
+
+/**
+ * Proposes a container the Hub does not know for the Hub's inventory, as the linked person. Only what is openly on
+ * the container goes out: its public id and whether it is a web or a server container. The Hub counts a container
+ * once; someone there assigns it to a shop. Nothing is checked or taken over by the proposal itself.
+ */
+export async function proposeContainer(device: HubTransport, container: string | undefined, art: 'web' | 'server'): Promise<{ neu: boolean; bekannt: boolean }> {
+  if (!container || !/^GTM-[A-Z0-9]+$/.test(container)) throw new HubError('no container id', 0);
+  const r = (await device.rpc('agenten_container_vorschlagen', { p_container: container, p_art: art, p_name: null })) as { neu?: boolean; bekannt?: boolean };
+  return { neu: r?.neu === true, bekannt: r?.bekannt === true };
+}
 
 /**
  * Transport as the linked person: adds the device password this extension got when it was linked. Without a link the

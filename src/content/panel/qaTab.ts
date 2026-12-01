@@ -1,7 +1,7 @@
 // "QA" tab: pick a scope, run the linter, browse findings by severity.
 import { hubSync, hubSyncState } from '../../qa/hubMarksService';
-import { hubResult, teachAi } from '../../shared/hubSyncInstance';
-import { isHubRule } from '../../qa/hubRules';
+import { hubResult, proposeToHub, teachAi } from '../../shared/hubSyncInstance';
+import { isHubRule, isServerContainer } from '../../qa/hubRules';
 import { countSeverities, type LintResult } from '../../qa/linter';
 import type { Finding, Fix, Severity } from '../../qa/rules';
 import type { Bridge, SstInventory } from '../../qa/sst';
@@ -190,6 +190,22 @@ export class QaTab {
           ? t('hubResultLine', { container: x.container, version: x.version_id, when: x.geprueft_am ? new Date(x.geprueft_am).toLocaleString() : '?', state: t(x.regelstand_aktuell ? 'hubStateCurrent' : 'hubStateOutdated') })
           : t(x.bekannt ? 'hubResultNone' : 'hubResultUnknown');
         hubInfo.textContent = `${t('hubLinkedAs', { who: hubSyncState.linkedAs ?? '' })} · ${line}`;
+        // A container the Hub does not know: the person can propose it for the Hub's inventory (their name goes with it).
+        if (!x.bekannt && !x.version_id) {
+          const snap = this.ctl.store.snapshots.get(r.scope);
+          const button = h('button', { class: 'btn small', style: 'margin-left:6px' }, t('hubProposeContainer')) as HTMLButtonElement;
+          button.addEventListener('click', async () => {
+            button.disabled = true;
+            try {
+              const res = await proposeToHub(this.ctl.store.context.publicId, snap && isServerContainer(Object.values(snap.tags)) ? 'server' : 'web');
+              hubInfo.textContent = `${t('hubLinkedAs', { who: hubSyncState.linkedAs ?? '' })} · ${t(res.neu ? 'hubProposed' : 'hubProposedKnown')}`;
+            } catch (e) {
+              button.disabled = false;
+              hubInfo.append(` ${t('hubProposeFailed', { why: e instanceof Error ? e.message : String(e) })}`);
+            }
+          });
+          hubInfo.append(button);
+        }
       });
     }
     this.results.replaceChildren(...nodes);

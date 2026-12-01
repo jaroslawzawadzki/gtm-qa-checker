@@ -8,7 +8,7 @@ export { DEFAULT_SETTINGS } from '../src/shared/storage';
 export { extractEntities } from '../src/adapters/gtmApiAdapter';
 export { GtmStore } from '../src/content/store';
 export { applyHubMarkings, findingMarks } from '../src/qa/hubMarks';
-export { HubSync, HubError, HubLink, rawTransport, deviceTransport, approvedRules, PENDING } from '../src/shared/hubSync';
+export { HubSync, HubError, HubLink, rawTransport, deviceTransport, approvedRules, proposeContainer, PENDING } from '../src/shared/hubSync';
 export { HubTeamStore, mergeSettings, mergeAiRules } from '../src/shared/hubTeam';
 export { regelSchluessel, abdrueckeAus, meldung } from '../src/hub/markierungen.mjs';
 export { setLang } from '../src/i18n';

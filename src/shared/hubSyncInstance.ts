@@ -2,7 +2,7 @@
 // and public client key). Kept apart from the QA code so that the Preview script can send thumbs without bundling
 // the linter.
 import { addAiRule, loadExceptions } from './exceptions';
-import { approvedRules, extensionHub, type HubResult, type HubStatus } from './hubSync';
+import { approvedRules, extensionHub, proposeContainer, type HubResult, type HubStatus } from './hubSync';
 import { HubTeamStore, mergeAiRules, mergeSettings, type MergedAiRule, type MergedSettings } from './hubTeam';
 import { loadSettings } from './storage';
 
@@ -57,6 +57,12 @@ export async function refreshHub(): Promise<void> {
   hubSyncState.linkedAs = await hubLink.linkedAs();
   // Read first, then report: the team's settings and AI rules, before a check runs with them.
   if (hubSyncState.linkedAs) await hubTeam.refresh();
+}
+
+/** Step 7: proposes the open container for the Hub's inventory, as the linked person. Throws without a link or connection. */
+export async function proposeToHub(container: string | undefined, art: 'web' | 'server'): Promise<{ neu: boolean; bekannt: boolean }> {
+  if (!(await loadSettings()).hubSync) throw new Error('Hub switch is off');
+  return proposeContainer(hub.device, container, art);
 }
 
 /** Rule ids that may show "critical": released by a human in the Hub. Empty without a link or with the switch off. */
