@@ -1,0 +1,61 @@
+// Types for the Hub rule code (src/hub/container-regeln.mjs is a verbatim copy from the Tracking Hub, see scripts/hub-sync.mjs).
+export type HubZustand = 'verletzt' | 'eingehalten' | 'nicht_pruefbar' | 'nicht_anwendbar';
+
+export interface HubTreffer {
+  container: 'web' | 'server';
+  /** GTM tag id (tagId of the input), null when the input carried none. */
+  tag_id: string | null;
+  tag: string;
+  typ: string;
+  grund: string;
+  felder: Record<string, unknown>;
+  abdruck: string;
+}
+
+export interface HubUnsicher {
+  container: 'web' | 'server';
+  tag_id: string | null;
+  tag: string;
+  typ: string;
+  grund: string;
+}
+
+export interface HubErgebnis {
+  regel: string;
+  version: number;
+  zustand: HubZustand;
+  treffer: HubTreffer[];
+  unsicher: HubUnsicher[];
+  grund: string | null;
+}
+
+export interface HubRegel {
+  schluessel: string;
+  version: number;
+  braucht: string;
+  dringlichkeit: string;
+  text: string;
+  felder: string[];
+  nicht_pruefbar: string;
+}
+
+/** Container version in the shape of the Tag Manager API (tag[], trigger[], variable[]). */
+export interface HubContainer {
+  tag: unknown[];
+  trigger: unknown[];
+  variable: unknown[];
+}
+
+export interface HubEingabe {
+  web: HubContainer | null;
+  server: HubContainer | null;
+  kein_server?: boolean;
+}
+
+export const CONTAINER_REGELN: HubRegel[];
+export function wendeAn(regel: HubRegel, eingabe: HubEingabe, einstellung?: Record<string, unknown>): HubErgebnis;
+export function regelNachSchluessel(schluessel: string): HubRegel | null;
+export function regelstand(): string;
+/** cv: the container (only its trigger list is read, to recognise own triggers of type consentInit by id). */
+export function istBannerTag(tag: unknown, cv?: { trigger: { triggerId: string; type: string }[] } | null): boolean;
+export function istGoogleTyp(typ: string): boolean;

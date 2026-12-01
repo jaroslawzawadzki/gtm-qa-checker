@@ -12,6 +12,11 @@ export interface Suppression {
   findingKey: string;
   /** "kind:name" of the entities the exception covers (names, so it also works across containers). */
   entities: string[];
+  /**
+   * "kind:id" of the same entities, recorded for exceptions limited to one container (ids are per container).
+   * When present, matching in that container uses ids instead of names. Missing in older lists.
+   */
+  entityIds?: string[];
   /** Container the exception applies to; undefined = all containers. */
   containerId?: string;
   publicId?: string;

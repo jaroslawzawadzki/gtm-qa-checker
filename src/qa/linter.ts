@@ -3,6 +3,7 @@
 import type { Settings } from '../shared/storage';
 import type { EntityKind, ScopeKey, Snapshot } from '../shared/types';
 import { getLang, LOCALE } from '../i18n';
+import { hubFindings } from './hubRules';
 import { t } from './i18n';
 import { Resolver } from './resolver';
 import { ALL_RULES, buildReferenceIndex, type Finding, type LintContext, type Severity } from './rules';
@@ -40,7 +41,7 @@ const SEVERITY_ORDER: Record<Severity, number> = { critical: 0, warning: 1, info
 
 /** Rules that list many independent entities in one finding (one detail line per entity). */
 export const AGGREGATE_RULES = new Set([
-  'tag-paused', 'tag-no-trigger', 'tag-missing-trigger', 'unused-triggers', 'unused-variables',
+  'tag-paused', 'tag-no-trigger', 'tag-missing-trigger', 'unused-triggers', 'unused-variables', 'not-checkable',
   'naming-convention', 'naming-taxonomy',
   // Not 'consent-inconsistent': its value is the comparison with the other variants.
 ]);
@@ -48,6 +49,8 @@ export const AGGREGATE_RULES = new Set([
 /** Keeps only the in-scope entities of an aggregate finding (and their detail lines). */
 export function narrow(f: Finding, only: Set<string>): Finding {
   const entities = f.entities.filter((e) => only.has(`${e.kind}:${e.id}`));
+  // Detail lines carry no id, only the display name. A line is kept when it belongs to a kept entity and to no
+  // dropped one (two entities may share a name: then the line stays, rather than hiding a kept entity's line).
   const names = entities.map((e) => e.name);
   const details = f.details.filter((d) => names.some((n) => d === n || d.startsWith(`${n} `) || d.startsWith(`${n}:`)));
   return { ...f, entities, details, title: f.title.replace(/\((\d+)(\/\d+)?\)/, `(${entities.length})`) };
@@ -69,7 +72,9 @@ export function runLint(snap: Snapshot, settings: Settings, opts: LintOptions = 
     settings,
     resolver,
     tags,
-    active: tags.filter((t) => !t.paused),
+    // "Not checkable" instead of guessing: a tag whose parameters were not loaded would pass every rule that reads
+    // parameters. Such tags are left out of the rules and listed in one "not checkable" finding below.
+    active: tags.filter((t) => !t.paused && t.paramsComplete),
     triggers,
     variables,
     uses: tags.flatMap((t) => fieldUses(t, resolver)),
@@ -81,7 +86,19 @@ export function runLint(snap: Snapshot, settings: Settings, opts: LintOptions = 
 
   const sst = analyzeSst(ctx);
   for (const r of sst.inventory?.routes ?? []) ctx.sstRouted.add(r.tag.id);
-  let findings = [...ALL_RULES.flatMap((rule) => rule(ctx)), ...sst.findings];
+  let findings = [...ALL_RULES.flatMap((rule) => rule(ctx)), ...sst.findings, ...hubFindings(snap)];
+  const notLoaded = tags.filter((x) => !x.paused && !x.paramsComplete);
+  if (notLoaded.length) {
+    findings.push({
+      rule: 'not-checkable',
+      key: 'not-checkable',
+      severity: 'info',
+      title: t('notCheckableTitle', { count: notLoaded.length }),
+      message: t('notCheckableMessage'),
+      entities: notLoaded.map((x) => ({ kind: x.kind, id: x.id, name: x.name })),
+      details: notLoaded.map((x) => `${x.name} [${x.type}]`),
+    });
+  }
   if (opts.onlyEntities) {
     const only = opts.onlyEntities;
     findings = findings

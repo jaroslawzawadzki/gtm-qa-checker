@@ -1,6 +1,7 @@
 // QA rules. Each rule inspects one snapshot and returns findings; nothing here does I/O.
 import type { Settings } from '../shared/storage';
 import type { EntityKind, GtmEntity, GtmTag, GtmTrigger, GtmVariable, Snapshot } from '../shared/types';
+import { istBannerTag } from '../hub/container-regeln.mjs';
 import { t } from './i18n';
 import { describeSource, Resolver, sourceKey, sourceText, type Source } from './resolver';
 import { namingTaxonomy } from './taxonomy';
@@ -284,10 +285,12 @@ export const dataTypes: Rule = (ctx) => {
   }
 
   // References to variables that do not exist.
-  const missing = new Map<string, Set<string>>();
+  // Owners are tracked by kind + id, not by name: a tag and a variable may share a name, and only the one that
+  // really holds the broken reference belongs to the finding.
+  const missing = new Map<string, Map<string, GtmEntity>>();
   const check = (owner: GtmEntity, value: string) => {
     for (const name of Resolver.references(value)) {
-      if (!ctx.resolver.isKnownReference(name)) missing.set(name, (missing.get(name) ?? new Set()).add(`${owner.name}`));
+      if (!ctx.resolver.isKnownReference(name)) missing.set(name, (missing.get(name) ?? new Map()).set(`${owner.kind}:${owner.id}`, owner));
     }
   };
   for (const e of [...ctx.tags, ...ctx.variables]) for (const l of paramLeaves(e.parameters)) check(e, l.value);
@@ -299,8 +302,8 @@ export const dataTypes: Rule = (ctx) => {
       severity: 'critical',
       title: t('missingRefTitle', { ref: `{{${name}}}` }),
       message: t('missingRefMessage'),
-      entities: [...ctx.tags, ...ctx.variables, ...ctx.triggers].filter((e) => owners.has(e.name)).map(ref),
-      details: [...owners],
+      entities: [...owners.values()].map(ref),
+      details: [...owners.values()].map((e) => e.name),
     });
   }
   return findings;
@@ -359,13 +362,25 @@ export const conversions: Rule = (ctx) => {
 // --- 6b. personal data in GA4 ----------------------------------------------------------
 
 /** GA4 forbids personal data in event parameters; hashed user_data is the allowed channel. */
+/**
+ * Parameter names that carry personal data. Matched on whole name parts (split at "_", "-", "." and camelCase), so
+ * "email" and "user_email" match but "email_opt_in" (a yes/no flag) and "address_type" do not.
+ */
+const PII_PART = new Set(['email', 'mail', 'phone', 'telefon', 'telnr', 'address', 'adresse', 'adress']);
+const PII_FLAG_PART = new Set(['opt', 'optin', 'consent', 'type', 'typ', 'verified', 'valid', 'hash', 'hashed', 'sha256', 'domain', 'count', 'provided', 'has', 'is']);
+export function isPiiParameterName(name: string): boolean {
+  const parts = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/e_mail/g, 'email').replace(/tel_nr/g, 'telnr').split(/[^a-z0-9]+/).filter(Boolean);
+  return parts.some((p) => PII_PART.has(p)) && !parts.some((p) => PII_FLAG_PART.has(p));
+}
+
 export const ga4Pii: Rule = (ctx) =>
   ctx.active
     .filter((x) => x.type === 'gaawe')
     .map((x) => ({
       tag: x,
       leaks: paramLeaves(x.parameters).filter(
-        (l) => l.path.startsWith('eventSettingsTable') && /e_?mail|phone|telefon|tel_?nr|adress|address/i.test(l.name) && l.value,
+        // A fixed true/false or number is a flag, not personal data.
+        (l) => l.path.startsWith('eventSettingsTable') && isPiiParameterName(l.name) && l.value && !/^(true|false|\d+)$/i.test(l.value.trim()),
       ),
     }))
     .filter((x) => x.leaks.length)
@@ -477,6 +492,9 @@ function consentPlatform(tag: GtmTag, ctx: LintContext): string | null {
   return null; // Custom HTML etc.: purpose unknown
 }
 
+/** Minimal Tag Manager API shape of a tag, as the Hub's istBannerTag reads it. */
+const apiTag = (tag: GtmTag) => ({ type: tag.type, firingTriggerId: tag.firingTriggerIds, parameter: tag.parameters });
+
 function consentSignature(tag: GtmTag): string {
   const c = tag.consent;
   if (c?.status === 'needed') return t('consentRequires', { types: [...c.types].sort().join(', ') || t('consentEmptyList') });
@@ -484,19 +502,29 @@ function consentSignature(tag: GtmTag): string {
   return t('consentNotSet');
 }
 
-/** Internal tools (FAST …) that need no consent, matched by template or tag name. */
-function isConsentExempt(tag: GtmTag, ctx: LintContext): boolean {
-  // Whole-word match, so "FAST" doesn't hit e.g. "Breakfast".
-  const words = new Set(`${typeName(ctx, tag.type)} ${tag.name}`.toLowerCase().split(/[^a-z0-9äöüß]+/));
-  return ctx.settings.consentExempt.some((p) => p && p.toLowerCase().split(/\s+/).every((w) => words.has(w)));
+/**
+ * Tags the agency exempts from consent checks (Settings). Matched by the tag's type id (e.g. cvt_ABCDE), or by the
+ * name of its template – never by the tag's own name: a tag name is free text and says nothing about what the tag does.
+ */
+export function isConsentExempt(tag: GtmTag, ctx: LintContext): boolean {
+  const type = tag.type.toLowerCase();
+  // Whole-word match on the template name, so "FAST" doesn't hit e.g. "Breakfast".
+  const words = new Set(typeName(ctx, tag.type).toLowerCase().split(/[^a-z0-9äöüß]+/));
+  return ctx.settings.consentExempt.some((p) => {
+    const entry = p.trim().toLowerCase();
+    return !!entry && (entry === type || (tag.type.startsWith('cvt_') && entry.split(/\s+/).every((w) => words.has(w))));
+  });
 }
 
 export const consent: Rule = (ctx) => {
   const groups = new Map<string, GtmTag[]>();
   const unnecessary: GtmTag[] = [];
+  const apiTriggers = ctx.triggers.map((x) => ({ triggerId: x.id, type: x.type }));
   for (const tag of ctx.active) {
-    const triggers = tag.firingTriggerIds.map((id) => ctx.snap.triggers[id]);
-    if (triggers.some((x) => x?.type === 'consentInit')) continue; // CMP / consent default tags
+    // Banner tags (CMP, consent default/update) are not part of the overview. Same test as the Hub rule
+    // (istBannerTag in src/hub/container-regeln.mjs): only Consent Initialization, sets the consent state, or
+    // Custom HTML of a CMP without pixel code. A tag that merely ALSO fires on Consent Initialization stays in.
+    if (istBannerTag(apiTag(tag), { trigger: apiTriggers })) continue;
     if (isConsentExempt(tag, ctx)) {
       if (tag.consent?.status === 'needed') unnecessary.push(tag);
       continue;

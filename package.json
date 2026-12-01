@@ -8,6 +8,8 @@
     "build": "node build.mjs",
     "dev": "node build.mjs --watch",
     "typecheck": "tsc --noEmit",
+    "test": "node tests/run.mjs",
+    "hub:sync": "node scripts/hub-sync.mjs",
     "package": "node package.mjs"
   },
   "devDependencies": {

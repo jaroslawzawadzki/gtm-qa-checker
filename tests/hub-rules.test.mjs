@@ -1,0 +1,145 @@
+// Tests for the Hub alignment (2026-12-01). Run with `npm test` (tests/run.mjs builds tests/.build/qa.mjs first).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as qa from './.build/qa.mjs';
+
+qa.setLang('en');
+const beispiele = JSON.parse(readFileSync('src/hub/container-beispiele.json', 'utf8')).beispiele;
+const stand = JSON.parse(readFileSync('src/hub/STAND.json', 'utf8'));
+
+const BUILTIN = [['2147479553', 'pageview', 'All Pages'], ['2147479572', 'consentInit', 'Consent Initialization'], ['2147479573', 'init', 'Initialization']];
+const bedingung = (f) => ({ op: f.type, negate: false, left: f.parameter?.[0]?.value ?? '', right: f.parameter?.[1]?.value ?? '' });
+/** A container in Tag Manager API shape (as in the Hub examples) as the extension's snapshot. */
+function snapshot(cv, { paramsComplete = true } = {}) {
+  const snap = { key: 'import:test', label: 'test', tags: {}, triggers: {}, variables: {}, complete: true, updatedAt: 0 };
+  for (const [id, type, name] of BUILTIN) snap.triggers[id] = { kind: 'trigger', id, name, type, parameters: [], paramsComplete: true, raw: null, filters: { filter: [], customEventFilter: [], autoEventFilter: [] } };
+  for (const t of cv.trigger ?? []) snap.triggers[t.triggerId] = { kind: 'trigger', id: t.triggerId, name: t.name, type: t.type, parameters: [], paramsComplete: true, raw: null,
+    filters: { filter: (t.filter ?? []).map(bedingung), customEventFilter: (t.customEventFilter ?? []).map(bedingung), autoEventFilter: [] } };
+  for (const t of cv.tag ?? []) snap.tags[t.tagId] = { kind: 'tag', id: t.tagId, name: t.name, type: t.type, parameters: paramsComplete ? t.parameter ?? [] : [], paramsComplete, raw: null,
+    firingTriggerIds: t.firingTriggerId ?? [], blockingTriggerIds: t.blockingTriggerId ?? [], paused: t.paused === true,
+    consent: t.consentSettings ? { status: t.consentSettings.consentStatus, types: (t.consentSettings.consentType?.list ?? []).map((x) => x.value) } : undefined };
+  (cv.variable ?? []).forEach((v, i) => { snap.variables[`v${i}`] = { kind: 'variable', id: `v${i}`, name: v.name, type: v.type, parameters: v.parameter ?? [], paramsComplete: true, raw: null }; });
+  return snap;
+}
+const bsp = (id) => structuredClone(beispiele.find((b) => b.id === id).eingabe);
+const lint = (snap, settings = {}) => qa.runLint(snap, { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false, ...settings });
+
+test('same rule code as the Hub: the bundled copy gives every Hub example its expected result', () => {
+  assert.ok(beispiele.length >= 24);
+  for (const b of beispiele) {
+    const r = qa.wendeAn(qa.regelNachSchluessel(b.regel), b.eingabe);
+    assert.deepEqual([r.zustand, r.treffer.length], [b.soll, b.soll_treffer], b.id);
+  }
+});
+
+test('rule state: bundled code, STAND.json and the list of rules agree', () => {
+  assert.equal(qa.HUB_REGELSTAND, stand.regelstand);
+  assert.equal(qa.HUB_REGELSTAND, qa.regelstand());
+  assert.equal(qa.CONTAINER_REGELN.length, 6);
+  assert.match(qa.HUB_REGELSTAND, /^container\.[a-z_]+@\d+(;container\.[a-z_]+@\d+){5}$/);
+});
+
+test('through the extension snapshot: one-container Hub examples give the same result as in the Hub', () => {
+  let geprueft = 0;
+  for (const b of beispiele) {
+    const { web, server } = b.eingabe;
+    if (!web || server) continue; // two containers or server-only: see the next test
+    const r = qa.runHubRules(snapshot(web)).find((x) => x.regel === b.regel);
+    // Locally the partner container is unknown: where the Hub example says "no server container", the preview cannot know that.
+    const soll = b.regel === 'container.kauf_doppelt_ohne_entdopplung' ? 'nicht_pruefbar' : b.soll;
+    assert.deepEqual([r.zustand, r.treffer.length], [soll, soll === 'nicht_pruefbar' ? 0 : b.soll_treffer], b.id);
+    geprueft++;
+  }
+  assert.ok(geprueft >= 12, `only ${geprueft} examples checked`);
+});
+
+test('not checkable instead of guessing: purchase de-duplication needs both containers', () => {
+  const r = qa.runHubRules(snapshot(bsp('kauf-doppelt-falsch-ohne-event-id').web)).find((x) => x.regel === 'container.kauf_doppelt_ohne_entdopplung');
+  assert.equal(r.zustand, 'nicht_pruefbar');
+  const f = qa.hubFindings(snapshot(bsp('kauf-doppelt-falsch-ohne-event-id').web)).find((x) => x.rule === 'hub:container.kauf_doppelt_ohne_entdopplung');
+  assert.equal(f.severity, 'info');
+  assert.match(f.title, /not checkable/i);
+});
+
+test('not checkable instead of guessing: tags without loaded parameters', () => {
+  const web = bsp('conversion-id-falsch-text').web;
+  const voll = lint(snapshot(web));
+  assert.equal(voll.allFindings.find((f) => f.rule === 'hub:container.conversion_id_text').entities.length, 2);
+  const leer = lint(snapshot(web, { paramsComplete: false }));
+  const hub = leer.allFindings.filter((f) => qa.isHubRule(f.rule));
+  assert.equal(hub.length, 6);
+  assert.ok(hub.every((f) => f.severity === 'info' && /not checkable/i.test(f.title)), 'all six Hub rules must say "not checkable"');
+  const nc = leer.allFindings.find((f) => f.rule === 'not-checkable');
+  assert.deepEqual(nc.entities.map((e) => e.id).sort(), ['1', '2', '3']);
+  assert.equal(leer.allFindings.filter((f) => f.severity !== 'info' && f.entities.some((e) => e.kind === 'tag') && !['tag-missing-trigger'].includes(f.rule)).length, 0, 'no rule may judge a tag it could not read');
+});
+
+test('Hub findings: suspicion only (never critical), entities by id, and no local "not an error"', () => {
+  const snap = snapshot(bsp('conversion-id-falsch-text').web);
+  const r = lint(snap);
+  const f = r.allFindings.find((x) => x.rule === 'hub:container.conversion_id_text');
+  assert.equal(f.severity, 'warning');
+  assert.deepEqual(f.entities.map((e) => [e.kind, e.id]), [['tag', '1'], ['tag', '2']]);
+  assert.equal(f.key, 'container.conversion_id_text@1');
+  assert.ok(r.allFindings.filter((x) => qa.isHubRule(x.rule)).every((x) => x.severity !== 'critical'));
+  const versteckt = qa.applySuppressions(r, [{ id: 's', rule: f.rule, findingKey: f.key, entities: f.entities.map((e) => `tag:${e.name}`), entityIds: ['tag:1', 'tag:2'], containerId: 'c1', title: '', createdAt: 0 }], 'c1');
+  assert.ok(versteckt.findings.some((x) => x.rule === f.rule), 'a Hub finding must stay visible');
+  assert.equal(versteckt.hidden.length, 0);
+});
+
+test('per tag type: a Google tag without additional consent is not an error; a banner tag is not a third-party tag', () => {
+  const google = { tag: [{ tagId: '1', name: 'GA4', type: 'googtag', firingTriggerId: ['2147479553'], consentSettings: { consentStatus: 'notSet' }, parameter: [{ type: 'template', key: 'tagId', value: 'G-TEST000000' }] },
+    { tagId: '2', name: 'Ads', type: 'awct', firingTriggerId: ['2147479553'], parameter: [{ type: 'template', key: 'conversionId', value: '123456789' }] }], trigger: [], variable: [] };
+  const r = lint(snapshot(google));
+  assert.equal(r.allFindings.some((f) => f.rule === 'hub:container.dritt_tag_ohne_einwilligung'), false);
+  assert.ok(r.allFindings.filter((f) => /consent/.test(f.rule)).every((f) => f.severity === 'info'), 'consent findings on Google tags are info only');
+  const banner = lint(snapshot(bsp('dritt-tag-richtig-banner').web));
+  assert.equal(banner.allFindings.some((f) => f.rule === 'hub:container.dritt_tag_ohne_einwilligung'), false);
+  const overview = banner.allFindings.find((f) => f.rule === 'consent-overview');
+  assert.ok(!overview || !overview.entities.some((e) => ['1', '2', '3'].includes(e.id)), 'banner tags are not part of the consent overview');
+  const pixel = lint(snapshot(bsp('dritt-tag-falsch-cmp-mit-pixel').web));
+  assert.equal(pixel.allFindings.find((f) => f.rule === 'hub:container.dritt_tag_ohne_einwilligung').entities.length, 1);
+});
+
+test('consent exemption: by tag type id or template name, never by the tag name; no default exemption', () => {
+  assert.deepEqual(qa.DEFAULT_SETTINGS.consentExempt, []);
+  const cv = { tag: [{ tagId: '1', name: 'FAST - Purchase', type: 'cvt_PIXEL', firingTriggerId: ['2147479553'], consentSettings: { consentStatus: 'needed', consentType: { list: [{ value: 'ad_storage' }] } }, parameter: [] }], trigger: [], variable: [] };
+  const exempt = (settings, templates) => qa.runLint(snapshot(cv), { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false, ...settings }, { templates }).allFindings.some((f) => f.rule === 'consent-exempt-blocked');
+  assert.equal(exempt({ consentExempt: ['FAST'] }, new Map([['cvt_PIXEL', 'Some Pixel']])), false, 'the tag NAME must not exempt a tag');
+  assert.equal(exempt({ consentExempt: ['cvt_PIXEL'] }, new Map()), true, 'type id exempts');
+  assert.equal(exempt({ consentExempt: ['FAST'] }, new Map([['cvt_PIXEL', 'FAST Conversion']])), true, 'template name exempts');
+  assert.equal(exempt({}, new Map([['cvt_PIXEL', 'FAST Conversion']])), false, 'nothing is exempt by default');
+});
+
+test('ids instead of names: a broken reference belongs to the entity that holds it, not to a namesake', () => {
+  const cv = { tag: [{ tagId: '1', name: 'Shared name', type: 'html', firingTriggerId: ['2147479553'], parameter: [{ type: 'template', key: 'html', value: '<script>var a = {{Gone}};</script>' }] }],
+    trigger: [], variable: [{ name: 'Shared name', type: 'c', parameter: [{ key: 'value', value: 'x' }] }] };
+  const f = lint(snapshot(cv)).allFindings.find((x) => x.rule === 'missing-reference');
+  assert.deepEqual(f.entities.map((e) => `${e.kind}:${e.id}`), ['tag:1']);
+});
+
+test('ids instead of names: a container exception follows the id (rename keeps it, a namesake is not covered)', () => {
+  const cv = (name1, name2) => ({ tag: [{ tagId: '1', name: name1, type: 'html', paused: true, firingTriggerId: ['2147479553'], parameter: [] }, { tagId: '2', name: name2, type: 'html', paused: true, firingTriggerId: ['2147479553'], parameter: [] }], trigger: [], variable: [] });
+  const paused = (r) => r.findings.find((f) => f.rule === 'tag-paused')?.entities.map((e) => e.id) ?? [];
+  const s = { id: 's', rule: 'tag-paused', findingKey: 'tag-paused', entities: ['tag:Old'], entityIds: ['tag:1'], containerId: 'c1', title: '', createdAt: 0 };
+  assert.deepEqual(paused(qa.applySuppressions(lint(snapshot(cv('Old', 'Other'))), [s], 'c1')), ['2']);
+  assert.deepEqual(paused(qa.applySuppressions(lint(snapshot(cv('Renamed', 'Other'))), [s], 'c1')), ['2'], 'renaming the tag keeps the exception');
+  assert.deepEqual(paused(qa.applySuppressions(lint(snapshot(cv('Renamed', 'Old'))), [s], 'c1')), ['2'], 'another tag taking the old name is not covered');
+  // Exceptions for all containers, and lists stored before ids existed, still match by name.
+  const alt = { ...s, entityIds: undefined };
+  assert.deepEqual(paused(qa.applySuppressions(lint(snapshot(cv('Old', 'Other'))), [alt], 'c1')), ['2']);
+  const alle = { ...s, containerId: undefined };
+  assert.deepEqual(paused(qa.applySuppressions(lint(snapshot(cv('Old', 'Other'))), [alle], 'c2')), ['2']);
+});
+
+test('GA4 personal data: whole name parts, flags are not personal data', () => {
+  for (const n of ['email', 'user_email', 'e_mail', 'customerPhone', 'billing_address', 'telefon']) assert.equal(qa.isPiiParameterName(n), true, n);
+  for (const n of ['email_opt_in', 'has_email', 'email_hash', 'address_type', 'mailbox_count', 'headphones', 'emailer']) assert.equal(qa.isPiiParameterName(n), false, n);
+  const cv = (name, value) => ({ tag: [{ tagId: '1', name: 'GA4 event', type: 'gaawe', firingTriggerId: ['2147479553'], parameter: [{ type: 'template', key: 'eventName', value: 'sign_up' },
+    { type: 'list', key: 'eventSettingsTable', list: [{ type: 'map', map: [{ key: 'parameter', value: name }, { key: 'parameterValue', value }] }] }] }], trigger: [], variable: [] });
+  const pii = (name, value) => lint(snapshot(cv(name, value))).allFindings.some((f) => f.rule === 'ga4-pii');
+  assert.equal(pii('user_email', '{{dlv - email}}'), true);
+  assert.equal(pii('email_opt_in', '{{dlv - optin}}'), false);
+  assert.equal(pii('email', 'true'), false);
+});

@@ -1,0 +1,56 @@
+# Zmiany w logice QA (dopasowanie do Huba), 2026-12-01
+
+Dla Jaro. Branch `claude/hub-regeln`, nic nie jest scommitowane ani wypchnięte. Rozszerzenie dalej tylko
+czyta. Wiążący jest wynik Huba, podgląd w rozszerzeniu to tylko podgląd. Żadna reguła nie została przez
+tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testowej.
+
+## Co zmieniłem i dlaczego (jedno zdanie na zmianę)
+
+1. **Reguły Huba w rozszerzeniu** (`src/hub/`, `src/qa/hubRules.ts`): rozszerzenie uruchamia ten sam plik
+   reguł co Hub (kopia bajt w bajt), żeby oba narzędzia dawały ten sam wynik dla tego samego kontenera.
+2. **Trafienie reguły Huba to ostrzeżenie „podejrzenie”, nigdy „krytyczne”**: reguły nie są jeszcze
+   ocenione przez człowieka, więc nie mogą wyglądać jak potwierdzony błąd.
+3. **Reguł Huba nie da się lokalnie ukryć** (`suppress.ts`, `qaTab.ts`, brak przycisku „to nie błąd”):
+   wyjątki do reguł Huba zatwierdza się w Hubie, inaczej oba narzędzia by się rozjechały.
+4. **„Nie da się sprawdzić” zamiast zgadywania** (`linter.ts`, znalezisko `not-checkable`): tag bez
+   załadowanych parametrów nie jest już oceniany, tylko wymieniony jako niesprawdzony, bo wcześniej
+   pusty tag wyglądał jak tag bez błędów albo dawał fałszywe trafienia.
+5. **`missing-reference` po ID zamiast po nazwie** (`rules.ts`): tag i zmienna o tej samej nazwie były
+   mylone, teraz znalezisko trafia do elementu, który naprawdę zawiera zepsute odwołanie.
+6. **Wyjątki dla jednego kontenera po ID** (`exceptions.ts` pole `entityIds`, `suppress.ts`): zmiana nazwy
+   tagu nie gubi wyjątku, a inny tag o starej nazwie nie jest nim objęty; wyjątki „dla wszystkich
+   kontenerów” i stare listy dalej działają po nazwie.
+7. **Zwolnienie z kontroli zgód po ID typu tagu albo nazwie szablonu, nie po nazwie tagu** (`rules.ts`
+   `isConsentExempt`): nazwa tagu to dowolny tekst i nic nie mówi o tym, co tag robi.
+8. **Brak domyślnego zwolnienia dla FAST** (`storage.ts`, było `['FAST']`): decyzja Daniela z 01.12.,
+   bo oba szablony FAST nie sprawdzają zgody w kodzie, więc w Hubie FAST zostaje podejrzeniem do czasu dowodu.
+9. **Tagi banera (CMP, `gtag('consent', ...)`) nie liczą się jako tag firmy trzeciej bez zgody**
+   (`rules.ts`, funkcja `istBannerTag` z Huba): baner musi działać przed zgodą, to jego zadanie.
+10. **Tagi Google bez dodatkowej zgody to nie błąd**: tagi Google same sprawdzają Consent Mode, więc
+    brak dodatkowej zgody zostaje informacją (tak było u Ciebie, teraz jest na to test).
+11. **GA4 PII po całych częściach nazwy** (`rules.ts` `isPiiParameterName`): `email_opt_in`, `has_email`
+    czy `address_type` to flagi, nie dane osobowe, a stałe `true`/`false`/liczba też nie są zgłaszane.
+12. **Teksty w ustawieniach** (`panel/i18n.ts`): opis pola zwolnień mówi teraz o ID typu i nazwie szablonu.
+13. **Testy** (`tests/`, `npm test`): 11 testów, do każdej zmienionej reguły co najmniej jeden.
+
+## Jak oba narzędzia zostają na tym samym stanie
+
+- Źródłem jest Hub: `backend-n8n/agenten/container-regeln.mjs` i `fixtures/container-beispiele.json`.
+- `npm run hub:sync -- <ścieżka do checkoutu Huba>` kopiuje oba pliki do `src/hub/` i zapisuje
+  `src/hub/STAND.json` (commit Huba, stan reguł, sumy SHA-256).
+- `npm test` najpierw sprawdza sumy (`hub-sync.mjs --check`): ręczna zmiana kopii psuje test.
+- Test uruchamia wszystkie przykłady Huba (24) na kopii i porównuje wynik z oczekiwanym.
+- Stan reguł (np. `container.testcode_live@1;...`) jest w `STAND.json` i w kodzie, test sprawdza zgodność.
+- Plików w `src/hub/` nie edytujemy ręcznie. Zmiana reguły idzie najpierw do Huba, potem `hub:sync`.
+
+## Czego nie zmieniałem, do Twojej decyzji
+
+- Domyślna reguła AI nr 2 (`exceptions.ts`: „FAST nie wymaga zgody”) została, choć kłóci się z punktem 8.
+- `sst-url-mismatch` i `sst-url-expected` dalej zgłaszają „krytyczne” bez zatwierdzonej reguły w Hubie.
+- Reguła `conversion-no-transaction-id` dalej rozpoznaje zakup także po nazwie triggera.
+- Reguła zakupu z Huba (deduplikacja) lokalnie zawsze daje „nie da się sprawdzić”, bo rozszerzenie widzi
+  tylko jeden kontener naraz.
+- Wersja w `manifest.json` i `package.json` bez zmian, bez release.
+
+Propozycje reguł z rozszerzenia dla Huba (z przykładem dobrze/źle) leżą w repo Huba:
+`docs/vorschlaege/2026-12-01-regelvorschlaege-aus-der-extension.md`.

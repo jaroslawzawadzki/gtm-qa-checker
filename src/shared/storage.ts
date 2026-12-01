@@ -21,7 +21,7 @@ export interface Settings {
   previewAutoAi: boolean;
   /** Show the agency's Google tag best practices on GTM's container Settings page. */
   settingsGuide: boolean;
-  /** Tags exempt from consent checks, matched against template or tag name (internal tools, e.g. FAST). */
+  /** Tags exempt from consent checks: tag type id (cvt_…) or template name. Empty by default – see DEFAULT_SETTINGS. */
   consentExempt: string[];
   /** Keywords used to classify value variables / dataLayer keys. */
   financialKeywords: {
@@ -49,7 +49,10 @@ export const DEFAULT_SETTINGS: Settings = {
   markersHideNaming: false,
   settingsGuide: true,
   previewAutoAi: true,
-  consentExempt: ['FAST'],
+  // No default exemption (was ['FAST']). Decision Daniel, 2026-12-01: FAST stays a suspicion in the Hub until its
+  // template code is shown to check consent itself; neither FAST template does (smarketer-de/fast-gtm-script and
+  // fast-gtm-conversion, read 2026-12-01). The preview must not say the opposite of the Hub.
+  consentExempt: [],
   financialKeywords: {
     gross: ['brutto', 'gross', 'total', 'incl', 'with_tax'],
     net: ['netto', 'net', 'subtotal', 'excl', 'without_tax'],

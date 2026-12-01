@@ -1,0 +1,9 @@
+// Everything the tests need, bundled into one ESM file by tests/run.mjs (the sources use extension-less imports,
+// which Node cannot resolve on its own). No chrome.* API is touched by these modules.
+export { runLint } from '../src/qa/linter';
+export { applySuppressions } from '../src/qa/suppress';
+export { HUB_REGELSTAND, hubFindings, runHubRules, snapshotToApi, isHubRule } from '../src/qa/hubRules';
+export { isPiiParameterName } from '../src/qa/rules';
+export { DEFAULT_SETTINGS } from '../src/shared/storage';
+export { setLang } from '../src/i18n';
+export { CONTAINER_REGELN, wendeAn, regelNachSchluessel, regelstand } from '../src/hub/container-regeln.mjs';

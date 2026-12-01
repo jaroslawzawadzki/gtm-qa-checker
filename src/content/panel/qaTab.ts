@@ -1,8 +1,9 @@
 // "QA" tab: pick a scope, run the linter, browse findings by severity.
+import { isHubRule } from '../../qa/hubRules';
 import { countSeverities, type LintResult } from '../../qa/linter';
 import type { Finding, Fix, Severity } from '../../qa/rules';
 import type { Bridge, SstInventory } from '../../qa/sst';
-import { entityKey } from '../../qa/suppress';
+import { entityIdKey, entityKey } from '../../qa/suppress';
 import { addAiRule, addFeedback, addSuppression, removeException } from '../../shared/exceptions';
 import type { EntityKind, ScopeKey } from '../../shared/types';
 import type { Controller } from '../content';
@@ -261,6 +262,8 @@ export class QaTab {
                 rule: f.rule,
                 findingKey: f.key,
                 entities: f.entities.map(entityKey),
+                // Ids only make sense inside one container; an exception for all containers stays name-based.
+                entityIds: scope.value === 'container' ? f.entities.map(entityIdKey) : undefined,
                 containerId: scope.value === 'container' ? context.containerId : undefined,
                 publicId: scope.value === 'container' ? context.publicId : undefined,
                 title: f.title,
@@ -397,8 +400,9 @@ export class QaTab {
         ? h('div', { class: 'chips' }, ...f.entities.map((e) => h('span', { class: 'chip', title: kindLabel(e.kind) }, e.name)))
         : null,
       fixes.length ? this.renderFixes(fixes) : details.length ? h('pre', { class: 'params' }, details.join('\n')) : null,
-      h('button', { class: 'btn small', onClick: () => ((form.hidden = !form.hidden), form.hidden || form.querySelector('textarea')?.focus()) }, t('notAnError')),
-      form,
+      // No local "not an error" for Hub rules: their exceptions are released in the Hub, and the Hub result is binding.
+      isHubRule(f.rule) ? null : h('button', { class: 'btn small', onClick: () => ((form.hidden = !form.hidden), form.hidden || form.querySelector('textarea')?.focus()) }, t('notAnError')),
+      isHubRule(f.rule) ? null : form,
     );
   }
 }

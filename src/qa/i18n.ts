@@ -19,6 +19,8 @@ export const t = defineMessages({
     // --- linter warnings ---
     warnIncomplete: 'Incomplete scope – load the workspace/version to check all entities.',
     warnNoParams: '{count} entities without loaded parameters – some rules may not have checked them.',
+    notCheckableTitle: 'Not checkable – parameters not loaded ({count})',
+    notCheckableMessage: 'The rules were not run on these tags: without their parameters a "no finding" would be a guess. Load the full workspace/version and run QA again.',
 
     // --- shared ---
     fieldValue: 'value',
@@ -178,6 +180,8 @@ export const t = defineMessages({
 
     warnIncomplete: 'Unvollständiger Umfang – Workspace/Version laden, um alle Entitäten zu prüfen.',
     warnNoParams: '{count} Entitäten ohne geladene Parameter – einige Regeln konnten sie möglicherweise nicht prüfen.',
+    notCheckableTitle: 'Nicht prüfbar – Parameter nicht geladen ({count})',
+    notCheckableMessage: 'Die Regeln liefen für diese Tags nicht: ohne ihre Parameter wäre „kein Befund“ geraten. Workspace/Version vollständig laden und QA erneut starten.',
 
     fieldValue: 'Wert (value)',
     fieldCurrency: 'Währung (currency)',
@@ -326,6 +330,8 @@ export const t = defineMessages({
 
     warnIncomplete: 'Zakres niepełny – wczytaj workspace/wersję, aby sprawdzić wszystkie encje.',
     warnNoParams: '{count} encji bez wczytanych parametrów – część reguł mogła ich nie sprawdzić.',
+    notCheckableTitle: 'Nie do sprawdzenia – parametry niewczytane ({count})',
+    notCheckableMessage: 'Reguły nie zostały uruchomione dla tych tagów: bez parametrów „brak uwag” byłby zgadywaniem. Wczytaj cały workspace/wersję i uruchom QA ponownie.',
 
     fieldValue: 'wartość (value)',
     fieldCurrency: 'waluta (currency)',
