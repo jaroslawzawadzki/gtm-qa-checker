@@ -28,7 +28,7 @@ const bsp = (id) => structuredClone(beispiele.find((b) => b.id === id).eingabe);
 const lint = (snap, settings = {}) => qa.runLint(snap, { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false, ...settings });
 
 test('same rule code as the Hub: the bundled copy gives every Hub example its expected result', () => {
-  assert.ok(beispiele.length >= 31);
+  assert.ok(beispiele.length >= 39);
   for (const b of beispiele) {
     const r = qa.wendeAn(qa.regelNachSchluessel(b.regel), b.eingabe);
     assert.deepEqual([r.zustand, r.treffer.length], [b.soll, b.soll_treffer], b.id);
@@ -38,8 +38,9 @@ test('same rule code as the Hub: the bundled copy gives every Hub example its ex
 test('rule state: bundled code, STAND.json and the list of rules agree', () => {
   assert.equal(qa.HUB_REGELSTAND, stand.regelstand);
   assert.equal(qa.HUB_REGELSTAND, qa.regelstand());
-  assert.equal(qa.CONTAINER_REGELN.length, 7);
-  assert.match(qa.HUB_REGELSTAND, /^container\.[a-z_]+@\d+(;container\.[a-z_]+@\d+){6}$/);
+  assert.equal(qa.CONTAINER_REGELN.length, 9);
+  assert.match(qa.HUB_REGELSTAND, /^container\.[a-z_]+@\d+(;container\.[a-z_]+@\d+){8}$/);
+  assert.ok(qa.CONTAINER_REGELN.every((r) => r.name), 'every Hub rule has a display name');
 });
 
 test('through the extension snapshot: one-container Hub examples give the same result as in the Hub', () => {
@@ -70,8 +71,8 @@ test('not checkable instead of guessing: tags without loaded parameters', () => 
   assert.equal(voll.allFindings.find((f) => f.rule === 'hub:container.conversion_id_text').entities.length, 2);
   const leer = lint(snapshot(web, { paramsComplete: false }));
   const hub = leer.allFindings.filter((f) => qa.isHubRule(f.rule));
-  assert.equal(hub.length, 7);
-  assert.ok(hub.every((f) => f.severity === 'info' && /not checkable/i.test(f.title)), 'all seven Hub rules must say "not checkable"');
+  assert.equal(hub.length, 9);
+  assert.ok(hub.every((f) => f.severity === 'info' && /not checkable/i.test(f.title)), 'all nine Hub rules must say "not checkable"');
   const nc = leer.allFindings.find((f) => f.rule === 'not-checkable');
   assert.deepEqual(nc.entities.map((e) => e.id).sort(), ['1', '2', '3']);
   assert.equal(leer.allFindings.filter((f) => f.severity !== 'info' && f.entities.some((e) => e.kind === 'tag') && !['tag-missing-trigger'].includes(f.rule)).length, 0, 'no rule may judge a tag it could not read');
@@ -96,10 +97,21 @@ test('per tag type: a Google tag without additional consent is not an error; a b
   const r = lint(snapshot(google));
   assert.equal(r.allFindings.some((f) => f.rule === 'hub:container.dritt_tag_ohne_einwilligung'), false);
   assert.ok(r.allFindings.filter((f) => /consent/.test(f.rule)).every((f) => f.severity === 'info'), 'consent findings on Google tags are info only');
-  const banner = lint(snapshot(bsp('dritt-tag-richtig-banner').web));
+  const mitVorlagen = (id) => { const web = bsp(id).web; return qa.runLint(snapshot(web), { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false }, { templates: vorlagen(web) }); };
+  const banner = mitVorlagen('dritt-tag-richtig-banner');
   assert.equal(banner.allFindings.some((f) => f.rule === 'hub:container.dritt_tag_ohne_einwilligung'), false);
   const overview = banner.allFindings.find((f) => f.rule === 'consent-overview');
   assert.ok(!overview || !overview.entities.some((e) => ['1', '2', '3'].includes(e.id)), 'banner tags are not part of the consent overview');
+  // Narrower banner exemption (2026-12-01): firing on Consent Initialization alone does not make a banner tag.
+  const nurInit = mitVorlagen('dritt-tag-falsch-nur-consent-init');
+  assert.deepEqual(nurInit.allFindings.find((f) => f.rule === 'hub:container.dritt_tag_ohne_einwilligung').entities.map((e) => e.id), ['1', '2']);
+  // The template tag on an own Consent Initialization trigger stays in the consent overview (Custom HTML without a known platform is never listed there).
+  assert.ok(nurInit.allFindings.find((f) => f.rule === 'consent-overview').entities.some((e) => e.id === '2'), 'such a tag stays in the consent overview');
+  // A tag on a banner event (cmpEvent): not checkable, no hit; the display name comes from the Hub.
+  const ereignis = mitVorlagen('dritt-tag-nicht-pruefbar-banner-ereignis').allFindings.find((f) => f.rule === 'hub:container.dritt_tag_ohne_einwilligung');
+  assert.equal(ereignis.severity, 'info');
+  assert.match(ereignis.title, /Tag ohne Einwilligungs-Einstellung \(kein Google-Tag\)/);
+  assert.ok(ereignis.details.every((d) => /live in drei Faellen messen/.test(d)));
   const pixel = lint(snapshot(bsp('dritt-tag-falsch-cmp-mit-pixel').web));
   assert.equal(pixel.allFindings.find((f) => f.rule === 'hub:container.dritt_tag_ohne_einwilligung').entities.length, 1);
 });
@@ -144,6 +156,18 @@ test('FAST, Hub and extension say the same: no consent suspicion for FAST; FAST 
   const web = bsp('fast-consent-falsch-needed').web;
   const blind = qa.runHubRules(snapshot(web)).find((x) => x.regel === 'container.fast_hinter_consent');
   assert.equal(blind.zustand, 'nicht_pruefbar');
+});
+
+test('new Hub rules through the extension: test code in a paused tag, several purchase tags in the server on different clients', () => {
+  const pausiert = qa.hubFindings(snapshot({ ...bsp('testcode-pausiert-falsch-server').server, tag: [...bsp('testcode-pausiert-falsch-server').server.tag, { tagId: '9', name: 'Server tag', type: 'sgtmgaaw', firingTriggerId: ['10'], parameter: [] }] }));
+  const p = pausiert.find((f) => f.rule === 'hub:container.testcode_pausiert');
+  assert.equal(p.severity, 'warning');
+  assert.deepEqual(p.entities.map((e) => e.id), ['1']);
+  assert.ok(p.details.some((d) => /Vor dem Einschalten entfernen\./.test(d)));
+  assert.equal(pausiert.some((f) => f.rule === 'hub:container.testcode_live'), false, 'a paused tag is not "test code live"');
+  const mehrfach = qa.hubFindings(snapshot(bsp('kauf-mehrfach-falsch-zwei-clients').server)).find((f) => f.rule === 'hub:container.kauf_mehrfach_im_server');
+  assert.deepEqual(mehrfach.entities.map((e) => e.id), ['1', '2', '3']);
+  assert.equal(qa.hubFindings(snapshot(bsp('kauf-mehrfach-richtig-ein-client').server)).some((f) => f.rule === 'hub:container.kauf_mehrfach_im_server'), false);
 });
 
 test('SST server address findings are warnings, never critical', () => {

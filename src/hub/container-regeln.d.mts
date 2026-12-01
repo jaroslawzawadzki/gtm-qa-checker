@@ -31,6 +31,8 @@ export interface HubErgebnis {
 
 export interface HubRegel {
   schluessel: string;
+  /** Display name. The key (schluessel) stays the identity. */
+  name?: string;
   version: number;
   braucht: string;
   dringlichkeit: string;
@@ -60,8 +62,10 @@ export const CONTAINER_REGELN: HubRegel[];
 export function wendeAn(regel: HubRegel, eingabe: HubEingabe, einstellung?: Record<string, unknown>): HubErgebnis;
 export function regelNachSchluessel(schluessel: string): HubRegel | null;
 export function regelstand(): string;
-/** cv: the container (only its trigger list is read, to recognise own triggers of type consentInit by id). */
-export function istBannerTag(tag: unknown, cv?: { trigger: { triggerId: string; type: string }[] } | null): boolean;
+/** cv: the container (only customTemplate is read, to recognise a CMP template by its name). */
+export function istBannerTag(tag: unknown, cv?: { customTemplate?: unknown[] } | null): boolean;
+/** Notes without a verdict: number of paused tags per container. */
+export function hinweise(eingabe: HubEingabe): { art: string; container: 'web' | 'server'; anzahl: number; von: number; text: string }[];
 export function istGoogleTyp(typ: string): boolean;
 export function vorlagenName(cv: unknown, tag: unknown): string | null;
 export function istFastTag(tag: unknown, cv: unknown): boolean;

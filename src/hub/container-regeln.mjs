@@ -71,18 +71,17 @@ function triggerVon(cv, id) {
 }
 const ausloeser = (cv, tag) => liste(tag?.firingTriggerId).map((id) => triggerVon(cv, id));
 const sperren = (cv, tag) => liste(tag?.blockingTriggerId).map((id) => triggerVon(cv, id));
-/** Feuert das Tag nur auf Consent Initialization? Erkannt an der Kennung des eingebauten Ausloesers oder am Typ eines eigenen (nie am Namen). */
-const nurConsentInit = (tag, cv) => {
-  const f = liste(tag?.firingTriggerId).map(text);
-  const eigene = new Set(liste(cv?.trigger).filter((t) => klein(t?.type) === "consentinit").map((t) => text(t?.triggerId)));
-  return f.length > 0 && f.every((id) => id === TRIGGER_CONSENT_INIT || eigene.has(id));
-};
 
 const CONSENT_WORT = /consent|cmp|cookie|einwillig|zustimm|usercentrics|onetrust|cookiebot|borlabs|didomi|klaro|ccm19|iubenda/i;
 /** Traegt ein Ausloeser oder eine Sperre erkennbar eine Einwilligung? Nur ein Hinweis: der Befund wird dann "nicht pruefbar". */
 function triggerMitConsentHinweis(cv, tag) {
   return [...ausloeser(cv, tag), ...sperren(cv, tag)].filter((t) => t.typ !== "eingebaut" && CONSENT_WORT.test(t.name + " " + t.bedingungen)).map((t) => t.name);
 }
+/**
+ * Ein Tag an einem Banner-Ereignis (z. B. cmpEvent) zaehlt in jeder Regel gleich: nicht pruefbar, kein Treffer. Ob das
+ * Ereignis die Einwilligung abwartet oder auch bei Ablehnung feuert, zeigt der Container nicht (Daniel, 01.12.2026).
+ */
+const bannerEreignisGrund = (hinweis) => `Tag haengt an einem Banner-Ereignis (${hinweis.join(", ")}); ob es die Einwilligung abwartet, zeigt der Container nicht: live in drei Faellen messen (nicht klicken, ablehnen, annehmen)`;
 
 /** Abdruck ohne Krypto-Bibliothek (FNV-1a, zweimal 32 Bit mit verschiedenem Start): 16 Hex-Zeichen, in Node und Browser gleich. */
 function sha(s) {
@@ -125,26 +124,30 @@ const nichtPruefbar = (regel, grund) => ({ regel: regel.schluessel, version: reg
 // ───────────── Regel 1: Testcode live ─────────────
 const TEST_SCHLUESSEL = new Set(["testid", "testeventcode", "testcode"]);
 const SETTINGS_TABELLEN = ["configSettingsTable", "eventSettingsTable"];
-function pruefeTestcode(e, regel) {
+/** Test-Kennungen in den Tags, die `welche` auswaehlt (aktive oder pausierte). zusatz haengt an jedem Treffer-Grund. */
+function testcodeIn(e, regel, welche, zusatz) {
   const cvs = teile(e);
   if (!cvs.length) return nichtPruefbar(regel, "kein Container gelesen");
   const t = [], u = [];
-  for (const [art, cv] of cvs) for (const tag of aktiveTags(cv)) {
+  for (const [art, cv] of cvs) for (const tag of liste(cv?.tag).filter(welche)) {
     for (const p of liste(tag.parameter)) {
       if (!TEST_SCHLUESSEL.has(klein(p?.key))) continue;
       const r = aufloesen(cv, p.value);
-      if (r.art === "fest" && klein(r.wert) !== "false") t.push(treffer(regel.schluessel, art, cv, tag, `Test-Kennung im Feld ${p.key} gesetzt`, { feld: p.key, zeichen: r.wert.length, ueber: r.ueber ?? null }));
+      if (r.art === "fest" && klein(r.wert) !== "false") t.push(treffer(regel.schluessel, art, cv, tag, `Test-Kennung im Feld ${p.key} gesetzt${zusatz}`, { feld: p.key, zeichen: r.wert.length, ueber: r.ueber ?? null }));
       else if (r.art === "variabel") u.push(unsicherEintrag(art, tag, `Feld ${p.key} kommt aus einer Variable, die erst zur Laufzeit feststeht (${r.ueber})`));
     }
     for (const tab of SETTINGS_TABELLEN) for (const z of zeilen(param(tag, tab))) {
       if (klein(z.parameter) !== "debugmode") continue;
       const r = aufloesen(cv, z.parameterValue);
-      if (r.art === "fest" && wahr(r.wert)) t.push(treffer(regel.schluessel, art, cv, tag, "debug_mode steht fest auf true", { feld: "debug_mode", tabelle: tab }));
+      if (r.art === "fest" && wahr(r.wert)) t.push(treffer(regel.schluessel, art, cv, tag, `debug_mode steht fest auf true${zusatz}`, { feld: "debug_mode", tabelle: tab }));
       else if (r.art === "variabel") u.push(unsicherEintrag(art, tag, `debug_mode kommt aus einer Variable (${r.ueber})`));
     }
   }
   return abschluss(regel, { treffer: t, unsicher: u });
 }
+const pruefeTestcode = (e, regel) => testcodeIn(e, regel, aktiv, "");
+// Regel 8: dieselbe Suche in pausierten Tags. Ein Hinweis: das Tag sendet nicht, der Fehler kommt mit dem Einschalten zurueck.
+const pruefeTestcodePausiert = (e, regel) => testcodeIn(e, regel, (tag) => !aktiv(tag), ". Das Tag ist pausiert. Vor dem Einschalten entfernen.");
 
 // ───────────── Regel 2: Dritt-Tag ohne Einwilligungs-Einstellung ─────────────
 const CMP_NAME = /consentmanager|cookiebot|usercentrics|onetrust|cookielaw|borlabs|cookiefirst|klaro|ccm19|iubenda|didomi|complianz|cookieyes|osano|termly|trustarc|cookieconsent/i;
@@ -152,18 +155,20 @@ const CONSENT_API = /['"]consent['"]\s*,\s*['"](default|update)['"]/i;
 const PIXEL_CODE = /fbq\s*\(|ttq\.|uetq|pintrk\s*\(|snaptr\s*\(|twq\s*\(|_linkedin_partner_id|criteo_q|klaviyo|hj\s*\(|clarity\s*\(|googletagmanager\.com|google-analytics\.com|doubleclick\.net|<script[^>]+src=/i;
 /**
  * Banner-Tag: ein Tag, das die Einwilligung selbst einholt oder setzt. Es braucht keine Einwilligungs-Einstellung.
- * Erkannt wird es eng: es feuert nur auf Consent Initialization; oder es ist ein Vorlagen-Tag, das den Consent-Zustand
- * setzt (Feld command oder cmType mit default oder update); oder es ist Custom HTML, das eine CMP nennt oder die
- * Consent-Schnittstelle aufruft UND keinen Pixel-Code und kein fremdes Skript enthaelt. Custom HTML, das eine CMP nennt
- * und trotzdem einen Pixel laedt, bleibt ein Dritt-Tag.
+ * Erkannt wird es eng (Daniel, 01.12.2026): es setzt den Consent-Zustand (Vorlagen-Tag mit Feld command oder cmType auf
+ * default oder update), oder es laedt ein Banner (Vorlage, deren Name eine CMP nennt; oder Custom HTML, das eine CMP nennt
+ * oder die Consent-Schnittstelle aufruft UND keinen Pixel-Code und kein fremdes Skript enthaelt). Der Ausloeser Consent
+ * Initialization allein reicht NICHT: auf ihm kann jedes Tag liegen. Custom HTML, das eine CMP nennt und trotzdem einen
+ * Pixel laedt, ist kein Banner-Tag.
  */
 export function istBannerTag(tag, cv = null) {
-  if (nurConsentInit(tag, cv)) return true;
   if (tag?.type === "html") {
     const html = paramWert(tag, "html");
     return (CMP_NAME.test(html) || CONSENT_API.test(html)) && !PIXEL_CODE.test(html);
   }
-  return liste(tag?.parameter).some((p) => BEFEHL_SCHLUESSEL.has(klein(p?.key)) && ["default", "update"].includes(klein(p?.value)));
+  if (liste(tag?.parameter).some((p) => BEFEHL_SCHLUESSEL.has(klein(p?.key)) && ["default", "update"].includes(klein(p?.value)))) return true;
+  const vorlage = vorlagenName(cv, tag);
+  return vorlage !== null && CMP_NAME.test(vorlage);
 }
 /**
  * Name der Vorlage eines Vorlagen-Tags (Typ cvt_...), gelesen aus customTemplate der Version: Galerie-Vorlagen ueber
@@ -190,14 +195,16 @@ function pruefeDrittTag(e, regel, einstellung = {}) {
   const cv = kern(e?.web);
   if (!cv) return nichtPruefbar(regel, "Web-Container nicht gelesen");
   const ausgenommen = new Set(liste(einstellung.ausgenommene_tag_typen).map(text));
-  const t = [];
+  const t = [], u = [];
   for (const tag of aktiveTags(cv)) {
     if (istGoogleTyp(tag.type) || ausgenommen.has(text(tag.type)) || istBannerTag(tag, cv)) continue;
     if (istFastTag(tag, cv)) continue;
     if (consentStatus(tag) !== "notset") continue;
+    const hinweis = triggerMitConsentHinweis(cv, tag);
+    if (hinweis.length) { u.push(unsicherEintrag("web", tag, bannerEreignisGrund(hinweis))); continue; }
     t.push(treffer(regel.schluessel, "web", cv, tag, "keine Einwilligungs-Einstellung am Tag (consentSettings nicht gesetzt)", { consent: "nicht gesetzt" }));
   }
-  return abschluss(regel, { treffer: t });
+  return abschluss(regel, { treffer: t, unsicher: u });
 }
 
 // ───────────── Regel 3: Text statt Nummer als Conversion-ID ─────────────
@@ -244,7 +251,7 @@ function pruefeKundendaten(e, regel, einstellung = {}) {
     if (!felder.some((f) => !f.startsWith("schalter:")) && !felder.some((f) => /advancedmatching$/i.test(f))) continue;
     if (consentStatus(tag) === "needed" && consentListe(tag).length) continue;
     const hinweis = triggerMitConsentHinweis(cv, tag);
-    if (hinweis.length) { u.push(unsicherEintrag("web", tag, `Ausloeser oder Sperre koennte die Einwilligung tragen (${hinweis.join(", ")}); am Tag selbst steht keine`)); continue; }
+    if (hinweis.length) { u.push(unsicherEintrag("web", tag, bannerEreignisGrund(hinweis))); continue; }
     t.push(treffer(regel.schluessel, "web", cv, tag, "Tag uebergibt Kundendaten, ohne Einwilligungs-Einstellung und ohne erkennbare Consent-Bedingung am Ausloeser", { felder, consent: consentStatus(tag) === "notset" ? "nicht gesetzt" : consentStatus(tag) }));
   }
   return abschluss(regel, { treffer: t, unsicher: u });
@@ -324,6 +331,62 @@ function pruefeKaufDoppelt(e, regel) {
   return abschluss(regel, { treffer: t, unsicher: u });
 }
 
+// ───────────── Regel 9: mehrere Kauf-Tags im Server fuer dieselbe Plattform an verschiedenen Clients ─────────────
+/**
+ * Clients, an denen ein Server-Tag haengt: je Ausloeser die Bedingung auf {{Client Name}} (nicht verneint).
+ * Rueckgabe { clients: [...], unbekannt: true, wenn ein Ausloeser keine solche Bedingung traegt }.
+ */
+function clientsVon(cv, tag) {
+  const clients = new Set();
+  let unbekannt = liste(tag?.firingTriggerId).length === 0;
+  for (const id of liste(tag?.firingTriggerId)) {
+    const tr = liste(cv?.trigger).find((x) => text(x?.triggerId) === text(id));
+    const bed = [...liste(tr?.filter), ...liste(tr?.customEventFilter), ...liste(tr?.autoEventFilter)].find((f) => {
+      const p = liste(f?.parameter);
+      return /^\{\{\s*client\s*name\s*\}\}$/i.test(text(p.find((x) => x?.key === "arg0")?.value).trim()) && !wahr(p.find((x) => x?.key === "negate")?.value) && ["equals", "contains"].includes(klein(f?.type));
+    });
+    const wert = text(liste(bed?.parameter).find((x) => x?.key === "arg1")?.value).trim();
+    if (wert) clients.add(wert); else unbekannt = true;
+  }
+  return { clients: [...clients].sort(), unbekannt };
+}
+const PLATTFORM_NAME = { meta: "Meta", google_ads: "Google Ads", microsoft: "Microsoft" };
+function pruefeKaufMehrfachImServer(e, regel) {
+  const server = kern(e?.server);
+  if (!server) return e?.kein_server === true
+    ? { regel: regel.schluessel, version: regel.version, zustand: "nicht_anwendbar", treffer: [], unsicher: [], grund: "kein Server-Container zum Shop" }
+    : nichtPruefbar(regel, "Server-Container nicht gelesen");
+  const s = kaufTags(server, "server");
+  const t = [], u = [];
+  let mehrfach = 0;
+  for (const plattform of ["meta", "google_ads", "microsoft"]) {
+    const tags = s.filter((x) => x.plattform === plattform).map((x) => ({ tag: x.tag, ...clientsVon(server, x.tag) }));
+    if (tags.length < 2) continue;
+    mehrfach++;
+    const ohne = tags.filter((x) => x.unbekannt);
+    if (ohne.length) {
+      for (const x of ohne) u.push(unsicherEintrag("server", x.tag, `${tags.length} Kauf-Tags an ${PLATTFORM_NAME[plattform]} im Server; an welchem Client dieses Tag haengt, zeigt sein Ausloeser nicht (keine Bedingung auf Client Name)`));
+      continue;
+    }
+    const alle = [...new Set(tags.flatMap((x) => x.clients))].sort();
+    if (alle.length < 2) continue;
+    // Gleiche Aktion an zwei Clients waere doppelt gezaehlt; verschiedene Aktionen koennen gewollt sein. Gezeigt wird nur, ob.
+    const aktionen = tags.map((x) => klein(aufloesen(server, paramWert(x.tag, "conversionLabel")).wert ?? "") || null);
+    const gleicheAktion = aktionen.some((a, i) => a && aktionen.some((b, j) => j !== i && a === b && tags[i].clients.join("|") !== tags[j].clients.join("|")));
+    for (const x of tags) t.push(treffer(regel.schluessel, "server", server, x.tag, `${tags.length} Kauf-Tags an ${PLATTFORM_NAME[plattform]} im Server, an verschiedenen Clients (${alle.join(", ")})`, { plattform, clients: x.clients, alle_clients: alle, kauf_tags: tags.length, gleiche_aktion_an_zwei_clients: gleicheAktion }));
+  }
+  return abschluss(regel, { treffer: t, unsicher: u, ohne: mehrfach ? "eingehalten" : "nicht_anwendbar", grund: !t.length && !u.length && !mehrfach ? "keine Plattform mit mehr als einem Kauf-Tag im Server" : null });
+}
+
+/** Hinweise ohne Bewertung (kein Regel-Ergebnis): Zahl der pausierten Tags je gelesenem Container. */
+export function hinweise(eingabe) {
+  return teile(eingabe).map(([container, cv]) => {
+    const alle = liste(cv?.tag);
+    const pausiert = alle.filter((tag) => !aktiv(tag)).length;
+    return { art: "pausierte_tags", container, anzahl: pausiert, von: alle.length, text: `${pausiert} von ${alle.length} Tags im ${container === "web" ? "Web" : "Server"}-Container sind pausiert` };
+  });
+}
+
 // ───────────── Regel 7: FAST hinter Consent ─────────────
 function pruefeFastHinterConsent(e, regel) {
   const cv = kern(e?.web);
@@ -355,36 +418,46 @@ function pruefeFastHinterConsent(e, regel) {
  * (agenten.regel.text und .wirkung); scripts/agenten/container-probe.mjs vergleicht beide.
  */
 export const CONTAINER_REGELN = [
-  { schluessel: "container.testcode_live", version: 1, braucht: "container", dringlichkeit: "kritisch", pruefe: pruefeTestcode,
+  { schluessel: "container.testcode_live", name: "Testcode live", version: 1, braucht: "container", dringlichkeit: "kritisch", pruefe: pruefeTestcode,
     text: "In der veroeffentlichten Version traegt ein aktives Tag eine fest eingetragene Test-Kennung (Feld testId, test_event_code oder test_code) oder debug_mode steht fest auf true.",
     felder: ["tag.parameter", "tag.paused", "variable (Konstanten)"],
     nicht_pruefbar: "Die Test-Kennung kommt aus einer Variable, deren Wert erst zur Laufzeit feststeht, oder kein Container wurde gelesen." },
-  { schluessel: "container.dritt_tag_ohne_einwilligung", version: 1, braucht: "container_web", dringlichkeit: "kritisch", pruefe: pruefeDrittTag,
-    text: "Im Web-Container hat ein aktives Tag, das nicht von Google stammt, kein Banner-Tag und kein FAST-Tag ist, keine Einwilligungs-Einstellung (consentSettings nicht gesetzt). Banner-Tag heisst: es feuert nur auf Consent Initialization, es setzt den Consent-Zustand (default oder update), oder es ist Custom HTML einer CMP ohne Pixel-Code und ohne fremdes Skript. FAST-Tag heisst: der Name der Vorlage enthaelt das Wort FAST (FAST Script, FAST Conversion); der Name des Tags zaehlt nicht. Die Aussage gilt der Einstellung am Tag, nicht dem Senden.",
-    felder: ["tag.type", "tag.consentSettings", "tag.firingTriggerId", "tag.paused", "tag.parameter.html", "customTemplate.name"],
-    nicht_pruefbar: "Der Web-Container wurde nicht gelesen.",
+  { schluessel: "container.dritt_tag_ohne_einwilligung", name: "Tag ohne Einwilligungs-Einstellung (kein Google-Tag)", version: 1, braucht: "container_web", dringlichkeit: "kritisch", pruefe: pruefeDrittTag,
+    text: "Im Web-Container hat ein aktives Tag, das nicht von Google stammt, kein Banner-Tag und kein FAST-Tag ist, keine Einwilligungs-Einstellung (consentSettings nicht gesetzt). Banner-Tag heisst: es setzt den Consent-Zustand (default oder update) oder es laedt ein Banner (Vorlage einer CMP, oder Custom HTML einer CMP ohne Pixel-Code und ohne fremdes Skript); der Ausloeser Consent Initialization allein reicht nicht. FAST-Tag heisst: der Name der Vorlage enthaelt das Wort FAST (FAST Script, FAST Conversion); der Name des Tags zaehlt nicht. Die Aussage gilt der Einstellung am Tag, nicht dem Senden.",
+    felder: ["tag.type", "tag.consentSettings", "tag.firingTriggerId", "tag.paused", "tag.parameter.html", "customTemplate.name", "trigger (Name und Bedingungen)"],
+    nicht_pruefbar: "Das Tag haengt an einem Banner-Ereignis (Name oder Bedingung des Ausloesers nennt Consent, CMP oder Cookie): live in drei Faellen messen. Oder der Web-Container wurde nicht gelesen.",
     begruendung: "FAST-Ausnahme: Entscheidung Daniel, 01.12.2026. Auswertung: docs/auswertungen/2026-12-01-fast-code-gelesen.md" },
-  { schluessel: "container.conversion_id_text", version: 1, braucht: "container", dringlichkeit: "kritisch", pruefe: pruefeConversionId,
+  { schluessel: "container.conversion_id_text", name: "Conversion-ID ist keine Nummer", version: 1, braucht: "container", dringlichkeit: "kritisch", pruefe: pruefeConversionId,
     text: "Ein aktives Google-Ads-Tag (Conversion, Remarketing, User-provided Data, auch im Server) hat als Conversion-ID einen festen Wert, der keine Nummer ist (erlaubt: mindestens 6 Ziffern, wahlweise mit AW- davor), oder die Conversion-ID ist leer.",
     felder: ["tag.type", "tag.parameter.conversionId", "variable (Konstanten)"],
     nicht_pruefbar: "Die Conversion-ID kommt aus einer Variable, deren Wert erst zur Laufzeit feststeht, oder kein Container wurde gelesen." },
-  { schluessel: "container.kundendaten_ohne_consent", version: 1, braucht: "container_web", dringlichkeit: "kritisch", pruefe: pruefeKundendaten,
+  { schluessel: "container.kundendaten_ohne_consent", name: "Kundendaten ohne Einwilligung", version: 1, braucht: "container_web", dringlichkeit: "kritisch", pruefe: pruefeKundendaten,
     text: "Im Web-Container uebergibt ein aktives Tag, das nicht von Google stammt, Kundendaten (E-Mail, Telefon, Name, Adresse, Kundennummer oder automatischer Abgleich), hat aber weder eine Einwilligungs-Einstellung mit mindestens einem Signal noch einen Ausloeser, der erkennbar an der Einwilligung haengt.",
     felder: ["tag.type", "tag.parameter (Listen mit Kundendaten)", "tag.consentSettings", "trigger (Name und Bedingungen)"],
-    nicht_pruefbar: "Ein Ausloeser oder eine Sperre koennte die Einwilligung tragen (Name oder Bedingung nennt Consent, CMP oder Cookie), oder der Web-Container wurde nicht gelesen." },
-  { schluessel: "container.consent_standard_granted", version: 1, braucht: "container_web", dringlichkeit: "kritisch", pruefe: pruefeConsentStandard,
+    nicht_pruefbar: "Das Tag haengt an einem Banner-Ereignis (Name oder Bedingung des Ausloesers nennt Consent, CMP oder Cookie): live in drei Faellen messen. Oder der Web-Container wurde nicht gelesen." },
+  { schluessel: "container.consent_standard_granted", name: "Consent-Standard steht auf granted", version: 1, braucht: "container_web", dringlichkeit: "kritisch", pruefe: pruefeConsentStandard,
     text: "Im Web-Container setzt ein aktives Tag den Standard der Einwilligung (consent default) fuer mindestens ein Signal auf granted.",
     felder: ["tag.parameter (command, cmType, Signale)", "tag.parameter.html"],
     nicht_pruefbar: "Kein Tag im Container setzt den Standard (er kann direkt von der CMP kommen), oder der Web-Container wurde nicht gelesen." },
-  { schluessel: "container.kauf_doppelt_ohne_entdopplung", version: 1, braucht: "container_web_und_server", dringlichkeit: "kritisch", pruefe: pruefeKaufDoppelt,
+  { schluessel: "container.kauf_doppelt_ohne_entdopplung", name: "Kauf in Browser und Server ohne Entdopplung", version: 1, braucht: "container_web_und_server", dringlichkeit: "kritisch", pruefe: pruefeKaufDoppelt,
     text: "Ein Kauf geht fuer dieselbe Plattform aus dem Browser-Container und aus dem Server-Container, und die gemeinsame Kennung fuer die Entdopplung fehlt: bei Meta die Ereignis-Kennung (event_id) auf einer der beiden Seiten, bei Google Ads die Bestellnummer (orderId) im Browser-Tag.",
     felder: ["tag.type", "tag.parameter (eventId, orderId, serverEventDataList)", "trigger (Name und Bedingungen)", "Web- und Server-Container"],
     nicht_pruefbar: "Der Server-Container wurde nicht gelesen, oder die Plattform (Microsoft) zeigt die Entdopplung nicht im Container." },
-  { schluessel: "container.fast_hinter_consent", version: 1, braucht: "container_web", dringlichkeit: "warnung", pruefe: pruefeFastHinterConsent,
+  { schluessel: "container.fast_hinter_consent", name: "FAST hinter Consent", version: 1, braucht: "container_web", dringlichkeit: "warnung", pruefe: pruefeFastHinterConsent,
     text: "Im Web-Container verlangt ein aktives FAST-Tag eine zusaetzliche Einwilligung (consentSettings needed). FAST-Tag heisst: der Name der Vorlage enthaelt das Wort FAST (FAST Script, FAST Conversion); der Name des Tags zaehlt nicht. FAST darf nicht hinter Consent liegen. Die Regel meldet hoechstens eine Warnung, nie kritisch.",
     felder: ["tag.type", "tag.consentSettings", "customTemplate.name", "trigger (Name und Bedingungen)"],
     nicht_pruefbar: "Die Vorlage eines Tags mit Einwilligungs-Einstellung steht nicht in der gelesenen Version, ein Ausloeser oder eine Sperre eines FAST-Tags koennte an der Einwilligung haengen, oder der Web-Container wurde nicht gelesen.",
     begruendung: "Entscheidung Daniel, 01.12.2026. Auswertung: docs/auswertungen/2026-12-01-fast-code-gelesen.md" },
+  { schluessel: "container.testcode_pausiert", name: "Testcode in pausiertem Tag", version: 1, braucht: "container", dringlichkeit: "hinweis", pruefe: pruefeTestcodePausiert,
+    text: "In der veroeffentlichten Version traegt ein pausiertes Tag eine fest eingetragene Test-Kennung (Feld testId, test_event_code oder test_code) oder debug_mode steht fest auf true. Das Tag sendet nicht. Vor dem Einschalten entfernen. Die Regel meldet hoechstens einen Hinweis, nie kritisch.",
+    felder: ["tag.parameter", "tag.paused", "variable (Konstanten)"],
+    nicht_pruefbar: "Die Test-Kennung kommt aus einer Variable, deren Wert erst zur Laufzeit feststeht, oder kein Container wurde gelesen.",
+    begruendung: "Praxistest 01.12.2026: sieben pausierte Tags im Server eines Shops trugen den Testcode weiter." },
+  { schluessel: "container.kauf_mehrfach_im_server", name: "Mehrere Kauf-Tags im Server an verschiedenen Clients", version: 1, braucht: "container_server", dringlichkeit: "warnung", pruefe: pruefeKaufMehrfachImServer,
+    text: "Im Server-Container gehen fuer dieselbe Plattform (Meta, Google Ads, Microsoft) mindestens zwei aktive Kauf-Tags an verschiedenen Clients ab (Bedingung des Ausloesers auf Client Name). Liefern beide Clients denselben Kauf, zaehlt die Plattform ihn mehrfach. Ob die Tags dieselbe Aktion nutzen, steht am Treffer. Die Regel meldet hoechstens eine Warnung, nie kritisch.",
+    felder: ["tag.type", "tag.parameter (conversionLabel, uetTagId, pixelId)", "trigger (Bedingung auf Client Name)", "Server-Container"],
+    nicht_pruefbar: "Der Ausloeser eines Kauf-Tags traegt keine Bedingung auf Client Name, oder der Server-Container wurde nicht gelesen.",
+    begruendung: "Praxistest 01.12.2026: ein Server-Container mit drei Kauf-Tags an Google Ads, zwei am Data Client, eines am GA4-Client." },
 ];
 
 export const regelNachSchluessel = (schluessel) => CONTAINER_REGELN.find((r) => r.schluessel === schluessel) ?? null;

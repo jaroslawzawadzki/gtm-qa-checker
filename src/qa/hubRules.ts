@@ -100,7 +100,8 @@ export function hubFindings(snap: Snapshot, templates: Map<string, string> = new
   const refOf = (id: string | null, name: string): EntityRef => ({ kind: 'tag', id: id ?? '', name: id && snap.tags[id] ? snap.tags[id].name : name });
   for (const e of runHubRules(snap, templates)) {
     const regel = CONTAINER_REGELN.find((r) => r.schluessel === e.regel)!;
-    const short = e.regel.replace(/^container\./, '');
+    // Display name from the Hub (the key stays the identity); older rule files without a name fall back to the key.
+    const short = regel.name ?? e.regel.replace(/^container\./, '');
     if (e.zustand === 'verletzt') {
       findings.push({
         rule: HUB_PREFIX + e.regel,

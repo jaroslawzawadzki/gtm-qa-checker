@@ -61,7 +61,8 @@
         "tag": [{ "tagId": "1", "name": "Cookie Consent", "type": "html", "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [{ "type": "template", "key": "html", "value": "<script>/* cookieconsent Banner */ var zustand = localStorage.getItem('cc_wahl'); function zeigeBanner() {}</script>" }] },
                 { "tagId": "2", "name": "Consent - Update", "type": "cvt_CCCCC", "firingTriggerId": ["20"], "parameter": [{ "type": "template", "key": "command", "value": "update" }, { "type": "template", "key": "ad_storage", "value": "granted" }] },
                 { "tagId": "3", "name": "Skript der CMP", "type": "cvt_GGGGG", "firingTriggerId": ["21"], "parameter": [] }],
-        "trigger": [{ "triggerId": "20", "name": "CE - cmpEvent", "type": "customEvent" }, { "triggerId": "21", "name": "Eigener Ausloeser", "type": "consentInit" }], "variable": [] }, "server": null }
+        "trigger": [{ "triggerId": "20", "name": "CE - cmpEvent", "type": "customEvent" }, { "triggerId": "21", "name": "Eigener Ausloeser", "type": "consentInit" }], "variable": [],
+        "customTemplate": [{ "templateId": "9", "name": "Usercentrics CMP", "galleryReference": { "galleryTemplateId": "GGGGG" } }] }, "server": null }
     },
     {
       "id": "dritt-tag-falsch-cmp-mit-pixel", "regel": "container.dritt_tag_ohne_einwilligung", "art": "falsch", "soll": "verletzt", "soll_treffer": 1,
@@ -263,6 +264,77 @@
         "tag": [{ "tagId": "1", "name": "Skript Basis", "type": "cvt_FFFFF", "firingTriggerId": ["30"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [] }],
         "trigger": [{ "triggerId": "30", "name": "CE - Zustimmung", "type": "customEvent", "customEventFilter": [{ "type": "equals", "parameter": [{ "type": "template", "key": "arg0", "value": "{{_event}}" }, { "type": "template", "key": "arg1", "value": "cmp_consent_given" }] }] }], "variable": [],
         "customTemplate": [{ "templateId": "6", "name": "FAST Script", "galleryReference": { "galleryTemplateId": "FFFFF" } }] }, "server": null }
+    },
+    {
+      "id": "dritt-tag-falsch-nur-consent-init", "regel": "container.dritt_tag_ohne_einwilligung", "art": "falsch", "soll": "verletzt", "soll_treffer": 2,
+      "soll_beleg": "Praxistest 01.12.2026, Fall A: Custom HTML, das auf Consent Initialization ein Cookie aufraeumt, ist kein Banner-Tag. Der Ausloeser allein reicht nicht, auch nicht ein eigener vom Typ Consent Initialization",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "cHTML - Aufraeumen", "type": "html", "firingTriggerId": ["2147479572"], "parameter": [{ "type": "template", "key": "html", "value": "<script>document.cookie = '_alt=; max-age=0; path=/';</script>" }] },
+                { "tagId": "2", "name": "Pixel frueh", "type": "cvt_HHHHH", "firingTriggerId": ["21"], "parameter": [] }],
+        "trigger": [{ "triggerId": "21", "name": "Eigener Ausloeser", "type": "consentInit" }], "variable": [],
+        "customTemplate": [{ "templateId": "3", "name": "Pixel Vorlage", "galleryReference": { "galleryTemplateId": "HHHHH" } }] }, "server": null }
+    },
+    {
+      "id": "dritt-tag-nicht-pruefbar-banner-ereignis", "regel": "container.dritt_tag_ohne_einwilligung", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Praxistest 01.12.2026, Fall C: Tags ohne Einwilligungs-Einstellung an einem Ausloeser auf das Ereignis der CMP. Ob das Ereignis die Einwilligung abwartet, zeigt der Container nicht: kein Treffer, live in drei Faellen messen",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Anzeigen - Allgemein", "type": "baut", "firingTriggerId": ["40"], "parameter": [{ "type": "template", "key": "eventType", "value": "pageLoad" }] },
+                { "tagId": "2", "name": "Daten an den Server", "type": "cvt_KKKKK", "firingTriggerId": ["40"], "parameter": [] }],
+        "trigger": [{ "triggerId": "40", "name": "Ereignis der Seite", "type": "customEvent", "customEventFilter": [{ "type": "equals", "parameter": [{ "type": "template", "key": "arg0", "value": "{{_event}}" }, { "type": "template", "key": "arg1", "value": "cmpEvent" }] }] }], "variable": [] }, "server": null }
+    },
+    {
+      "id": "testcode-pausiert-falsch-server", "regel": "container.testcode_pausiert", "art": "falsch", "soll": "verletzt", "soll_treffer": 1,
+      "soll_beleg": "Praxistest 01.12.2026, Fall A, Server-Container: pausierte Conversions-API-Tags tragen die Test-Kennung weiter. Vor dem Einschalten entfernen",
+      "eingabe": { "web": null, "server": {
+        "tag": [{ "tagId": "1", "name": "Plattform - Kauf", "type": "cvt_AAAAA", "paused": true, "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "testId", "value": "{{const - test code}}" }] }],
+        "trigger": [{ "triggerId": "10", "name": "dc - purchase", "type": "customEvent" }],
+        "variable": [{ "name": "const - test code", "type": "c", "parameter": [{ "key": "value", "value": "TEST00000" }] }] } }
+    },
+    {
+      "id": "testcode-pausiert-richtig-nur-aktiv", "regel": "container.testcode_pausiert", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: ein pausiertes Tag ohne Test-Kennung; die Test-Kennung im aktiven Tag gehoert zur Regel Testcode live, nicht hierher",
+      "eingabe": { "web": null, "server": {
+        "tag": [{ "tagId": "1", "name": "Plattform - Kauf", "type": "cvt_AAAAA", "paused": true, "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "pixelId", "value": "000000000000000" }] },
+                { "tagId": "2", "name": "Plattform - Seite", "type": "cvt_AAAAA", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "testId", "value": "TEST00000" }] }],
+        "trigger": [{ "triggerId": "10", "name": "dc - purchase", "type": "customEvent" }], "variable": [] } }
+    },
+    {
+      "id": "testcode-pausiert-nicht-pruefbar-variable", "regel": "container.testcode_pausiert", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: die Test-Kennung des pausierten Tags kommt aus einer Variable, deren Wert erst zur Laufzeit feststeht",
+      "eingabe": { "web": null, "server": {
+        "tag": [{ "tagId": "1", "name": "Plattform - Kauf", "type": "cvt_AAAAA", "paused": true, "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "testId", "value": "{{ed - test code}}" }] }],
+        "trigger": [{ "triggerId": "10", "name": "dc - purchase", "type": "customEvent" }],
+        "variable": [{ "name": "ed - test code", "type": "ed", "parameter": [{ "key": "keyPath", "value": "test_code" }] }] } }
+    },
+    {
+      "id": "kauf-mehrfach-falsch-zwei-clients", "regel": "container.kauf_mehrfach_im_server", "art": "falsch", "soll": "verletzt", "soll_treffer": 3,
+      "soll_beleg": "Praxistest 01.12.2026, Fall C, Server-Container: drei Kauf-Tags an Google Ads, zwei am Data Client, eines am GA4-Client",
+      "eingabe": { "web": null, "server": {
+        "tag": [{ "tagId": "1", "name": "Anzeigen - Kauf", "type": "sgtmadsct", "firingTriggerId": ["50"], "parameter": [{ "type": "template", "key": "conversionId", "value": "123456789" }, { "type": "template", "key": "conversionLabel", "value": "AAAA" }] },
+                { "tagId": "2", "name": "Anzeigen - Kauf Marge", "type": "sgtmadsct", "firingTriggerId": ["51"], "parameter": [{ "type": "template", "key": "conversionId", "value": "123456789" }, { "type": "template", "key": "conversionLabel", "value": "BBBB" }] },
+                { "tagId": "3", "name": "Anzeigen - Kauf zweite Kennung", "type": "sgtmadsct", "firingTriggerId": ["51"], "parameter": [{ "type": "template", "key": "conversionId", "value": "123456789" }, { "type": "template", "key": "conversionLabel", "value": "CCCC" }] }],
+        "trigger": [{ "triggerId": "50", "name": "Client eins - Kauf", "type": "always", "filter": [{ "type": "equals", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Event Name}}" }, { "type": "template", "key": "arg1", "value": "purchase" }] }, { "type": "contains", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Client Name}}" }, { "type": "template", "key": "arg1", "value": "GA4" }] }] },
+                    { "triggerId": "51", "name": "Client zwei - Kauf", "type": "always", "filter": [{ "type": "contains", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Client Name}}" }, { "type": "template", "key": "arg1", "value": "Data Client" }] }, { "type": "contains", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Event Name}}" }, { "type": "template", "key": "arg1", "value": "purchase" }] }] }],
+        "variable": [] } }
+    },
+    {
+      "id": "kauf-mehrfach-richtig-ein-client", "regel": "container.kauf_mehrfach_im_server", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: zwei Kauf-Tags an Google Ads mit verschiedenen Aktionen, beide am selben Client",
+      "eingabe": { "web": null, "server": {
+        "tag": [{ "tagId": "1", "name": "Anzeigen - Kauf", "type": "sgtmadsct", "firingTriggerId": ["51"], "parameter": [{ "type": "template", "key": "conversionLabel", "value": "AAAA" }] },
+                { "tagId": "2", "name": "Anzeigen - Kauf Marge", "type": "sgtmadsct", "firingTriggerId": ["51"], "parameter": [{ "type": "template", "key": "conversionLabel", "value": "BBBB" }] }],
+        "trigger": [{ "triggerId": "51", "name": "Client zwei - Kauf", "type": "always", "filter": [{ "type": "contains", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Client Name}}" }, { "type": "template", "key": "arg1", "value": "Data Client" }] }, { "type": "contains", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Event Name}}" }, { "type": "template", "key": "arg1", "value": "purchase" }] }] }],
+        "variable": [] } }
+    },
+    {
+      "id": "kauf-mehrfach-nicht-pruefbar-ohne-client", "regel": "container.kauf_mehrfach_im_server", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: zwei Kauf-Tags an Google Ads, der Ausloeser des zweiten nennt keinen Client. An welchem Client es haengt, wird nicht am Namen geraten",
+      "eingabe": { "web": null, "server": {
+        "tag": [{ "tagId": "1", "name": "Anzeigen - Kauf", "type": "sgtmadsct", "firingTriggerId": ["51"], "parameter": [{ "type": "template", "key": "conversionLabel", "value": "AAAA" }] },
+                { "tagId": "2", "name": "Anzeigen - Kauf GA4", "type": "sgtmadsct", "firingTriggerId": ["52"], "parameter": [{ "type": "template", "key": "conversionLabel", "value": "AAAA" }] }],
+        "trigger": [{ "triggerId": "51", "name": "Client zwei - Kauf", "type": "always", "filter": [{ "type": "contains", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Client Name}}" }, { "type": "template", "key": "arg1", "value": "Data Client" }] }, { "type": "contains", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Event Name}}" }, { "type": "template", "key": "arg1", "value": "purchase" }] }] },
+                    { "triggerId": "52", "name": "Kauf", "type": "customEvent", "customEventFilter": [{ "type": "equals", "parameter": [{ "type": "template", "key": "arg0", "value": "{{_event}}" }, { "type": "template", "key": "arg1", "value": "purchase" }] }] }],
+        "variable": [] } }
     }
   ]
 }

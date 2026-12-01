@@ -43,8 +43,16 @@ tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testo
     szablonów, bo FAST rozpoznaje się po nazwie szablonu, nie po nazwie tagu (decyzja Daniela z 01.12.).
 16. **Uzasadnienie reguły z Huba w szczegółach znaleziska** (`hubRules.ts`): gdy reguła Huba ma zapisane
     uzasadnienie (np. decyzję z datą), rozszerzenie pokazuje je dosłownie.
-17. **Testy** (`tests/`, `npm test`): 14 testów, do każdej zmienionej reguły co najmniej jeden; testy do
-    punktów 8, 13, 14 i 15 były raz celowo czerwone (zmiana cofnięta, test czerwony, przywrócona).
+17. **Stan Huba po teście praktycznym z 01.12.** (`src/hub/` po `hub:sync`, 9 reguł, 39 przykładów): dwie nowe
+    reguły (kod testowy we wstrzymanym tagu, kilka tagów zakupu w kontenerze serwera na różnych klientach),
+    a tag przy zdarzeniu banera (np. `cmpEvent`) daje „nie da się sprawdzić” zamiast trafienia.
+18. **Węższy wyjątek dla tagów banera** (`rules.ts`, funkcja `istBannerTag` z Huba): tag jest tagiem banera tylko
+    wtedy, gdy ustawia stan zgody albo ładuje baner; sam trigger Consent Initialization nie wystarcza, bo może
+    na nim leżeć dowolny tag.
+19. **Nazwa wyświetlana reguły z Huba** (`hubRules.ts`): tytuł znaleziska pokazuje nazwę z Huba zamiast klucza,
+    np. „Tag ohne Einwilligungs-Einstellung (kein Google-Tag)”; klucz reguły zostaje bez zmian.
+20. **Testy** (`tests/`, `npm test`): 15 testów, do każdej zmienionej reguły co najmniej jeden; testy do
+    punktów 8, 13, 14, 15 i 18 były raz celowo czerwone (zmiana cofnięta, test czerwony, przywrócona).
 
 ## Jak oba narzędzia zostają na tym samym stanie
 
@@ -52,7 +60,7 @@ tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testo
 - `npm run hub:sync -- <ścieżka do checkoutu Huba>` kopiuje oba pliki do `src/hub/` i zapisuje
   `src/hub/STAND.json` (commit Huba, stan reguł, sumy SHA-256).
 - `npm test` najpierw sprawdza sumy (`hub-sync.mjs --check`): ręczna zmiana kopii psuje test.
-- Test uruchamia wszystkie przykłady Huba (31) na kopii i porównuje wynik z oczekiwanym.
+- Test uruchamia wszystkie przykłady Huba (39) na kopii i porównuje wynik z oczekiwanym.
 - Stan reguł (np. `container.testcode_live@1;...`) jest w `STAND.json` i w kodzie, test sprawdza zgodność.
 - Plików w `src/hub/` nie edytujemy ręcznie. Zmiana reguły idzie najpierw do Huba, potem `hub:sync`.
 

@@ -537,12 +537,12 @@ export function isConsentExempt(tag: GtmTag, ctx: LintContext): boolean {
 export const consent: Rule = (ctx) => {
   const groups = new Map<string, GtmTag[]>();
   const unnecessary: GtmTag[] = [];
-  const apiTriggers = ctx.triggers.map((x) => ({ triggerId: x.id, type: x.type }));
+  const bannerContext = { customTemplate: [...ctx.templates].map(([typ, name]) => ({ typ, name })) };
   for (const tag of ctx.active) {
-    // Banner tags (CMP, consent default/update) are not part of the overview. Same test as the Hub rule
-    // (istBannerTag in src/hub/container-regeln.mjs): only Consent Initialization, sets the consent state, or
-    // Custom HTML of a CMP without pixel code. A tag that merely ALSO fires on Consent Initialization stays in.
-    if (istBannerTag(apiTag(tag), { trigger: apiTriggers })) continue;
+    // Banner tags are not part of the overview. Same test as the Hub rule (istBannerTag in src/hub/container-regeln.mjs):
+    // the tag sets the consent state (default/update) or loads a banner (CMP template, or Custom HTML of a CMP without
+    // pixel code). Firing on Consent Initialization alone does NOT make a tag a banner tag.
+    if (istBannerTag(apiTag(tag), bannerContext)) continue;
     if (isConsentExempt(tag, ctx)) {
       if (tag.consent?.status === 'needed') unnecessary.push(tag);
       continue;
