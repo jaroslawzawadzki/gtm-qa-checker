@@ -120,6 +120,11 @@ tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testo
     Hubie, nigdy zasada AI (`extension.ki.*`). Zasady AI idą wyłącznie do promptu w service workerze; linter ich
     nie czyta. W Hubie zatwierdzają je Daniel albo Jaro, osobną prostą ścieżką, z osobą i datą, z możliwością
     cofnięcia.
+43. **Wersja 0.5.0 i instrukcja dla zespołu** (`public/manifest.json`, `package.json`, `docs/INSTALL-TEAM.en.md`,
+    `docs/INSTALL-TEAM.pl.md`): numer wersji podniesiony z 0.4.0 na 0.5.0, bo zespół dostaje paczkę do testów
+    (ZIP i folder, bez release na GitHubie). Instrukcja na jedną stronę, po angielsku i po polsku: instalacja,
+    wklejenie tekstu konfiguracyjnego, połączenie kodem, po czym poznać, że działa. Każdy profil Chrome łączy
+    się osobno, wspólne konto nie potwierdza kodu, oznaczenia testowe zaczynają powód od `TEST`.
 27. **Testy** (`tests/`, `npm test`): 51 testów (w tym `tests/shared-set.test.mjs` i `tests/hub-team.test.mjs`
     do punktów 35 do 42, każdy raz celowo czerwony). Wcześniejsze (w tym `tests/hub-marks.test.mjs`: przebieg użytkownik A, użytkownik B,
     bez połączenia, przełącznik wyłączony); `tests/field-findings.test.mjs` idzie przez prawdziwy adapter i store,
@@ -143,7 +148,7 @@ tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testo
 - Gdy nazwy szablonów nie są wczytane, reguła Huba dla FAST mówi „nie da się sprawdzić” i nie zgaduje po nazwie tagu.
 - Reguła zakupu z Huba (deduplikacja) lokalnie zawsze daje „nie da się sprawdzić”, bo rozszerzenie widzi
   tylko jeden kontener naraz.
-- Wersja w `manifest.json` i `package.json` bez zmian, bez release.
+- Wersja w `manifest.json` i `package.json` to teraz 0.5.0 (punkt 43). Bez release na GitHubie, bez merge.
 
 Propozycje reguł z rozszerzenia dla Huba (z przykładem dobrze/źle) leżą w repo Huba:
 `docs/vorschlaege/2026-12-01-regelvorschlaege-aus-der-extension.md`.

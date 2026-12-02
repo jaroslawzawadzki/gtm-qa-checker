@@ -92,6 +92,8 @@ On **tagassistant.google.com** (GTM Preview, `src/preview/preview.ts`):
 - 0.1–0.2 (2026-10-14): MVP – capture, adapter, diff, QA, LLM, report, exceptions, i18n, branding, packaging.
 - 0.3.0 (2026-10-15): markers in GTM lists, naming "How to fix", Google tag best practices on Settings, INSTALL.txt, compact report.
 - 0.4.0 (2026-10-15): ongoing Preview audit with AI, coloured tiles, feedback 👍/👎, AI cache.
+- 0.5.0 (2026-12-02, branch `claude/hub-regeln`, PR #1, no release yet): Hub rules, markings to and from the Hub, linking
+  a profile to a person, team settings and AI rules from the Hub, team install guide (`docs/INSTALL-TEAM.*.md`).
 
 ## Open ideas (not started)
 - Shared team database for exceptions / feedback / AI rules (one page, AI learns from everyone).
