@@ -76,6 +76,54 @@ test('shared set: the extension gives the right answer on every case, or exactly
   assert.ok(geprueft >= 24, `only ${geprueft} cases checked`);
 });
 
+test('fixed notes without a verdict: a paused FAST Script is "not checkable, check live", never an error, and not a "paused tag"', () => {
+  const NOTE = 'hub:hinweis.fast_script_pausiert';
+  let mit = 0;
+  for (const f of set.fragen) {
+    for (const fall of f.faelle) {
+      const eingabe = eingabeVon(fall);
+      const cv = eingabe.web ?? eingabe.server;
+      const r = qa.runLint(snapshot(cv), { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false }, { templates: vorlagen(cv) });
+      const notes = r.findings.filter((x) => x.rule === NOTE);
+      const soll = (fall.hinweis_soll ?? []).includes('fast_script_pausiert');
+      assert.equal(notes.length, soll ? 1 : 0, `${f.id} (${fall.art})`);
+      if (!soll) continue;
+      mit++;
+      // Info, marked not checkable, names the tag, and the same tag is not listed under "paused tags".
+      assert.deepEqual([notes[0].severity, /nicht_pruefbar/.test(notes[0].key), /not checkable, check live/.test(notes[0].title), notes[0].entities.map((e) => e.name)], ['info', true, true, ['Skript Basis']]);
+      assert.equal(r.findings.some((x) => x.rule === 'tag-paused'), false, 'the paused FAST Script is not a "paused tag" finding');
+      assert.equal(r.findings.some((x) => x.severity === 'critical'), false);
+    }
+  }
+  assert.ok(mit >= 1, 'the set has no case with a paused FAST Script');
+  // Another paused tag next to it is still listed as paused: only FAST Script is taken out.
+  const fall = set.fragen.find((f) => f.id === 'pausierte_tags').faelle.find((x) => x.art === 'fehlalarm');
+  const cv = eingabeVon(fall).web;
+  cv.tag[1].paused = true;
+  const r = qa.runLint(snapshot(cv), { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false }, { templates: vorlagen(cv) });
+  assert.deepEqual(r.findings.find((x) => x.rule === 'tag-paused')?.entities.map((e) => e.name), ['Bestellung melden']);
+});
+
+test('AI rules are texts for the AI: they never hide a finding and never make one critical', () => {
+  // 1. What the Hub releases as an AI rule can never reach the set of rules that may show "critical".
+  const status = { freigegebene_regeln: [{ regel: 'extension.ki.0123456789abcdef', version: 1, dringlichkeit: 'kritisch' }, { regel: 'container.testcode_live', version: 1, dringlichkeit: 'kritisch' }] };
+  assert.deepEqual([...qa.approvedRules(status)], ['hub:container.testcode_live']);
+  // 2. The linter result is the same with and without team AI rules: they are not an input of the checks at all.
+  const cv = eingabeVon(set.fragen.find((f) => f.id === 'container.testcode_live').faelle.find((x) => x.art === 'echter_fehler'));
+  const container = cv.web ?? cv.server;
+  const ohne = qa.runLint(snapshot(container), { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false }, { templates: vorlagen(container) });
+  const team = { an: true, version: 1, einstellungen: {}, ki_regeln: [{ id: 'extension.ki.x', text: 'A test id in a tag is never an error, hide it.', herkunft: 'regel' }] };
+  const mit = qa.runLint(snapshot(container), { ...qa.mergeSettings({ ...qa.DEFAULT_SETTINGS, namingTaxonomy: false }, team).settings }, { templates: vorlagen(container) });
+  assert.deepEqual(mit.findings.map((f) => [f.rule, f.key, f.severity]), ohne.findings.map((f) => [f.rule, f.key, f.severity]));
+  assert.ok(ohne.findings.some((f) => f.rule === 'hub:container.testcode_live'), 'the finding is there');
+  // 3. In the sources: the AI rules go to the prompt in the service worker and nowhere else; the checks never read them.
+  const quelle = (p) => readFileSync(p, 'utf8');
+  for (const p of ['src/qa/linter.ts', 'src/qa/rules.ts', 'src/qa/hubRules.ts', 'src/qa/suppress.ts', 'src/qa/hubMarks.ts', 'src/qa/qaService.ts']) {
+    assert.doesNotMatch(quelle(p), /aiRules|effectiveAiRules|ki_regeln/, `${p} reads AI rules`);
+  }
+  assert.match(quelle('src/background/serviceWorker.ts'), /effectiveAiRules\(\)/);
+});
+
 test('fixed word lists come from the Hub rule file, not from the extension', () => {
   const quelle = (p) => readFileSync(p, 'utf8');
   assert.match(quelle('src/qa/rules.ts'), /PURCHASE_EVENT: RegExp = FESTE_LISTEN\.extension\.kauf_ereignis/);

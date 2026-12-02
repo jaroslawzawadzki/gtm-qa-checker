@@ -378,13 +378,31 @@ function pruefeKaufMehrfachImServer(e, regel) {
   return abschluss(regel, { treffer: t, unsicher: u, ohne: mehrfach ? "eingehalten" : "nicht_anwendbar", grund: !t.length && !u.length && !mehrfach ? "keine Plattform mit mehr als einem Kauf-Tag im Server" : null });
 }
 
-/** Hinweise ohne Bewertung (kein Regel-Ergebnis): Zahl der pausierten Tags je gelesenem Container. */
+/** FAST Script: der Name der Vorlage enthaelt das ganze Wort FAST und das Wort Script. Der Name des Tags zaehlt nie. */
+export const istFastScriptName = (name) => typeof name === "string" && FAST_WORT.test(name) && /script/i.test(name);
+
+/**
+ * Hinweise ohne Urteil (kein Regel-Ergebnis, nie ein Fehler, nie ein Fall). Zwei Arten:
+ *   pausierte_tags        Zahl der pausierten Tags je gelesenem Container.
+ *   fast_script_pausiert  Ein FAST-Script-Tag ist pausiert. Entscheidung Daniel, 02.12.2026: nicht fest ausnehmen und
+ *                         nicht als Fehler melden. Aus dem Container ist nicht entscheidbar, ob FAST ueber den Seitencode
+ *                         laeuft. Ergebnis immer "nicht pruefbar, live nachsehen". Feste Regel mit Kennung und Version,
+ *                         dieselbe in Hub und Extension. Sie steht hier und nicht in agenten.regel, weil dort jede Regel
+ *                         einen Fehler melden koennen muss (Tor 1), und diese meldet nie einen.
+ */
+export const HINWEIS_FAST_SCRIPT = Object.freeze({ schluessel: "hinweis.fast_script_pausiert", version: 1,
+  text: "FAST Script ist pausiert: nicht pruefbar, live nachsehen. Aus dem Container ist nicht entscheidbar, ob FAST ueber den Seitencode laeuft." });
 export function hinweise(eingabe) {
-  return teile(eingabe).map(([container, cv]) => {
+  const aus = [];
+  for (const [container, cv] of teile(eingabe)) {
     const alle = liste(cv?.tag);
-    const pausiert = alle.filter((tag) => !aktiv(tag)).length;
-    return { art: "pausierte_tags", container, anzahl: pausiert, von: alle.length, text: `${pausiert} von ${alle.length} Tags im ${container === "web" ? "Web" : "Server"}-Container sind pausiert` };
-  });
+    const pausierte = alle.filter((tag) => !aktiv(tag));
+    aus.push({ art: "pausierte_tags", container, anzahl: pausierte.length, von: alle.length, text: `${pausierte.length} von ${alle.length} Tags im ${container === "web" ? "Web" : "Server"}-Container sind pausiert` });
+    const fast = pausierte.filter((tag) => istFastScriptName(vorlagenName(cv, tag)));
+    if (fast.length) aus.push({ art: "fast_script_pausiert", schluessel: HINWEIS_FAST_SCRIPT.schluessel, version: HINWEIS_FAST_SCRIPT.version, container, zustand: "nicht_pruefbar",
+      anzahl: fast.length, tags: fast.map((tag) => ({ tag_id: text(tag?.tagId) || null, tag: text(tag?.name) })), text: HINWEIS_FAST_SCRIPT.text });
+  }
+  return aus;
 }
 
 // ───────────── Regel 7: FAST hinter Consent ─────────────

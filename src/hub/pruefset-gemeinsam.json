@@ -7,6 +7,7 @@
     "fall.soll: fehler | kein_fehler. Das ist die richtige Antwort, nicht die eines Werkzeugs.",
     "fall.abweichung: Werkzeuge, die heute etwas anderes antworten, mit ihrer Antwort (ist) und dem Grund. Die Proben pruefen beides: wer nicht unter abweichung steht, muss soll liefern; wer dort steht, muss genau ist liefern. Verschwindet eine Abweichung, wird die Probe rot und der Eintrag faellt weg.",
     "Antworten der Werkzeuge: container verletzt = fehler, eingehalten und nicht_anwendbar = kein_fehler, nicht_pruefbar = nicht_pruefbar. auditor fail = fehler, pass = kein_fehler, not_evaluated oder Check fehlt = nicht_pruefbar. extension: ein Befund der Regel = fehler (ob als Fehler, Warnung oder Info, zeigt die Extension selbst), ein Befund nicht pruefbar = nicht_pruefbar, kein Befund = kein_fehler.",
+    "fall.hinweis_soll: feste Hinweise ohne Urteil, die Hub und Extension zu dieser Eingabe zeigen muessen (Art aus hinweise() in container-regeln.mjs, ohne die Zahl der pausierten Tags). Fehlt das Feld, darf keiner kommen. Ein Hinweis ist nie ein Fehler.",
     "Keine Kundendaten: alle Namen und Kennungen sind erfunden."
   ],
   "fragen": [
@@ -56,9 +57,9 @@
             { "tagId": "1", "name": "GA4 - Seitenaufruf", "type": "gaawe", "firingTriggerId": ["2147479553"], "parameter": [ { "type": "template", "key": "eventName", "value": "page_view" }, { "type": "template", "key": "measurementIdOverride", "value": "G-BEISPIEL01" } ] },
             { "tagId": "2", "name": "GA4 - altes Ereignis", "type": "gaawe", "paused": true, "firingTriggerId": ["2147479553"], "parameter": [ { "type": "template", "key": "eventName", "value": "alt_ereignis" }, { "type": "template", "key": "measurementIdOverride", "value": "G-BEISPIEL01" } ] } ],
           "trigger": [], "variable": [] }, "server": null } },
-        { "art": "fehlalarm", "soll": "kein_fehler", "hinweis": "Das pausierte Tag ist FAST Script. FAST Script steht oft im Seitencode, im GTM bleibt nur FAST Conversion: ein pausiertes FAST Script ist kein Fehler (Agentur-Regel der Extension).",
-          "abweichung": { "auditor": { "ist": "fehler", "grund": "Check 1.3 zaehlt jedes pausierte Tag, ohne Ausnahme fuer FAST Script. Gemessen am 01.12.2026." },
-                          "extension": { "ist": "fehler", "grund": "Die Regel tag-paused nennt jedes pausierte Tag (als Info). Die Agentur-Regel zu FAST Script steht nur als Text fuer die KI in der Extension, nicht als feste Regel. Gemessen am 01.12.2026." } },
+        { "art": "fehlalarm", "soll": "kein_fehler", "hinweis": "Das pausierte Tag ist FAST Script. Entscheidung Daniel, 02.12.2026: nicht fest ausnehmen und nie ein Fehler. Aus dem Container ist nicht entscheidbar, ob FAST ueber den Seitencode laeuft. Hub und Extension zeigen denselben festen Hinweis: nicht pruefbar, live nachsehen (hinweis_soll).",
+          "hinweis_soll": ["fast_script_pausiert"],
+          "abweichung": { "auditor": { "ist": "fehler", "grund": "Check 1.3 zaehlt jedes pausierte Tag, auch FAST Script. Gemessen am 01.12.2026. Behoben wird das in einem eigenen PR am Auditor; danach faellt dieser Eintrag weg." } },
           "eingabe": { "web": { "tag": [
             { "tagId": "1", "name": "Skript Basis", "type": "cvt_FFFFF", "paused": true, "firingTriggerId": ["2147479553"], "parameter": [] },
             { "tagId": "2", "name": "Bestellung melden", "type": "cvt_123456789_7", "firingTriggerId": ["2147479553"], "parameter": [] } ],

@@ -4,7 +4,7 @@
 //
 // The local result is a preview. Binding is the Hub's result. All rules are drafts ("Testentwurf"): a hit is a
 // suspicion, never "critical", until Daniel or Jaro have released the rule in the Hub.
-import { CONTAINER_REGELN, regelstand, wendeAn, type HubContainer, type HubEingabe, type HubErgebnis } from '../hub/container-regeln.mjs';
+import { CONTAINER_REGELN, hinweise, regelstand, wendeAn, type HubContainer, type HubEingabe, type HubErgebnis } from '../hub/container-regeln.mjs';
 import type { GtmCondition, GtmParameter, GtmTag, Snapshot } from '../shared/types';
 import { defineMessages } from '../i18n';
 import type { EntityRef, Finding } from './rules';
@@ -14,6 +14,8 @@ const t = defineMessages({
     hit: 'Hub rule (draft, suspicion): {rule} ({count})',
     hitMessage: '{text} — Same rule code as the Tracking Hub ({state}). Local preview only; the Hub result is binding.',
     notCheckable: 'Hub rule not checkable: {rule}',
+    fastScriptPaused: 'FAST Script is paused: not checkable, check live ({count})',
+    fastScriptPausedMessage: 'Not an error and not exempt: from the container alone nobody can tell whether FAST runs through the page code. Look at the live page. Same fixed note as in the Tracking Hub.',
     notCheckableMessage: 'Not decided instead of guessed: {reason}',
     incomplete: 'parameters of {count} tag(s) are not loaded (load the full workspace/version)',
     uncertain: 'not decidable: {reason}',
@@ -22,6 +24,8 @@ const t = defineMessages({
     hit: 'Hub-Regel (Testentwurf, Verdacht): {rule} ({count})',
     hitMessage: '{text} — Gleicher Regel-Code wie im Tracking Hub ({state}). Nur lokale Vorschau; verbindlich ist das Ergebnis des Hubs.',
     notCheckable: 'Hub-Regel nicht prüfbar: {rule}',
+    fastScriptPaused: 'FAST Script ist pausiert: nicht prüfbar, live nachsehen ({count})',
+    fastScriptPausedMessage: 'Kein Fehler und keine Ausnahme: aus dem Container allein ist nicht entscheidbar, ob FAST über den Seitencode läuft. Auf der Live-Seite nachsehen. Derselbe feste Hinweis wie im Tracking Hub.',
     notCheckableMessage: 'Nicht entschieden statt geraten: {reason}',
     incomplete: 'Parameter von {count} Tag(s) sind nicht geladen (Workspace/Version vollständig laden)',
     uncertain: 'nicht entscheidbar: {reason}',
@@ -30,6 +34,8 @@ const t = defineMessages({
     hit: 'Reguła Hub (wersja robocza, podejrzenie): {rule} ({count})',
     hitMessage: '{text} — Ten sam kod reguł co w Tracking Hub ({state}). Tylko lokalny podgląd; wiążący jest wynik z Huba.',
     notCheckable: 'Reguła Hub nie do sprawdzenia: {rule}',
+    fastScriptPaused: 'FAST Script jest wstrzymany: nie da się sprawdzić, zobacz na żywo ({count})',
+    fastScriptPausedMessage: 'To nie błąd i nie wyjątek: z samego kontenera nie da się stwierdzić, czy FAST działa przez kod strony. Sprawdź na stronie na żywo. Ta sama stała uwaga co w Tracking Hub.',
     notCheckableMessage: 'Brak rozstrzygnięcia zamiast zgadywania: {reason}',
     incomplete: 'parametry {count} tagów nie są wczytane (wczytaj cały workspace/wersję)',
     uncertain: 'nie do rozstrzygnięcia: {reason}',
@@ -135,6 +141,22 @@ export function hubFindings(snap: Snapshot, templates: Map<string, string> = new
         details: e.unsicher.map((x) => `${x.tag} [${x.typ}]: ${x.grund}`),
       });
     }
+  }
+  // Fixed notes from the Hub's rule file that carry no verdict. A paused FAST Script tag: whether FAST runs through
+  // the page code cannot be decided from the container, so it is neither exempted nor an error (decision Daniel,
+  // 2026-12-02). Always "not checkable, check live", the same in the Hub and here.
+  const api = snapshotToApi(snap, templates);
+  for (const hint of hinweise(server ? { web: null, server: api } : { web: api, server: null })) {
+    if (hint.art !== 'fast_script_pausiert' || !hint.schluessel) continue;
+    findings.push({
+      rule: HUB_PREFIX + hint.schluessel,
+      key: `${hint.schluessel}@${hint.version}|nicht_pruefbar`,
+      severity: 'info',
+      title: t('fastScriptPaused', { count: hint.anzahl }),
+      message: t('fastScriptPausedMessage'),
+      entities: (hint.tags ?? []).map((x) => refOf(x.tag_id, x.tag)),
+      details: (hint.tags ?? []).map((x) => x.tag),
+    });
   }
   return findings;
 }

@@ -90,8 +90,7 @@ tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testo
 35. **Wspólny zestaw testowy z Hubem i GTM Auditorem** (`src/hub/pruefset-gemeinsam.json` po `hub:sync`,
     `tests/shared-set.test.mjs`): 12 pytań, przy każdym jeden znany prawdziwy błąd i jeden znany fałszywy alarm.
     Porównujemy tylko tam, gdzie narzędzia odpowiadają na to samo pytanie na tych samych danych; gdzie nie,
-    w zestawie stoi powód. Znane odchylenie rozszerzenia jest zapisane, nie zmienione: `tag-paused` wymienia też
-    wstrzymany tag FAST Script (reguła agencji o FAST Script jest dziś tylko tekstem dla AI).
+    w zestawie stoi powód. Odchylenie przy wstrzymanym FAST Script jest rozwiązane w punkcie 41.
 36. **Stałe listy słów pochodzą z pliku reguł Huba** (`src/hub/container-regeln.mjs` `FESTE_LISTEN`, użyte w
     `rules.ts`, `sst.ts`, `preview.ts`, `storage.ts`): zdarzenia zakupu i konwersji, części nazw z danymi osobowymi,
     nazwy adresu kontenera serwerowego, domyślne zwolnienie ze sprawdzania zgód. Wartości takie same jak dotąd,
@@ -111,8 +110,18 @@ tę zmianę „zatwierdzona”: wszystkie reguły Huba mają status wersji testo
     „Extension koppeln” pokazuje tekst do skopiowania (adres Huba i klucz publiczny w jednym kawałku), w
     ustawieniach wkleja się go raz. Formularz pokazuje potem tylko host Huba, nigdy klucz. W kodzie nie ma
     ani adresu, ani klucza.
-27. **Testy** (`tests/`, `npm test`): 49 testów (w tym `tests/shared-set.test.mjs` i `tests/hub-team.test.mjs`
-    do punktów 35 do 40, każdy raz celowo czerwony). Wcześniejsze (w tym `tests/hub-marks.test.mjs`: przebieg użytkownik A, użytkownik B,
+41. **Wstrzymany FAST Script: „nie da się sprawdzić, zobacz na żywo”, nigdy błąd** (decyzja Daniela, 02.12.2026;
+    `src/hub/container-regeln.mjs` `hinweise()` po `hub:sync`, `hubRules.ts`, `rules.ts`): z samego kontenera nie
+    da się stwierdzić, czy FAST działa przez kod strony, więc nie ma stałego wyjątku i nie ma błędu. Ta sama stała
+    uwaga w Hubie i w rozszerzeniu (`hub:hinweis.fast_script_pausiert`, info). `tag-paused` nie wymienia już tego
+    tagu; inne wstrzymane tagi zostają na liście.
+42. **Zasady AI nigdy nie ukrywają znaleziska i nigdy nie robią z niego „krytycznego”** (decyzja Daniela,
+    02.12.2026; `hubSync.ts` `approvedRules`): „krytyczne” mogą pokazać tylko reguły kontenera zatwierdzone w
+    Hubie, nigdy zasada AI (`extension.ki.*`). Zasady AI idą wyłącznie do promptu w service workerze; linter ich
+    nie czyta. W Hubie zatwierdzają je Daniel albo Jaro, osobną prostą ścieżką, z osobą i datą, z możliwością
+    cofnięcia.
+27. **Testy** (`tests/`, `npm test`): 51 testów (w tym `tests/shared-set.test.mjs` i `tests/hub-team.test.mjs`
+    do punktów 35 do 42, każdy raz celowo czerwony). Wcześniejsze (w tym `tests/hub-marks.test.mjs`: przebieg użytkownik A, użytkownik B,
     bez połączenia, przełącznik wyłączony); `tests/field-findings.test.mjs` idzie przez prawdziwy adapter i store,
     a każdy fałszywy alarm z kontroli terenowej ma przykład i kontrprzykład. Testy do punktów 8, 13, 14, 15, 18
     i 20 do 26 były raz celowo czerwone (zmiana cofnięta, test czerwony, przywrócona).

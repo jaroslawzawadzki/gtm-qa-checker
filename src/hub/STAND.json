@@ -1,13 +1,13 @@
 {
   "quelle": "smarketer-tracking-hub",
-  "hubCommit": "7e847677",
+  "hubCommit": "79c27f03",
   "hubBranch": "claude/verzahnung",
-  "syncedAt": "2026-12-01",
+  "syncedAt": "2026-12-02",
   "regelstand": "container.consent_standard_granted@1;container.conversion_id_text@1;container.dritt_tag_ohne_einwilligung@1;container.fast_hinter_consent@1;container.kauf_doppelt_ohne_entdopplung@1;container.kauf_mehrfach_im_server@1;container.kundendaten_ohne_consent@1;container.testcode_live@1;container.testcode_pausiert@1",
   "sha256": {
-    "container-regeln.mjs": "7fd7ac3ddc89fa772b5d7322bd53f9b3e317f96af5a3886fdae7b584a6c27dd2",
+    "container-regeln.mjs": "f6ab9383df4e2d8685398c4a379e43e01b406b4529a704308195b04819c12909",
     "container-beispiele.json": "5cb059709447675102461b008ca136882882dc57dca6f393a538f9767aa32cc2",
-    "pruefset-gemeinsam.json": "3c6b178de50c9f82f70c96cd97881af949d614794af3f669c9e2f37fe5ba17dc",
+    "pruefset-gemeinsam.json": "9c696c2ddeb23a8ee8773cb6162585f506be3ed27de6ef2e314eb068faaadfa3",
     "markierungen.mjs": "cbd0ae9d121bda60a64049dd18cbf247b63fe936fc30686a6b1bdda6fc75ccdb"
   }
 }

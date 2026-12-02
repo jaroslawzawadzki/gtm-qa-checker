@@ -376,7 +376,9 @@ async function sha256Hex(s: string): Promise<string> {
 
 /** Rule ids (as the linter names them) that a human released in the Hub with urgency "kritisch". */
 export function approvedRules(status: HubStatus | null): Set<string> {
-  return new Set((status?.freigegebene_regeln ?? []).filter((r) => r.dringlichkeit === 'kritisch').map((r) => `hub:${r.regel}`));
+  // Only container rules can show "critical". A released AI rule (extension.ki.*) is a text for the AI: whatever the
+  // Hub would send about it, it never makes a finding critical (decision Daniel, 2026-12-02).
+  return new Set((status?.freigegebene_regeln ?? []).filter((r) => r.dringlichkeit === 'kritisch' && r.regel.startsWith('container.')).map((r) => `hub:${r.regel}`));
 }
 
 /** The Hub's verdict on one container, for display: container, version, rule state, time. */

@@ -1,7 +1,7 @@
 // QA rules. Each rule inspects one snapshot and returns findings; nothing here does I/O.
 import type { Settings } from '../shared/storage';
 import type { EntityKind, GtmEntity, GtmTag, GtmTrigger, GtmVariable, Snapshot } from '../shared/types';
-import { FESTE_LISTEN, istBannerTag } from '../hub/container-regeln.mjs';
+import { FESTE_LISTEN, istBannerTag, istFastScriptName } from '../hub/container-regeln.mjs';
 import { t } from './i18n';
 import { describeSource, Resolver, sourceKey, sourceText, type Source } from './resolver';
 import { namingTaxonomy } from './taxonomy';
@@ -463,7 +463,9 @@ export const hygiene: Rule = (ctx) => {
     const sure = ctx.snap.complete && ctx.snap.key.startsWith('workspace:');
     findings.push({ rule: 'tag-missing-trigger', key: 'tag-missing-trigger', severity: sure ? 'warning' : 'info', title: t(sure ? 'brokenTriggerTitle' : 'brokenTriggerUncheckedTitle'), message: t(sure ? 'brokenTriggerMessage' : 'brokenTriggerUncheckedMessage'), entities: brokenTriggers.map(ref), details: brokenTriggers.map((x) => x.name) });
   }
-  const paused = ctx.tags.filter((x) => x.paused);
+  // A paused FAST Script is not listed here ("delete if no longer needed" would be wrong advice): whether FAST runs
+  // through the page code cannot be decided from the container. The fixed Hub note says "not checkable, check live".
+  const paused = ctx.tags.filter((x) => x.paused && !istFastScriptName(ctx.templates.get(x.type) ?? null));
   if (paused.length) {
     findings.push({ rule: 'tag-paused', key: 'tag-paused', severity: 'info', title: t('pausedTitle', { count: paused.length }), message: t('pausedMessage'), entities: paused.map(ref), details: paused.map((x) => x.name) });
   }
