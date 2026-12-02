@@ -3,6 +3,9 @@
 import type { Settings } from '../shared/storage';
 import type { EntityKind, ScopeKey, Snapshot } from '../shared/types';
 import { getLang, LOCALE } from '../i18n';
+import { abdrueckeAus } from '../hub/markierungen.mjs';
+import { entityFacts } from './facts';
+import { HUB_REGELSTAND, hubFindings } from './hubRules';
 import { t } from './i18n';
 import { Resolver } from './resolver';
 import { ALL_RULES, buildReferenceIndex, type Finding, type LintContext, type Severity } from './rules';
@@ -15,6 +18,13 @@ export interface LintOptions {
   onlyEntities?: Set<string>;
   /** cvt_… type -> custom template name. */
   templates?: Map<string, string>;
+  /**
+   * Rule ids a human released in the Hub ("hub:container.…"), fetched from the Hub at runtime. Only these may show
+   * "critical". Empty by default: without a link to the Hub nothing is critical.
+   */
+  approved?: ReadonlySet<string>;
+  /** The Hub's current rule state. When it differs from the bundled one, the result carries the note "rule state outdated". */
+  hubRegelstand?: string;
 }
 
 export interface LintResult {
@@ -40,7 +50,7 @@ const SEVERITY_ORDER: Record<Severity, number> = { critical: 0, warning: 1, info
 
 /** Rules that list many independent entities in one finding (one detail line per entity). */
 export const AGGREGATE_RULES = new Set([
-  'tag-paused', 'tag-no-trigger', 'tag-missing-trigger', 'unused-triggers', 'unused-variables',
+  'tag-paused', 'tag-no-trigger', 'tag-missing-trigger', 'unused-triggers', 'unused-variables', 'not-checkable',
   'naming-convention', 'naming-taxonomy',
   // Not 'consent-inconsistent': its value is the comparison with the other variants.
 ]);
@@ -48,6 +58,8 @@ export const AGGREGATE_RULES = new Set([
 /** Keeps only the in-scope entities of an aggregate finding (and their detail lines). */
 export function narrow(f: Finding, only: Set<string>): Finding {
   const entities = f.entities.filter((e) => only.has(`${e.kind}:${e.id}`));
+  // Detail lines carry no id, only the display name. A line is kept when it belongs to a kept entity and to no
+  // dropped one (two entities may share a name: then the line stays, rather than hiding a kept entity's line).
   const names = entities.map((e) => e.name);
   const details = f.details.filter((d) => names.some((n) => d === n || d.startsWith(`${n} `) || d.startsWith(`${n}:`)));
   return { ...f, entities, details, title: f.title.replace(/\((\d+)(\/\d+)?\)/, `(${entities.length})`) };
@@ -69,7 +81,9 @@ export function runLint(snap: Snapshot, settings: Settings, opts: LintOptions = 
     settings,
     resolver,
     tags,
-    active: tags.filter((t) => !t.paused),
+    // "Not checkable" instead of guessing: a tag whose parameters were not loaded would pass every rule that reads
+    // parameters. Such tags are left out of the rules and listed in one "not checkable" finding below.
+    active: tags.filter((t) => !t.paused && t.paramsComplete),
     triggers,
     variables,
     uses: tags.flatMap((t) => fieldUses(t, resolver)),
@@ -81,7 +95,32 @@ export function runLint(snap: Snapshot, settings: Settings, opts: LintOptions = 
 
   const sst = analyzeSst(ctx);
   for (const r of sst.inventory?.routes ?? []) ctx.sstRouted.add(r.tag.id);
-  let findings = [...ALL_RULES.flatMap((rule) => rule(ctx)), ...sst.findings];
+  const approved = opts.approved ?? new Set<string>();
+  let findings = [...ALL_RULES.flatMap((rule) => rule(ctx)), ...sst.findings, ...hubFindings(snap, ctx.templates, approved)];
+  // "Critical" needs a rule a human has released in the Hub (opts.approved, read from the Hub). Everything else a rule
+  // calls critical is shown as a warning: one place, so a new rule cannot bring an unreviewed "critical" with it.
+  findings = findings.map((f) => (f.severity === 'critical' && !approved.has(f.rule) ? { ...f, severity: 'warning' as const } : f));
+  const notLoaded = tags.filter((x) => !x.paused && !x.paramsComplete);
+  if (notLoaded.length) {
+    findings.push({
+      rule: 'not-checkable',
+      key: 'not-checkable',
+      severity: 'info',
+      title: t('notCheckableTitle', { count: notLoaded.length }),
+      message: t('notCheckableMessage'),
+      entities: notLoaded.map((x) => ({ kind: x.kind, id: x.id, name: x.name })),
+      details: notLoaded.map((x) => `${x.name} [${x.type}]`),
+    });
+  }
+  // Fingerprint of the fact behind each finding of an own rule (Hub rules bring theirs): what a marking in the Hub's
+  // knowledge base is tied to. It contains the values of the element, so a changed element is a new fact.
+  findings = findings.map((f) => {
+    if (f.hubTreffer) return f;
+    const abdruecke: Record<string, string> = {};
+    for (const e of f.entities) abdruecke[`${e.kind}:${e.id}`] = abdrueckeAus({ regel: f.rule, schluessel: f.key, elemente: [{ kind: e.kind, id: e.id, werte: entityFacts(snap, e.kind, e.id) }] })[0];
+    if (!f.entities.length) abdruecke[''] = abdrueckeAus({ regel: f.rule, schluessel: f.key })[0];
+    return { ...f, abdruecke };
+  });
   if (opts.onlyEntities) {
     const only = opts.onlyEntities;
     findings = findings
@@ -92,6 +131,8 @@ export function runLint(snap: Snapshot, settings: Settings, opts: LintOptions = 
 
   const warnings: string[] = [];
   if (!snap.complete) warnings.push(t('warnIncomplete'));
+  // The Hub checks with another rule state than the one bundled here: say so, the results may differ.
+  if (opts.hubRegelstand && opts.hubRegelstand !== HUB_REGELSTAND) warnings.push(t('warnRuleStateOutdated'));
   const missing = [...tags, ...variables].filter((e) => !e.paramsComplete).length;
   if (missing) warnings.push(t('warnNoParams', { count: missing }));
 

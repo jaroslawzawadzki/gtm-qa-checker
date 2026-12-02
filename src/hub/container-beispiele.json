@@ -1,0 +1,340 @@
+{
+  "_kommentar": "Beispiele richtig und falsch je Container-Regel (Auftrag 30.11.2026, A2). Nachgebaut und anonym: keine echten IDs, keine Kundennamen, keine Geheimnisse. Vorbild fuer die Form sind die Live-Versionen zweier von Daniel freigegebener Container, gelesen am 30.11.2026 (Fall A: Shop mit Web- und Server-Container, Fall B: Seite nur mit Web-Container). soll ist der erwartete Zustand der Regel, soll_treffer die Zahl der Treffer. art: falsch = die Regel muss greifen, richtig = sie darf nicht greifen, nicht_pruefbar = sie darf nicht entscheiden.",
+  "beispiele": [
+    {
+      "id": "testcode-falsch-server-testid", "regel": "container.testcode_live", "art": "falsch", "soll": "verletzt", "soll_treffer": 1,
+      "soll_beleg": "Fall A, Server-Container: Conversions-API-Tags mit testId aus einer Konstanten",
+      "eingabe": { "web": null, "server": {
+        "tag": [{ "tagId": "1", "name": "Plattform - Kauf", "type": "cvt_AAAAA", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "pixelId", "value": "{{const - pixel}}" }, { "type": "template", "key": "testId", "value": "{{const - test code}}" }] }],
+        "trigger": [{ "triggerId": "10", "name": "dc - purchase", "type": "customEvent" }],
+        "variable": [{ "name": "const - test code", "type": "c", "parameter": [{ "key": "value", "value": "TEST00000" }] }, { "name": "const - pixel", "type": "c", "parameter": [{ "key": "value", "value": "000000000000000" }] }] } }
+    },
+    {
+      "id": "testcode-falsch-debug-mode", "regel": "container.testcode_live", "art": "falsch", "soll": "verletzt", "soll_treffer": 1,
+      "soll_beleg": "Fall B, Web-Container: GA4-Konfiguration mit debug_mode true",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "GA4 - Konfiguration", "type": "googtag", "firingTriggerId": ["2147479553"], "parameter": [{ "type": "template", "key": "tagId", "value": "G-TEST000000" }, { "type": "list", "key": "configSettingsTable", "list": [{ "type": "map", "map": [{ "key": "parameter", "value": "debug_mode" }, { "key": "parameterValue", "value": "true" }] }] }] }],
+        "trigger": [], "variable": [] }, "server": null, "kein_server": true }
+    },
+    {
+      "id": "testcode-richtig-leer", "regel": "container.testcode_live", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Gegenstueck zu Fall A: testId leer, debug_mode false, Test-Tag pausiert",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "GA4 - Konfiguration", "type": "googtag", "firingTriggerId": ["2147479553"], "parameter": [{ "type": "list", "key": "configSettingsTable", "list": [{ "type": "map", "map": [{ "key": "parameter", "value": "debug_mode" }, { "key": "parameterValue", "value": "false" }] }] }] }],
+        "trigger": [], "variable": [] }, "server": {
+        "tag": [{ "tagId": "1", "name": "Plattform - Kauf", "type": "cvt_AAAAA", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "testId", "value": "{{const - test code}}" }] },
+                { "tagId": "2", "name": "Plattform - Kauf (Test)", "type": "cvt_AAAAA", "paused": true, "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "testId", "value": "TEST00000" }] }],
+        "trigger": [{ "triggerId": "10", "name": "dc - purchase", "type": "customEvent" }],
+        "variable": [{ "name": "const - test code", "type": "c", "parameter": [{ "key": "value", "value": "" }] }] } }
+    },
+    {
+      "id": "testcode-nicht-pruefbar-variable", "regel": "container.testcode_live", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: testId aus einer Lookup-Variable, Wert steht erst zur Laufzeit fest",
+      "eingabe": { "web": null, "server": {
+        "tag": [{ "tagId": "1", "name": "Plattform - Kauf", "type": "cvt_AAAAA", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "testId", "value": "{{lookup - test code}}" }] }],
+        "trigger": [{ "triggerId": "10", "name": "dc - purchase", "type": "customEvent" }],
+        "variable": [{ "name": "lookup - test code", "type": "smm", "parameter": [] }] } }
+    },
+    {
+      "id": "dritt-tag-falsch-ohne-einstellung", "regel": "container.dritt_tag_ohne_einwilligung", "art": "falsch", "soll": "verletzt", "soll_treffer": 2,
+      "soll_beleg": "Fall A, Web-Container: Pixel-Vorlage und Custom HTML mit consentSettings notSet",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Pixel - Seitenaufruf", "type": "cvt_BBBBB", "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [] },
+                { "tagId": "2", "name": "Skript eines Anbieters", "type": "html", "firingTriggerId": ["2147479553"], "parameter": [{ "type": "template", "key": "html", "value": "<script>/* Anbieter */</script>" }] },
+                { "tagId": "3", "name": "GA4 - Konfiguration", "type": "googtag", "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [] }],
+        "trigger": [], "variable": [] }, "server": null }
+    },
+    {
+      "id": "dritt-tag-richtig-mit-einstellung", "regel": "container.dritt_tag_ohne_einwilligung", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Fall B, Web-Container: Anbieter-Skript mit consentSettings needed (analytics_storage); dazu ein Consent-Tag auf Consent Initialization und ein pausiertes Pixel",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Skript eines Anbieters", "type": "html", "firingTriggerId": ["20"], "consentSettings": { "consentStatus": "needed", "consentType": { "type": "list", "list": [{ "type": "template", "value": "analytics_storage" }] } }, "parameter": [{ "type": "template", "key": "html", "value": "<script>/* Anbieter */</script>" }] },
+                { "tagId": "2", "name": "Consent - Standard", "type": "cvt_CCCCC", "firingTriggerId": ["2147479572"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [{ "type": "template", "key": "command", "value": "default" }, { "type": "template", "key": "ad_storage", "value": "denied" }] },
+                { "tagId": "3", "name": "Pixel - Seitenaufruf", "type": "cvt_BBBBB", "paused": true, "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [] },
+                { "tagId": "4", "name": "Pixel - Kauf", "type": "cvt_BBBBB", "firingTriggerId": ["20"], "consentSettings": { "consentStatus": "notNeeded" }, "parameter": [] }],
+        "trigger": [{ "triggerId": "20", "name": "CE - cmpEvent", "type": "customEvent" }], "variable": [] }, "server": null }
+    },
+    {
+      "id": "dritt-tag-richtig-banner", "regel": "container.dritt_tag_ohne_einwilligung", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Fall B, Web-Container: das Banner selbst als Custom HTML auf allen Seiten, ohne Einwilligungs-Einstellung (nennt eine CMP, kein Pixel-Code); dazu ein Vorlagen-Tag, das den Consent-Zustand per update setzt",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Cookie Consent", "type": "html", "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [{ "type": "template", "key": "html", "value": "<script>/* cookieconsent Banner */ var zustand = localStorage.getItem('cc_wahl'); function zeigeBanner() {}</script>" }] },
+                { "tagId": "2", "name": "Consent - Update", "type": "cvt_CCCCC", "firingTriggerId": ["20"], "parameter": [{ "type": "template", "key": "command", "value": "update" }, { "type": "template", "key": "ad_storage", "value": "granted" }] },
+                { "tagId": "3", "name": "Skript der CMP", "type": "cvt_GGGGG", "firingTriggerId": ["21"], "parameter": [] }],
+        "trigger": [{ "triggerId": "20", "name": "CE - cmpEvent", "type": "customEvent" }, { "triggerId": "21", "name": "Eigener Ausloeser", "type": "consentInit" }], "variable": [],
+        "customTemplate": [{ "templateId": "9", "name": "Usercentrics CMP", "galleryReference": { "galleryTemplateId": "GGGGG" } }] }, "server": null }
+    },
+    {
+      "id": "dritt-tag-falsch-cmp-mit-pixel", "regel": "container.dritt_tag_ohne_einwilligung", "art": "falsch", "soll": "verletzt", "soll_treffer": 1,
+      "soll_beleg": "Nachbau: Custom HTML, das eine CMP nennt und trotzdem einen Pixel laedt, ist kein Banner-Tag",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Pixel nach Consent", "type": "html", "firingTriggerId": ["2147479553"], "parameter": [{ "type": "template", "key": "html", "value": "<script>if (window.cookieconsent_ok) { fbq('track', 'PageView'); }</script>" }] }],
+        "trigger": [], "variable": [] }, "server": null }
+    },
+    {
+      "id": "dritt-tag-nicht-pruefbar-ohne-web", "regel": "container.dritt_tag_ohne_einwilligung", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: Web-Container nicht lesbar",
+      "eingabe": { "web": null, "server": { "tag": [], "trigger": [], "variable": [] } }
+    },
+    {
+      "id": "conversion-id-falsch-text", "regel": "container.conversion_id_text", "art": "falsch", "soll": "verletzt", "soll_treffer": 2,
+      "soll_beleg": "Fall A, Web-Container: Konstante Conversion-ID enthaelt den Namen einer Conversion-Aktion statt der Nummer; Conversion- und Remarketing-Tag nutzen sie",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Ads - Kauf", "type": "awct", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "conversionId", "value": "{{Conversion-ID}}" }, { "type": "template", "key": "conversionLabel", "value": "AbCdEfGhIjKlMnOpQrSt" }] },
+                { "tagId": "2", "name": "Ads - Remarketing", "type": "sp", "firingTriggerId": ["2147479553"], "parameter": [{ "type": "template", "key": "conversionId", "value": "{{Conversion-ID}}" }] },
+                { "tagId": "3", "name": "Ads - Kauf neu", "type": "awct", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "conversionId", "value": "123456789" }] }],
+        "trigger": [{ "triggerId": "10", "name": "Kauf", "type": "customEvent" }],
+        "variable": [{ "name": "Conversion-ID", "type": "c", "parameter": [{ "key": "value", "value": "Beispielshop (web) purchase" }] }] }, "server": null }
+    },
+    {
+      "id": "conversion-id-richtig-nummer", "regel": "container.conversion_id_text", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Fall B, Web-Container: Conversion-ID als Konstante mit Nummer; Server-Tag mit AW-Schreibweise",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Ads - Kauf", "type": "awct", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "conversionId", "value": "{{Ads - Conversion ID}}" }] },
+                { "tagId": "2", "name": "Ads - Kundendaten", "type": "awud", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "conversionId", "value": "123456789" }] }],
+        "trigger": [{ "triggerId": "10", "name": "Kauf", "type": "customEvent" }],
+        "variable": [{ "name": "Ads - Conversion ID", "type": "c", "parameter": [{ "key": "value", "value": "123456789" }] }] },
+        "server": { "tag": [{ "tagId": "1", "name": "Ads - Kauf", "type": "sgtmadsct", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "conversionId", "value": "AW-123456789" }] }], "trigger": [{ "triggerId": "10", "name": "DT - purchase", "type": "customEvent" }], "variable": [] } }
+    },
+    {
+      "id": "conversion-id-nicht-pruefbar-datalayer", "regel": "container.conversion_id_text", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: Conversion-ID aus einer Datenschicht-Variable",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Ads - Kauf", "type": "awct", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "conversionId", "value": "{{dlv - ads id}}" }] }],
+        "trigger": [{ "triggerId": "10", "name": "Kauf", "type": "customEvent" }],
+        "variable": [{ "name": "dlv - ads id", "type": "v", "parameter": [{ "key": "name", "value": "ads.id" }] }] }, "server": null }
+    },
+    {
+      "id": "kundendaten-falsch-ohne-consent", "regel": "container.kundendaten_ohne_consent", "art": "falsch", "soll": "verletzt", "soll_treffer": 2,
+      "soll_beleg": "Fall A, Web-Container: Pixel-Vorlage mit userDataList und Daten-Tag mit user_data, beide consentSettings notSet, Ausloeser ohne Consent-Bezug",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Pixel - Kauf", "type": "cvt_BBBBB", "firingTriggerId": ["10"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [{ "type": "template", "key": "enableEdvancedMatching", "value": "true" }, { "type": "list", "key": "userDataList", "list": [{ "type": "map", "map": [{ "key": "name", "value": "em" }, { "key": "value", "value": "{{dlv - email}}" }] }, { "type": "map", "map": [{ "key": "name", "value": "ph" }, { "key": "value", "value": "{{dlv - telefon}}" }] }] }] },
+                { "tagId": "2", "name": "Daten-Tag - Kauf", "type": "cvt_DDDDD", "firingTriggerId": ["10"], "parameter": [{ "type": "list", "key": "user_data", "list": [{ "type": "map", "map": [{ "key": "name", "value": "email_address" }, { "key": "value", "value": "{{dlv - email}}" }] }] }] },
+                { "tagId": "3", "name": "Daten-Tag - Seitenaufruf", "type": "cvt_DDDDD", "firingTriggerId": ["2147479553"], "parameter": [{ "type": "list", "key": "custom_data", "list": [{ "type": "map", "map": [{ "key": "name", "value": "event_id" }, { "key": "value", "value": "{{Ereignis-Kennung}}" }] }] }] }],
+        "trigger": [{ "triggerId": "10", "name": "DT - purchase", "type": "customEvent" }], "variable": [] }, "server": null }
+    },
+    {
+      "id": "kundendaten-richtig-mit-einstellung", "regel": "container.kundendaten_ohne_consent", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Gegenstueck zu Fall A: dasselbe Pixel mit consentSettings needed (ad_user_data); Google-Tag mit Kundendaten zaehlt nicht (prueft Consent selbst); Klick-Kennung ist kein Kundendatum",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Pixel - Kauf", "type": "cvt_BBBBB", "firingTriggerId": ["10"], "consentSettings": { "consentStatus": "needed", "consentType": { "type": "list", "list": [{ "type": "template", "value": "ad_user_data" }] } }, "parameter": [{ "type": "list", "key": "userDataList", "list": [{ "type": "map", "map": [{ "key": "name", "value": "em" }, { "key": "value", "value": "{{dlv - email}}" }] }] }] },
+                { "tagId": "2", "name": "Ads - Kundendaten", "type": "awud", "firingTriggerId": ["10"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [{ "type": "template", "key": "userDataVariable", "value": "{{Kundendaten}}" }] },
+                { "tagId": "3", "name": "Anzeigen - Kauf", "type": "cvt_EEEEE", "firingTriggerId": ["10"], "parameter": [{ "type": "list", "key": "userDataParametersList", "list": [{ "type": "map", "map": [{ "key": "name", "value": "msclkid" }, { "key": "value", "value": "{{Klick-Kennung}}" }] }] }] }],
+        "trigger": [{ "triggerId": "10", "name": "DT - purchase", "type": "customEvent" }], "variable": [] }, "server": null }
+    },
+    {
+      "id": "kundendaten-nicht-pruefbar-consent-ausloeser", "regel": "container.kundendaten_ohne_consent", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: Pixel mit Kundendaten ohne Einstellung am Tag, aber der Ausloeser heisst nach dem Consent-Ereignis der CMP",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Pixel - Kauf", "type": "cvt_BBBBB", "firingTriggerId": ["30"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [{ "type": "list", "key": "userDataList", "list": [{ "type": "map", "map": [{ "key": "name", "value": "em" }, { "key": "value", "value": "{{dlv - email}}" }] }] }] }],
+        "trigger": [{ "triggerId": "30", "name": "Kauf mit Marketing-Consent", "type": "customEvent", "filter": [{ "type": "equals", "parameter": [{ "key": "arg0", "value": "{{cmp marketing}}" }, { "key": "arg1", "value": "true" }] }] }], "variable": [] }, "server": null }
+    },
+    {
+      "id": "consent-standard-falsch-vorlage", "regel": "container.consent_standard_granted", "art": "falsch", "soll": "verletzt", "soll_treffer": 1,
+      "soll_beleg": "Fall A, Web-Container: Consent-Vorlage auf Consent Initialization mit cmType default und cmState granted",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Consent Mode - Standard", "type": "cvt_FFFFF", "firingTriggerId": ["2147479572"], "parameter": [{ "type": "template", "key": "cmType", "value": "default" }, { "type": "template", "key": "cmState", "value": "granted" }, { "type": "template", "key": "waitForUpdate", "value": "0" }] }],
+        "trigger": [], "variable": [] }, "server": null }
+    },
+    {
+      "id": "consent-standard-falsch-html", "regel": "container.consent_standard_granted", "art": "falsch", "soll": "verletzt", "soll_treffer": 1,
+      "soll_beleg": "Nachbau: derselbe Zustand als Custom HTML mit gtag consent default",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Consent - Standard", "type": "html", "firingTriggerId": ["2147479572"], "parameter": [{ "type": "template", "key": "html", "value": "<script>gtag('consent', 'default', { 'ad_storage': 'granted', 'analytics_storage': 'denied' });</script>" }] }],
+        "trigger": [], "variable": [] }, "server": null }
+    },
+    {
+      "id": "consent-standard-richtig-denied", "regel": "container.consent_standard_granted", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Fall B, Web-Container: Consent-Vorlage mit command default und allen vier Signalen denied; ein Update-Tag mit granted zaehlt nicht",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Consent - Standard", "type": "cvt_CCCCC", "firingTriggerId": ["2147479572"], "parameter": [{ "type": "template", "key": "command", "value": "default" }, { "type": "template", "key": "ad_storage", "value": "denied" }, { "type": "template", "key": "analytics_storage", "value": "denied" }, { "type": "template", "key": "ad_user_data", "value": "denied" }, { "type": "template", "key": "ad_personalization", "value": "denied" }, { "type": "template", "key": "security_storage", "value": "notset" }] },
+                { "tagId": "2", "name": "Consent - Update", "type": "cvt_CCCCC", "firingTriggerId": ["20"], "parameter": [{ "type": "template", "key": "command", "value": "update" }, { "type": "template", "key": "ad_storage", "value": "granted" }] }],
+        "trigger": [{ "triggerId": "20", "name": "CE - cmpEvent", "type": "customEvent" }], "variable": [] }, "server": null }
+    },
+    {
+      "id": "consent-standard-nicht-pruefbar-kein-tag", "regel": "container.consent_standard_granted", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: kein Tag setzt den Standard, er kommt direkt von der CMP",
+      "eingabe": { "web": { "tag": [{ "tagId": "1", "name": "GA4 - Konfiguration", "type": "googtag", "firingTriggerId": ["2147479553"], "parameter": [] }], "trigger": [], "variable": [] }, "server": null }
+    },
+    {
+      "id": "kauf-doppelt-falsch-ohne-event-id", "regel": "container.kauf_doppelt_ohne_entdopplung", "art": "falsch", "soll": "verletzt", "soll_treffer": 2,
+      "soll_beleg": "Nachbau aus der Form von Fall A (dort ist die Kennung gesetzt): Pixel-Kauf im Browser ohne eventId plus Kauf im Server; Ads-Kauf im Browser ohne orderId plus Ads-Kauf im Server",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Pixel - Kauf", "type": "cvt_BBBBB", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "pixelIds", "value": "000000000000000" }, { "type": "template", "key": "eventNameStandard", "value": "Purchase" }] },
+                { "tagId": "2", "name": "Ads - Kauf", "type": "awct", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "conversionId", "value": "123456789" }, { "type": "template", "key": "conversionValue", "value": "{{dlv - wert}}" }] }],
+        "trigger": [{ "triggerId": "10", "name": "DT - purchase", "type": "customEvent" }], "variable": [] },
+        "server": {
+        "tag": [{ "tagId": "1", "name": "Plattform - Kauf", "type": "cvt_AAAAA", "firingTriggerId": ["11"], "parameter": [{ "type": "template", "key": "pixelId", "value": "000000000000000" }, { "type": "template", "key": "eventNameStandard", "value": "Purchase" }, { "type": "list", "key": "serverEventDataList", "list": [{ "type": "map", "map": [{ "key": "name", "value": "event_id" }, { "key": "value", "value": "{{ed - event_id}}" }] }] }] },
+                { "tagId": "2", "name": "Ads - Purchase", "type": "sgtmadsct", "firingTriggerId": ["11"], "parameter": [{ "type": "template", "key": "conversionId", "value": "123456789" }] }],
+        "trigger": [{ "triggerId": "11", "name": "dc - purchase", "type": "customEvent" }], "variable": [] } }
+    },
+    {
+      "id": "kauf-doppelt-richtig-mit-kennung", "regel": "container.kauf_doppelt_ohne_entdopplung", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Fall A, Web- und Server-Container: Pixel-Kauf mit eventId im Browser und event_id im Server, Ads-Kauf mit orderId",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Pixel - Kauf", "type": "cvt_BBBBB", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "pixelIds", "value": "000000000000000" }, { "type": "template", "key": "eventNameStandard", "value": "Purchase" }, { "type": "template", "key": "eventId", "value": "{{Ereignis-Kennung}}" }] },
+                { "tagId": "2", "name": "Ads - Kauf", "type": "awct", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "conversionId", "value": "123456789" }, { "type": "template", "key": "orderId", "value": "{{dlv - bestellnummer}}" }] },
+                { "tagId": "3", "name": "Pixel - Seitenaufruf", "type": "cvt_BBBBB", "firingTriggerId": ["2147479553"], "parameter": [{ "type": "template", "key": "pixelIds", "value": "000000000000000" }, { "type": "template", "key": "eventNameStandard", "value": "PageView" }] }],
+        "trigger": [{ "triggerId": "10", "name": "DT - purchase", "type": "customEvent" }], "variable": [] },
+        "server": {
+        "tag": [{ "tagId": "1", "name": "Plattform - Kauf", "type": "cvt_AAAAA", "firingTriggerId": ["11"], "parameter": [{ "type": "template", "key": "pixelId", "value": "000000000000000" }, { "type": "template", "key": "eventNameStandard", "value": "Purchase" }, { "type": "list", "key": "serverEventDataList", "list": [{ "type": "map", "map": [{ "key": "name", "value": "event_id" }, { "key": "value", "value": "{{ed - event_id}}" }] }] }] },
+                { "tagId": "2", "name": "Ads - Purchase", "type": "sgtmadsct", "firingTriggerId": ["11"], "parameter": [{ "type": "template", "key": "conversionId", "value": "123456789" }] }],
+        "trigger": [{ "triggerId": "11", "name": "dc - purchase", "type": "customEvent" }], "variable": [] } }
+    },
+    {
+      "id": "kauf-doppelt-richtig-nur-server", "regel": "container.kauf_doppelt_ohne_entdopplung", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: Kauf nur im Server, im Browser nur der Seitenaufruf: nichts doppelt",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "3", "name": "Pixel - Seitenaufruf", "type": "cvt_BBBBB", "firingTriggerId": ["2147479553"], "parameter": [{ "type": "template", "key": "pixelIds", "value": "000000000000000" }, { "type": "template", "key": "eventNameStandard", "value": "PageView" }] }],
+        "trigger": [], "variable": [] },
+        "server": {
+        "tag": [{ "tagId": "1", "name": "Plattform - Kauf", "type": "cvt_AAAAA", "firingTriggerId": ["11"], "parameter": [{ "type": "template", "key": "pixelId", "value": "000000000000000" }, { "type": "template", "key": "eventNameStandard", "value": "Purchase" }] }],
+        "trigger": [{ "triggerId": "11", "name": "dc - purchase", "type": "customEvent" }], "variable": [] } }
+    },
+    {
+      "id": "kauf-doppelt-nicht-pruefbar-ohne-server", "regel": "container.kauf_doppelt_ohne_entdopplung", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: Server-Container nicht gelesen und nicht belegt, dass es keinen gibt",
+      "eingabe": { "web": { "tag": [{ "tagId": "1", "name": "Pixel - Kauf", "type": "cvt_BBBBB", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "pixelIds", "value": "000000000000000" }, { "type": "template", "key": "eventNameStandard", "value": "Purchase" }] }], "trigger": [{ "triggerId": "10", "name": "Kauf", "type": "customEvent" }], "variable": [] }, "server": null }
+    },
+    {
+      "id": "kauf-doppelt-nicht-pruefbar-microsoft", "regel": "container.kauf_doppelt_ohne_entdopplung", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Fall A, Web- und Server-Container: Kauf an eine Anzeigen-Plattform im Browser (baut) und im Server (uetTagId), Entdopplung im Container nicht ablesbar",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Anzeigen - Kauf", "type": "baut", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "eventType", "value": "CUSTOM" }, { "type": "template", "key": "eventCategory", "value": "purchase" }] }],
+        "trigger": [{ "triggerId": "10", "name": "Kauf", "type": "customEvent" }], "variable": [] },
+        "server": {
+        "tag": [{ "tagId": "1", "name": "Anzeigen - purchase", "type": "cvt_EEEEE", "firingTriggerId": ["11"], "parameter": [{ "type": "template", "key": "uetTagId", "value": "00000000" }, { "type": "template", "key": "eventType", "value": "custom" }, { "type": "template", "key": "pageType", "value": "purchase" }] }],
+        "trigger": [{ "triggerId": "11", "name": "DT - purchase", "type": "customEvent" }], "variable": [] } }
+    },
+    {
+      "id": "dritt-tag-richtig-fast", "regel": "container.dritt_tag_ohne_einwilligung", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Entscheidung Daniel, 01.12.2026: FAST ist von der Consent-Pruefung ausgenommen. Form wie Fall A: FAST Script (Galerie-Vorlage) und FAST Conversion (eigene Vorlage), beide ohne Einwilligungs-Einstellung",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Skript Basis", "type": "cvt_FFFFF", "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [] },
+                { "tagId": "2", "name": "Bestellung melden", "type": "cvt_123456789_7", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "wert", "value": "{{dlv - wert}}" }] }],
+        "trigger": [{ "triggerId": "10", "name": "Kauf", "type": "customEvent" }], "variable": [],
+        "customTemplate": [{ "templateId": "6", "name": "FAST Script", "galleryReference": { "galleryTemplateId": "FFFFF" } }, { "containerId": "123456789", "templateId": "7", "name": "FAST Conversion" }] }, "server": null }
+    },
+    {
+      "id": "dritt-tag-falsch-fast-nur-im-tagnamen", "regel": "container.dritt_tag_ohne_einwilligung", "art": "falsch", "soll": "verletzt", "soll_treffer": 2,
+      "soll_beleg": "Nachbau: der Name des Tags zaehlt nicht. Ein Tag, das FAST heisst, aber eine andere Vorlage nutzt, bleibt ein Dritt-Tag; ebenso eine Vorlage, in deren Namen FAST nur ein Wortteil ist",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "FAST - Pixel", "type": "cvt_HHHHH", "firingTriggerId": ["2147479553"], "parameter": [] },
+                { "tagId": "2", "name": "Fruehstueck", "type": "cvt_JJJJJ", "firingTriggerId": ["2147479553"], "parameter": [] }],
+        "trigger": [], "variable": [],
+        "customTemplate": [{ "templateId": "3", "name": "Pixel Vorlage", "galleryReference": { "galleryTemplateId": "HHHHH" } }, { "templateId": "4", "name": "Breakfast Tracker", "galleryReference": { "galleryTemplateId": "JJJJJ" } }] }, "server": null }
+    },
+    {
+      "id": "fast-consent-falsch-needed", "regel": "container.fast_hinter_consent", "art": "falsch", "soll": "verletzt", "soll_treffer": 2,
+      "soll_beleg": "Entscheidung Daniel, 01.12.2026: FAST darf nicht hinter Consent liegen. Nachbau: beide FAST-Tags verlangen eine zusaetzliche Einwilligung",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Skript Basis", "type": "cvt_FFFFF", "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "needed", "consentType": { "type": "list", "list": [{ "type": "template", "value": "ad_storage" }] } }, "parameter": [] },
+                { "tagId": "2", "name": "Bestellung melden", "type": "cvt_123456789_7", "firingTriggerId": ["10"], "consentSettings": { "consentStatus": "needed", "consentType": { "type": "list", "list": [{ "type": "template", "value": "ad_storage" }, { "type": "template", "value": "analytics_storage" }] } }, "parameter": [] }],
+        "trigger": [{ "triggerId": "10", "name": "Kauf", "type": "customEvent" }], "variable": [],
+        "customTemplate": [{ "templateId": "6", "name": "FAST Script", "galleryReference": { "galleryTemplateId": "FFFFF" } }, { "containerId": "123456789", "templateId": "7", "name": "FAST Conversion" }] }, "server": null }
+    },
+    {
+      "id": "fast-consent-richtig-ohne-einwilligung", "regel": "container.fast_hinter_consent", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Form wie Fall A: FAST Script ohne Einwilligungs-Einstellung, FAST Conversion mit der Angabe, dass keine zusaetzliche Einwilligung noetig ist",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Skript Basis", "type": "cvt_FFFFF", "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [] },
+                { "tagId": "2", "name": "Bestellung melden", "type": "cvt_123456789_7", "firingTriggerId": ["10"], "consentSettings": { "consentStatus": "notNeeded" }, "parameter": [] }],
+        "trigger": [{ "triggerId": "10", "name": "Kauf", "type": "customEvent" }], "variable": [],
+        "customTemplate": [{ "templateId": "6", "name": "FAST Script", "galleryReference": { "galleryTemplateId": "FFFFF" } }, { "containerId": "123456789", "templateId": "7", "name": "FAST Conversion" }] }, "server": null }
+    },
+    {
+      "id": "fast-consent-richtig-nur-tagname", "regel": "container.fast_hinter_consent", "art": "richtig", "soll": "nicht_anwendbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: ein Tag, das FAST heisst, aber eine andere Vorlage nutzt, ist kein FAST-Tag, auch wenn es eine Einwilligung verlangt",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "FAST - Pixel", "type": "cvt_HHHHH", "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "needed", "consentType": { "type": "list", "list": [{ "type": "template", "value": "ad_storage" }] } }, "parameter": [] }],
+        "trigger": [], "variable": [],
+        "customTemplate": [{ "templateId": "3", "name": "Pixel Vorlage", "galleryReference": { "galleryTemplateId": "HHHHH" } }] }, "server": null }
+    },
+    {
+      "id": "fast-consent-nicht-pruefbar-vorlage-fehlt", "regel": "container.fast_hinter_consent", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: die Vorlage des Tags steht nicht in der gelesenen Version. Ob es ein FAST-Tag ist, wird nicht am Tag-Namen geraten",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "FAST Script", "type": "cvt_FFFFF", "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "needed", "consentType": { "type": "list", "list": [{ "type": "template", "value": "ad_storage" }] } }, "parameter": [] }],
+        "trigger": [], "variable": [] }, "server": null }
+    },
+    {
+      "id": "fast-consent-nicht-pruefbar-ausloeser", "regel": "container.fast_hinter_consent", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: FAST Script ohne Einwilligungs-Einstellung, aber an einem Ausloeser, dessen Bedingung ein Ereignis der CMP nennt. Ob das FAST hinter Consent legt, ist am Container nicht zu entscheiden",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Skript Basis", "type": "cvt_FFFFF", "firingTriggerId": ["30"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [] }],
+        "trigger": [{ "triggerId": "30", "name": "CE - Zustimmung", "type": "customEvent", "customEventFilter": [{ "type": "equals", "parameter": [{ "type": "template", "key": "arg0", "value": "{{_event}}" }, { "type": "template", "key": "arg1", "value": "cmp_consent_given" }] }] }], "variable": [],
+        "customTemplate": [{ "templateId": "6", "name": "FAST Script", "galleryReference": { "galleryTemplateId": "FFFFF" } }] }, "server": null }
+    },
+    {
+      "id": "dritt-tag-falsch-nur-consent-init", "regel": "container.dritt_tag_ohne_einwilligung", "art": "falsch", "soll": "verletzt", "soll_treffer": 2,
+      "soll_beleg": "Praxistest 01.12.2026, Fall A: Custom HTML, das auf Consent Initialization ein Cookie aufraeumt, ist kein Banner-Tag. Der Ausloeser allein reicht nicht, auch nicht ein eigener vom Typ Consent Initialization",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "cHTML - Aufraeumen", "type": "html", "firingTriggerId": ["2147479572"], "parameter": [{ "type": "template", "key": "html", "value": "<script>document.cookie = '_alt=; max-age=0; path=/';</script>" }] },
+                { "tagId": "2", "name": "Pixel frueh", "type": "cvt_HHHHH", "firingTriggerId": ["21"], "parameter": [] }],
+        "trigger": [{ "triggerId": "21", "name": "Eigener Ausloeser", "type": "consentInit" }], "variable": [],
+        "customTemplate": [{ "templateId": "3", "name": "Pixel Vorlage", "galleryReference": { "galleryTemplateId": "HHHHH" } }] }, "server": null }
+    },
+    {
+      "id": "dritt-tag-nicht-pruefbar-banner-ereignis", "regel": "container.dritt_tag_ohne_einwilligung", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Praxistest 01.12.2026, Fall C: Tags ohne Einwilligungs-Einstellung an einem Ausloeser auf das Ereignis der CMP. Ob das Ereignis die Einwilligung abwartet, zeigt der Container nicht: kein Treffer, live in drei Faellen messen",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Anzeigen - Allgemein", "type": "baut", "firingTriggerId": ["40"], "parameter": [{ "type": "template", "key": "eventType", "value": "pageLoad" }] },
+                { "tagId": "2", "name": "Daten an den Server", "type": "cvt_KKKKK", "firingTriggerId": ["40"], "parameter": [] }],
+        "trigger": [{ "triggerId": "40", "name": "Ereignis der Seite", "type": "customEvent", "customEventFilter": [{ "type": "equals", "parameter": [{ "type": "template", "key": "arg0", "value": "{{_event}}" }, { "type": "template", "key": "arg1", "value": "cmpEvent" }] }] }], "variable": [] }, "server": null }
+    },
+    {
+      "id": "testcode-pausiert-falsch-server", "regel": "container.testcode_pausiert", "art": "falsch", "soll": "verletzt", "soll_treffer": 1,
+      "soll_beleg": "Praxistest 01.12.2026, Fall A, Server-Container: pausierte Conversions-API-Tags tragen die Test-Kennung weiter. Vor dem Einschalten entfernen",
+      "eingabe": { "web": null, "server": {
+        "tag": [{ "tagId": "1", "name": "Plattform - Kauf", "type": "cvt_AAAAA", "paused": true, "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "testId", "value": "{{const - test code}}" }] }],
+        "trigger": [{ "triggerId": "10", "name": "dc - purchase", "type": "customEvent" }],
+        "variable": [{ "name": "const - test code", "type": "c", "parameter": [{ "key": "value", "value": "TEST00000" }] }] } }
+    },
+    {
+      "id": "testcode-pausiert-richtig-nur-aktiv", "regel": "container.testcode_pausiert", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: ein pausiertes Tag ohne Test-Kennung; die Test-Kennung im aktiven Tag gehoert zur Regel Testcode live, nicht hierher",
+      "eingabe": { "web": null, "server": {
+        "tag": [{ "tagId": "1", "name": "Plattform - Kauf", "type": "cvt_AAAAA", "paused": true, "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "pixelId", "value": "000000000000000" }] },
+                { "tagId": "2", "name": "Plattform - Seite", "type": "cvt_AAAAA", "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "testId", "value": "TEST00000" }] }],
+        "trigger": [{ "triggerId": "10", "name": "dc - purchase", "type": "customEvent" }], "variable": [] } }
+    },
+    {
+      "id": "testcode-pausiert-nicht-pruefbar-variable", "regel": "container.testcode_pausiert", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: die Test-Kennung des pausierten Tags kommt aus einer Variable, deren Wert erst zur Laufzeit feststeht",
+      "eingabe": { "web": null, "server": {
+        "tag": [{ "tagId": "1", "name": "Plattform - Kauf", "type": "cvt_AAAAA", "paused": true, "firingTriggerId": ["10"], "parameter": [{ "type": "template", "key": "testId", "value": "{{ed - test code}}" }] }],
+        "trigger": [{ "triggerId": "10", "name": "dc - purchase", "type": "customEvent" }],
+        "variable": [{ "name": "ed - test code", "type": "ed", "parameter": [{ "key": "keyPath", "value": "test_code" }] }] } }
+    },
+    {
+      "id": "kauf-mehrfach-falsch-zwei-clients", "regel": "container.kauf_mehrfach_im_server", "art": "falsch", "soll": "verletzt", "soll_treffer": 3,
+      "soll_beleg": "Praxistest 01.12.2026, Fall C, Server-Container: drei Kauf-Tags an Google Ads, zwei am Data Client, eines am GA4-Client",
+      "eingabe": { "web": null, "server": {
+        "tag": [{ "tagId": "1", "name": "Anzeigen - Kauf", "type": "sgtmadsct", "firingTriggerId": ["50"], "parameter": [{ "type": "template", "key": "conversionId", "value": "123456789" }, { "type": "template", "key": "conversionLabel", "value": "AAAA" }] },
+                { "tagId": "2", "name": "Anzeigen - Kauf Marge", "type": "sgtmadsct", "firingTriggerId": ["51"], "parameter": [{ "type": "template", "key": "conversionId", "value": "123456789" }, { "type": "template", "key": "conversionLabel", "value": "BBBB" }] },
+                { "tagId": "3", "name": "Anzeigen - Kauf zweite Kennung", "type": "sgtmadsct", "firingTriggerId": ["51"], "parameter": [{ "type": "template", "key": "conversionId", "value": "123456789" }, { "type": "template", "key": "conversionLabel", "value": "CCCC" }] }],
+        "trigger": [{ "triggerId": "50", "name": "Client eins - Kauf", "type": "always", "filter": [{ "type": "equals", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Event Name}}" }, { "type": "template", "key": "arg1", "value": "purchase" }] }, { "type": "contains", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Client Name}}" }, { "type": "template", "key": "arg1", "value": "GA4" }] }] },
+                    { "triggerId": "51", "name": "Client zwei - Kauf", "type": "always", "filter": [{ "type": "contains", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Client Name}}" }, { "type": "template", "key": "arg1", "value": "Data Client" }] }, { "type": "contains", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Event Name}}" }, { "type": "template", "key": "arg1", "value": "purchase" }] }] }],
+        "variable": [] } }
+    },
+    {
+      "id": "kauf-mehrfach-richtig-ein-client", "regel": "container.kauf_mehrfach_im_server", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: zwei Kauf-Tags an Google Ads mit verschiedenen Aktionen, beide am selben Client",
+      "eingabe": { "web": null, "server": {
+        "tag": [{ "tagId": "1", "name": "Anzeigen - Kauf", "type": "sgtmadsct", "firingTriggerId": ["51"], "parameter": [{ "type": "template", "key": "conversionLabel", "value": "AAAA" }] },
+                { "tagId": "2", "name": "Anzeigen - Kauf Marge", "type": "sgtmadsct", "firingTriggerId": ["51"], "parameter": [{ "type": "template", "key": "conversionLabel", "value": "BBBB" }] }],
+        "trigger": [{ "triggerId": "51", "name": "Client zwei - Kauf", "type": "always", "filter": [{ "type": "contains", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Client Name}}" }, { "type": "template", "key": "arg1", "value": "Data Client" }] }, { "type": "contains", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Event Name}}" }, { "type": "template", "key": "arg1", "value": "purchase" }] }] }],
+        "variable": [] } }
+    },
+    {
+      "id": "kauf-mehrfach-nicht-pruefbar-ohne-client", "regel": "container.kauf_mehrfach_im_server", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Nachbau: zwei Kauf-Tags an Google Ads, der Ausloeser des zweiten nennt keinen Client. An welchem Client es haengt, wird nicht am Namen geraten",
+      "eingabe": { "web": null, "server": {
+        "tag": [{ "tagId": "1", "name": "Anzeigen - Kauf", "type": "sgtmadsct", "firingTriggerId": ["51"], "parameter": [{ "type": "template", "key": "conversionLabel", "value": "AAAA" }] },
+                { "tagId": "2", "name": "Anzeigen - Kauf GA4", "type": "sgtmadsct", "firingTriggerId": ["52"], "parameter": [{ "type": "template", "key": "conversionLabel", "value": "AAAA" }] }],
+        "trigger": [{ "triggerId": "51", "name": "Client zwei - Kauf", "type": "always", "filter": [{ "type": "contains", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Client Name}}" }, { "type": "template", "key": "arg1", "value": "Data Client" }] }, { "type": "contains", "parameter": [{ "type": "template", "key": "arg0", "value": "{{Event Name}}" }, { "type": "template", "key": "arg1", "value": "purchase" }] }] },
+                    { "triggerId": "52", "name": "Kauf", "type": "customEvent", "customEventFilter": [{ "type": "equals", "parameter": [{ "type": "template", "key": "arg0", "value": "{{_event}}" }, { "type": "template", "key": "arg1", "value": "purchase" }] }] }],
+        "variable": [] } }
+    }
+  ]
+}

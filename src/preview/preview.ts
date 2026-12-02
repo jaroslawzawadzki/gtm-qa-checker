@@ -7,10 +7,12 @@
 //    events on the left get a dot with their worst finding; the card lists everything to fix.
 // Read-only: it only reads what Tag Assistant renders and clicks Tag Assistant's own navigation.
 import { h } from '../content/panel/dom';
+import { FESTE_LISTEN } from '../hub/container-regeln.mjs';
 import { BRAND_MARK_SVG, installFonts } from '../content/panel/styles';
 import { defineMessages, getLang, isLang, setLang } from '../i18n';
 import type { LlmResponse, RuntimeMsg } from '../shared/messages';
-import { addAiRule, addFeedback, loadExceptions } from '../shared/exceptions';
+import { hubSync, teachAi } from '../shared/hubSyncInstance';
+import { addFeedback, loadExceptions } from '../shared/exceptions';
 import { loadPreviewQa, previewQaKey, type MarkCounts, type PreviewQa } from '../shared/previewQa';
 import { loadSettings } from '../shared/storage';
 
@@ -379,12 +381,13 @@ class PreviewAuditor {
     const fired = tiles.filter((x) => x.section === 'fired');
     for (const tile of tiles) {
       const base = { event: key, tag: tile.name, source: 'live' as const };
-      if (/fail/i.test(tile.status)) notes.push({ ...base, kind: 'failed', severity: 'critical', text: t('failed') });
+      if (/fail/i.test(tile.status)) notes.push({ ...base, kind: 'failed', severity: 'warning', text: t('failed') }); // no released Hub rule behind it: warning, not critical
       const times = Number(tile.status.match(/(\d+)\s*(times|mal|razy)/i)?.[1] ?? 0);
       if (tile.section === 'fired' && times > 1) notes.push({ ...base, kind: 'firedTimes', severity: 'warning', text: t('firedTimes', { n: times }) });
       if (tile.section === 'consent') notes.push({ ...base, kind: 'consent', severity: 'info', text: t('consent') });
     }
-    if (!fired.length && /purchase|kauf|bestell|checkout_complete|conversion|lead|generate_lead/i.test(eventName(key))) {
+    // Fixed word list from the Hub rule file (one place for Hub and extension).
+    if (!fired.length && FESTE_LISTEN.extension.vorschau_conversion_ereignis.test(eventName(key))) {
       notes.push({ event: key, tag: null, source: 'live', kind: 'noTags', severity: 'warning', text: t('noTagsConversion') });
     }
     return notes;
@@ -600,7 +603,8 @@ class PreviewAuditor {
       for (const it of items) {
         const event = it.event && keys.has(it.event) ? it.event : batch[0].key;
         this.audits.get(event)!.ai.push({
-          severity: it.severity,
+          // An AI answer is never "critical": that needs a rule released in the Hub.
+          severity: it.severity === 'critical' ? 'warning' : it.severity,
           event,
           tag: it.tag && tagNames.has(it.tag) ? it.tag : null,
           text: it.title,
@@ -665,9 +669,17 @@ class PreviewAuditor {
       fix: n.fix,
       reason: reason || undefined,
     });
+    // The same thumb as a verdict in the Hub's knowledge base (only with the Hub switch on). A Preview note has no
+    // Hub rule: it goes under the extension's own rule key (preview-live-<kind> / preview-ai), per event and tag.
+    await hubSync.mark({
+      container: this.publicId ?? undefined,
+      finding: { rule: n.source === 'ai' ? 'preview-ai' : `preview-live-${n.kind ?? 'note'}`, key: eventName(n.event), severity: n.severity, title: n.text, message: '', entities: n.tag ? [{ kind: 'tag', id: n.tag, name: n.tag }] : [], details: [] },
+      verdict,
+      reason: reason || (verdict === 'wrong' ? n.text : ''),
+    });
     if (teach && reason) {
       const params = { finding: n.text, tag: n.tag ? ` (tag "${n.tag}")` : '', event: eventName(n.event), reason };
-      await addAiRule(verdict === 'wrong' ? t('aiRuleText', params) : t('aiRuleTextOk', params));
+      await teachAi(verdict === 'wrong' ? t('aiRuleText', params) : t('aiRuleTextOk', params));
     }
   }
 

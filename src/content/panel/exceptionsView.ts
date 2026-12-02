@@ -1,5 +1,6 @@
 // Settings section: agency exceptions (AI rules + suppressed QA findings), with JSON export/import.
 import { addAiRule, exportJson, importJson, loadExceptions, removeException } from '../../shared/exceptions';
+import { effectiveAiRules } from '../../shared/hubSyncInstance';
 import type { Controller } from '../content';
 import { fmtTime, h } from './dom';
 import { t } from './i18n';
@@ -20,6 +21,8 @@ export function exceptionsSection(ctl: Controller): HTMLElement {
 
   const render = async () => {
     const list = await loadExceptions();
+    const rules = await effectiveAiRules();
+    const withTeam = rules.some((r) => r.origin === 'team');
 
     const newRule = h('input', { type: 'text', placeholder: t('excRulePlaceholder') }) as HTMLInputElement;
     const fileInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true }) as HTMLInputElement;
@@ -56,16 +59,25 @@ export function exceptionsSection(ctl: Controller): HTMLElement {
       ),
       status,
 
-      h('label', {}, t('aiRules', { n: list.aiRules.length })),
+      // With the Hub switch on: the team's rules from the Hub first (not removable here), then the person's own,
+      // marked "only mine". Without the Hub: the own rules as before, no badge.
+      h('label', {}, t('aiRules', { n: rules.length })),
       h(
         'ul',
         { class: 'list' },
-        ...list.aiRules.map((r) =>
+        ...rules.map((r) =>
           h(
             'li',
             {},
             h('span', { class: 'name small' }, r.text),
-            h('button', { class: 'btn small', onClick: async () => (await removeException('aiRule', r.id), await render()) }, t('remove')),
+            r.origin === 'team'
+              ? h('span', { class: 'badge ok' }, t('teamBadge'))
+              : h(
+                  'span',
+                  {},
+                  withTeam ? h('span', { class: 'badge' }, t('onlyMineBadge')) : null,
+                  h('button', { class: 'btn small', onClick: async () => (await removeException('aiRule', r.id), await render()) }, t('remove')),
+                ),
           ),
         ),
       ),

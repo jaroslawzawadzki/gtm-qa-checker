@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GTM QA Checker",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "QA linter, version diff, Preview checks and Markdown report generator for Google Tag Manager.",
   "permissions": [
     "storage"

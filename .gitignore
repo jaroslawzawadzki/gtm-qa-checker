@@ -1,5 +1,6 @@
 node_modules/
 dist/
+tests/.build/
 *.log
 
 # Files the extension downloads – they can contain client container data, never commit them.

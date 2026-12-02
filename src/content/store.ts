@@ -125,6 +125,12 @@ export class GtmStore {
       this.upsert(this.snapshot(scope), entity);
     }
 
+    // Built-in variables enabled in a workspace: names only, kept beside the user variables.
+    for (const b of ex.builtIns) {
+      const snap = this.snapshot(b.scope ?? urlScope ?? this.fallbackScope());
+      (snap.builtIns ??= {})[b.name] = b.type;
+    }
+
     // A response listing every entity of a kind: drop entities that no longer exist.
     for (const list of ex.fullLists) {
       const scope = list.scope ?? urlScope;
@@ -145,6 +151,8 @@ export class GtmStore {
       this.snapshots.delete(scope);
       const snap = this.snapshot(scope, version.header.name);
       snap.complete = true;
+      // A full version carries its own list of enabled built-in variables.
+      snap.builtIns = Object.fromEntries(version.builtIns.map((b) => [b.name, b.type]));
       for (const entity of [...version.tags, ...version.triggers, ...version.variables]) {
         const old = prev ? bucketOf(prev, entity.kind)[entity.id] : undefined;
         this.upsert(snap, old && old.fingerprint === entity.fingerprint && old.paramsComplete ? old : entity);

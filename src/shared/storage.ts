@@ -1,5 +1,6 @@
 // Extension settings persisted in chrome.storage.local.
 import type { Lang } from '../i18n';
+import { FESTE_LISTEN } from '../hub/container-regeln.mjs';
 
 export type LlmProvider = 'openai' | 'anthropic' | 'gemini';
 
@@ -21,7 +22,15 @@ export interface Settings {
   previewAutoAi: boolean;
   /** Show the agency's Google tag best practices on GTM's container Settings page. */
   settingsGuide: boolean;
-  /** Tags exempt from consent checks, matched against template or tag name (internal tools, e.g. FAST). */
+  /**
+   * Send "not an error" and thumb markings to the Tracking Hub's knowledge base and fetch the team's markings.
+   * Off by default; needs the Hub login. With it off nothing is sent, fetched or queued.
+   */
+  hubSync: boolean;
+  /** Address of the Tracking Hub's API and its public client key (the pair the Hub's web page ships with; not secrets). */
+  hubUrl: string;
+  hubKey: string;
+  /** Tags exempt from consent checks: tag type id (cvt_…) or template name. Empty by default – see DEFAULT_SETTINGS. */
   consentExempt: string[];
   /** Keywords used to classify value variables / dataLayer keys. */
   financialKeywords: {
@@ -49,7 +58,12 @@ export const DEFAULT_SETTINGS: Settings = {
   markersHideNaming: false,
   settingsGuide: true,
   previewAutoAi: true,
-  consentExempt: ['FAST'],
+  hubSync: false,
+  hubUrl: '',
+  hubKey: '',
+  // FAST needs no consent, and FAST behind consent is wrong (decision Daniel, 2026-12-01). Matched on the template
+  // name or tag type id, never on the tag's own name (see isConsentExempt).
+  consentExempt: [...FESTE_LISTEN.extension.consent_ausnahme],
   financialKeywords: {
     gross: ['brutto', 'gross', 'total', 'incl', 'with_tax'],
     net: ['netto', 'net', 'subtotal', 'excl', 'without_tax'],

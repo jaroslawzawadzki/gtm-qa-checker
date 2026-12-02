@@ -15,6 +15,8 @@ import { QaTab } from './qaTab';
 import { ReportTab } from './reportTab';
 import { fmtBytes, fmtTime, h, type Child } from './dom';
 import { t } from './i18n';
+import { parseSetupText } from '../../shared/hubSync';
+import { effectiveSettings, hubLink, hubTeam } from '../../shared/hubSyncInstance';
 import { BRAND_MARK_SVG, installFonts, styles } from './styles';
 
 type TabId = 'data' | 'diff' | 'qa' | 'report' | 'settings' | 'debug';
@@ -773,6 +775,18 @@ export class Panel {
   private async renderSettings(): Promise<Node[]> {
     const s = await loadSettings();
     const status = this.statusFor(this.tab);
+    // Team settings from the Hub (only with the Hub switch on and a link): say which values come from the team.
+    // The form below keeps showing the person's own entries; they are additions, "only mine".
+    const merged = await effectiveSettings();
+    const team = await hubTeam.team();
+    const teamFields = [
+      merged.origin.namingPattern === 'team' ? t('teamFieldNaming') : null,
+      merged.origin.expectedServerContainerUrl === 'team' ? t('teamFieldSgtm') : null,
+      merged.origin.namingTaxonomy === 'team' ? t('teamFieldTaxonomy') : null,
+      merged.origin.consentExempt ? t('teamFieldExempt', { values: (team?.einstellungen?.consentExempt ?? []).join(', ') }) : null,
+      merged.origin.financialKeywords ? t('teamFieldKeywords') : null,
+    ].filter((x): x is string => !!x);
+    const teamNote = teamFields.length ? h('p', { class: 'small muted' }, t('teamSettingsNote', { version: team?.version ?? '?', fields: teamFields.join(', ') })) : null;
 
     const provider = h(
       'select',
@@ -789,6 +803,52 @@ export class Panel {
     const markersNaming = h('input', { type: 'checkbox', checked: !s.markersHideNaming }) as HTMLInputElement;
     const guide = h('input', { type: 'checkbox', checked: s.settingsGuide }) as HTMLInputElement;
     const previewAi = h('input', { type: 'checkbox', checked: s.previewAutoAi }) as HTMLInputElement;
+    const hubSyncBox = h('input', { type: 'checkbox', checked: s.hubSync === true }) as HTMLInputElement;
+    // One setup text instead of two hand-typed fields: the Hub's page "Extension koppeln" shows it for copying (Hub
+    // address and public client key in one piece). Pasted once; shown afterwards is only the Hub's host, never the key.
+    const hubSetup = h('input', { type: 'text', value: '', placeholder: 'TH1.…', autocomplete: 'off' }) as HTMLInputElement;
+    const hubHost = (() => {
+      try {
+        return s.hubUrl && s.hubKey ? new URL(s.hubUrl).host : '';
+      } catch {
+        return '';
+      }
+    })();
+    const hubSetupState = h('p', { class: 'small muted' }, hubHost ? t('hubSetupDone', { host: hubHost }) : t('hubSetupMissing'));
+    // Linking: this profile is usually a shared Google account, so the extension is linked once to a person. It shows a
+    // code; the person confirms it in the Hub in their own profile. One profile, one person: no switching.
+    const hubLine = h('p', { class: 'small' }, '');
+    const hubButton = h('button', { class: 'btn small', hidden: true }, t('hubLinkButton')) as HTMLButtonElement;
+    const showLink = async (): Promise<void> => {
+      const who = s.hubSync ? await hubLink.linkedAs() : null;
+      hubLine.textContent = !s.hubSync ? '' : who ? t('hubLinkedAs', { who }) : t('hubNotLinked');
+      hubButton.hidden = !s.hubSync || !!who;
+    };
+    hubButton.addEventListener('click', async () => {
+      hubButton.disabled = true;
+      try {
+        const begun = await hubLink.begin();
+        if ('code' in begun) {
+          hubLine.textContent = t('hubLinkCode', { code: begun.code });
+          // Ask every three seconds for up to ten minutes (the code's lifetime) whether the person confirmed.
+          for (let i = 0; i < 200; i++) {
+            await new Promise((r) => setTimeout(r, 3000));
+            const p = await hubLink.poll();
+            if ('linkedAs' in p) break;
+            if ('failed' in p) {
+              hubLine.textContent = t('hubLinkFailed', { why: p.failed });
+              return;
+            }
+          }
+        }
+        await showLink();
+      } catch (e) {
+        hubLine.textContent = t('hubLinkFailed', { why: e instanceof Error ? e.message : String(e) });
+      } finally {
+        hubButton.disabled = false;
+      }
+    });
+    void showLink();
     const exempt = h('input', { type: 'text', value: s.consentExempt.join(', ') }) as HTMLInputElement;
 
     const language = h(
@@ -812,6 +872,13 @@ export class Panel {
         this.flash(status, t('invalidRegex'), false);
         return;
       }
+      // A pasted setup text replaces the stored Hub address and key; an empty field leaves them as they are.
+      const pasted = hubSetup.value.trim();
+      const setup = pasted ? parseSetupText(pasted) : null;
+      if (pasted && !setup) {
+        this.flash(status, t('hubSetupInvalid'), false);
+        return;
+      }
       await saveSettings({
         llmProvider: provider.value as LlmProvider,
         llmModel: model.value.trim(),
@@ -822,6 +889,8 @@ export class Panel {
         markersHideNaming: !markersNaming.checked,
         settingsGuide: guide.checked,
         previewAutoAi: previewAi.checked,
+        hubSync: hubSyncBox.checked,
+        ...(setup ? { hubUrl: setup.url, hubKey: setup.apikey } : {}),
         consentExempt: exempt.value.split(',').map((x) => x.trim()).filter(Boolean),
       });
       this.flash(status, t('saved'), true);
@@ -856,10 +925,15 @@ export class Panel {
         'section',
         {},
         h('h3', {}, t('agencyStandards')),
+        teamNote,
         h('label', { class: 'inline' }, taxonomy, ` ${t('taxonomy')}`),
         h('label', { class: 'inline' }, markersNaming, ` ${t('markersNaming')}`),
         h('label', { class: 'inline' }, guide, ` ${t('settingsGuide')}`),
         h('label', { class: 'inline' }, previewAi, ` ${t('previewAutoAi')}`),
+        h('label', { class: 'inline' }, hubSyncBox, ` ${t('hubSyncSetting')}`),
+        h('label', {}, t('hubSetup')), hubSetup,
+        hubSetupState,
+        hubLine, hubButton,
         h('label', {}, t('namingPattern')), naming,
         h('label', {}, t('expectedSgtm')), sgtmUrl,
         h('label', {}, t('consentExempt')), exempt,

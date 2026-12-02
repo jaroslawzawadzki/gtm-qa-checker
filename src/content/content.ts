@@ -6,6 +6,7 @@ import { computeDiff, runDiff } from '../diff/diffService';
 import { defineMessages, setLang, type Lang } from '../i18n';
 import type { LintResult } from '../qa/linter';
 import { computeLint, runQa, type LintRequest } from '../qa/qaService';
+import { withHubMarkings } from '../qa/hubMarksService';
 import { applySuppressions } from '../qa/suppress';
 import { loadExceptions } from '../shared/exceptions';
 import type { CaptureVia, RuntimeMsg } from '../shared/messages';
@@ -99,7 +100,7 @@ const controller: Controller = {
   async reapplyExceptions() {
     if (!this.lastLint) return;
     const { suppressions } = await loadExceptions();
-    this.lastLint = applySuppressions(this.lastLint, suppressions, store.context.containerId);
+    this.lastLint = await withHubMarkings(applySuppressions(this.lastLint, suppressions, store.context.containerId), store.context.publicId);
   },
   async runQa(req, onProgress) {
     const result = await store.batch(() => runQa(req, store, loader, onProgress));

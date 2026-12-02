@@ -14,11 +14,15 @@ export const t = defineMessages({
     srcBuiltin: 'built-in {ref}',
     srcMixed: 'text with references "{value}"',
     srcMissing: 'NON-EXISTENT variable {ref}',
+    srcUnknown: '{ref} (not in the loaded container data)',
     srcOther: 'variable {variable} (type {type})',
 
     // --- linter warnings ---
     warnIncomplete: 'Incomplete scope – load the workspace/version to check all entities.',
+    warnRuleStateOutdated: 'Rule state outdated: the Tracking Hub checks with a newer or different set of rules than this version of the extension. Results can differ; the Hub result is binding. Update the extension.',
     warnNoParams: '{count} entities without loaded parameters – some rules may not have checked them.',
+    notCheckableTitle: 'Not checkable – parameters not loaded ({count})',
+    notCheckableMessage: 'The rules were not run on these tags: without their parameters a "no finding" would be a guess. Load the full workspace/version and run QA again.',
 
     // --- shared ---
     fieldValue: 'value',
@@ -72,13 +76,19 @@ export const t = defineMessages({
     ga4CurrencyTitle: 'GA4: value without currency',
     ga4CurrencyMessage: 'GA4 ignores value without the currency parameter (unless it is in the ecommerce object).',
     missingRefTitle: 'Reference to non-existent variable {ref}',
-    missingRefMessage: 'The variable does not exist in the container (deleted, renamed, or a disabled built-in variable).',
+    missingRefMessage: 'The variable is neither a user variable nor an enabled built-in variable of this workspace (deleted, renamed, or a disabled built-in variable).',
+    missingRefUncheckedTitle: 'Not checkable: is {ref} a variable of this container?',
+    missingRefNoBuiltIns: 'The name is not a user variable, and the built-in variables of this container were not loaded. Without them nobody can say whether it exists. Load the full workspace or version and run QA again.',
+    missingRefIncomplete: 'The name was not found, but the entities of this container are not fully loaded. Load the full workspace or version and run QA again.',
+    missingRefPublished: 'The name was not found in the data of this published version. GTM does not publish a reference to a variable that does not exist, so the loaded data is incomplete or the name was read wrongly. Not a finding about the container.',
 
     // --- conversions / PII ---
     allPagesTitle: 'Google Ads conversion on every page',
     allPagesMessage: 'The conversion tag fires on a trigger without conditions (All Pages / DOM Ready) – this usually indicates an error or a "soft conversion".',
     noTransactionIdTitle: 'Purchase without transaction ID',
     noTransactionIdMessage: 'The purchase tag sends a value but no transaction ID – no deduplication when the thank-you page is reloaded.',
+    noTransactionIdUncheckedTitle: 'Not checkable – is this a purchase tag? (value without transaction ID)',
+    noTransactionIdUncheckedMessage: 'The tag sends a value but no transaction ID. Whether it is a purchase cannot be read from the event name or the trigger conditions; the trigger name does not count.',
     piiTitle: 'GA4: possible personal data in parameters – {name}',
     piiMessage:
       'GA4 event parameters must not contain customer personal data (email, phone). If it is shop data ' +
@@ -89,6 +99,8 @@ export const t = defineMessages({
     noTriggerMessage: 'These tags will never fire (unless they are called as a setup tag or via tag sequencing).',
     brokenTriggerTitle: 'Tags reference non-existent triggers',
     brokenTriggerMessage: 'The trigger was deleted, but the tag still references it.',
+    brokenTriggerUncheckedTitle: 'Not checkable: triggers of these tags are not in the loaded data',
+    brokenTriggerUncheckedMessage: 'The tags reference triggers that were not found in the loaded data. The data is incomplete, or this is a published version (GTM does not publish a tag with a deleted trigger). Not a finding about the container.',
     pausedTitle: 'Paused tags ({count})',
     pausedMessage: 'For review: delete them if they are no longer needed.',
     unusedTriggersTitle: 'Unused triggers ({count})',
@@ -174,10 +186,14 @@ export const t = defineMessages({
     srcBuiltin: 'integriert {ref}',
     srcMixed: 'Text mit Verweisen „{value}“',
     srcMissing: 'NICHT VORHANDENE Variable {ref}',
+    srcUnknown: '{ref} (nicht in den geladenen Container-Daten)',
     srcOther: 'Variable {variable} (Typ {type})',
 
     warnIncomplete: 'Unvollständiger Umfang – Workspace/Version laden, um alle Entitäten zu prüfen.',
+    warnRuleStateOutdated: 'Regelstand veraltet: Der Tracking Hub prüft mit einem neueren oder anderen Regelstand als diese Version der Extension. Ergebnisse können abweichen, verbindlich ist das Ergebnis des Hubs. Extension aktualisieren.',
     warnNoParams: '{count} Entitäten ohne geladene Parameter – einige Regeln konnten sie möglicherweise nicht prüfen.',
+    notCheckableTitle: 'Nicht prüfbar – Parameter nicht geladen ({count})',
+    notCheckableMessage: 'Die Regeln liefen für diese Tags nicht: ohne ihre Parameter wäre „kein Befund“ geraten. Workspace/Version vollständig laden und QA erneut starten.',
 
     fieldValue: 'Wert (value)',
     fieldCurrency: 'Währung (currency)',
@@ -226,12 +242,18 @@ export const t = defineMessages({
     ga4CurrencyTitle: 'GA4: value ohne currency',
     ga4CurrencyMessage: 'GA4 ignoriert value ohne den Parameter currency (außer er steht im ecommerce-Objekt).',
     missingRefTitle: 'Verweis auf nicht vorhandene Variable {ref}',
-    missingRefMessage: 'Die Variable existiert im Container nicht (gelöscht, umbenannt oder eine deaktivierte integrierte Variable).',
+    missingRefMessage: 'Die Variable ist weder eine eigene Variable noch eine eingeschaltete integrierte Variable dieses Arbeitsbereichs (gelöscht, umbenannt oder eine deaktivierte integrierte Variable).',
+    missingRefUncheckedTitle: 'Nicht prüfbar: ist {ref} eine Variable dieses Containers?',
+    missingRefNoBuiltIns: 'Der Name ist keine eigene Variable, und die integrierten Variablen dieses Containers wurden nicht geladen. Ohne sie lässt sich nicht sagen, ob es ihn gibt. Arbeitsbereich oder Version vollständig laden und QA erneut starten.',
+    missingRefIncomplete: 'Der Name wurde nicht gefunden, aber die Elemente dieses Containers sind nicht vollständig geladen. Arbeitsbereich oder Version vollständig laden und QA erneut starten.',
+    missingRefPublished: 'Der Name wurde in den Daten dieser veröffentlichten Version nicht gefunden. GTM veröffentlicht keinen Verweis auf eine Variable, die es nicht gibt. Also sind die geladenen Daten unvollständig oder der Name wurde falsch gelesen. Kein Befund über den Container.',
 
     allPagesTitle: 'Google-Ads-Conversion auf jeder Seite',
     allPagesMessage: 'Das Conversion-Tag wird durch einen Trigger ohne Bedingungen ausgelöst (All Pages / DOM Ready) – das deutet meist auf einen Fehler oder eine „Soft Conversion“ hin.',
     noTransactionIdTitle: 'Kauf ohne Transaktions-ID',
     noTransactionIdMessage: 'Das Kauf-Tag sendet einen Wert, aber keine Transaktions-ID – keine Deduplizierung beim Neuladen der Danke-Seite.',
+    noTransactionIdUncheckedTitle: 'Nicht prüfbar – ist das ein Kauf-Tag? (Wert ohne Transaktions-ID)',
+    noTransactionIdUncheckedMessage: 'Das Tag sendet einen Wert, aber keine Transaktions-ID. Ob es ein Kauf ist, lässt sich weder am Ereignisnamen noch an den Bedingungen des Auslösers ablesen; der Name des Auslösers zählt nicht.',
     piiTitle: 'GA4: mögliche personenbezogene Daten in Parametern – {name}',
     piiMessage:
       'GA4-Ereignisparameter dürfen keine personenbezogenen Kundendaten (E-Mail, Telefon) enthalten. Handelt es sich um Shop-Daten ' +
@@ -241,6 +263,8 @@ export const t = defineMessages({
     noTriggerMessage: 'Diese Tags werden nie ausgelöst (außer sie werden als Einrichtungs-Tag oder über die Tag-Sequenzierung aufgerufen).',
     brokenTriggerTitle: 'Tags verweisen auf nicht vorhandene Trigger',
     brokenTriggerMessage: 'Der Trigger wurde gelöscht, aber das Tag verweist weiterhin darauf.',
+    brokenTriggerUncheckedTitle: 'Nicht prüfbar: Trigger dieser Tags stehen nicht in den geladenen Daten',
+    brokenTriggerUncheckedMessage: 'Die Tags verweisen auf Trigger, die in den geladenen Daten nicht gefunden wurden. Die Daten sind unvollständig, oder es ist eine veröffentlichte Version (GTM veröffentlicht kein Tag mit gelöschtem Trigger). Kein Befund über den Container.',
     pausedTitle: 'Pausierte Tags ({count})',
     pausedMessage: 'Zur Prüfung: löschen, falls sie nicht mehr benötigt werden.',
     unusedTriggersTitle: 'Nicht verwendete Trigger ({count})',
@@ -322,10 +346,14 @@ export const t = defineMessages({
     srcBuiltin: 'wbudowana {ref}',
     srcMixed: 'tekst z odwołaniami "{value}"',
     srcMissing: 'NIEISTNIEJĄCA zmienna {ref}',
+    srcUnknown: '{ref} (brak w wczytanych danych kontenera)',
     srcOther: 'zmienna {variable} (typ {type})',
 
     warnIncomplete: 'Zakres niepełny – wczytaj workspace/wersję, aby sprawdzić wszystkie encje.',
+    warnRuleStateOutdated: 'Nieaktualny stan reguł: Tracking Hub sprawdza nowszym albo innym zestawem reguł niż ta wersja rozszerzenia. Wyniki mogą się różnić, wiążący jest wynik Huba. Zaktualizuj rozszerzenie.',
     warnNoParams: '{count} encji bez wczytanych parametrów – część reguł mogła ich nie sprawdzić.',
+    notCheckableTitle: 'Nie do sprawdzenia – parametry niewczytane ({count})',
+    notCheckableMessage: 'Reguły nie zostały uruchomione dla tych tagów: bez parametrów „brak uwag” byłby zgadywaniem. Wczytaj cały workspace/wersję i uruchom QA ponownie.',
 
     fieldValue: 'wartość (value)',
     fieldCurrency: 'waluta (currency)',
@@ -374,12 +402,18 @@ export const t = defineMessages({
     ga4CurrencyTitle: 'GA4: value bez currency',
     ga4CurrencyMessage: 'GA4 ignoruje value bez parametru currency (chyba że jest w obiekcie ecommerce).',
     missingRefTitle: 'Odwołanie do nieistniejącej zmiennej {ref}',
-    missingRefMessage: 'Zmienna nie istnieje w kontenerze (usunięta, przemianowana albo wyłączona zmienna wbudowana).',
+    missingRefMessage: 'Zmienna nie jest ani własną zmienną, ani włączoną zmienną wbudowaną tego obszaru roboczego (usunięta, przemianowana albo wyłączona zmienna wbudowana).',
+    missingRefUncheckedTitle: 'Nie do sprawdzenia: czy {ref} jest zmienną tego kontenera?',
+    missingRefNoBuiltIns: 'Nazwa nie jest własną zmienną, a zmienne wbudowane tego kontenera nie zostały wczytane. Bez nich nie da się powiedzieć, czy istnieje. Wczytaj cały obszar roboczy albo wersję i uruchom QA ponownie.',
+    missingRefIncomplete: 'Nazwy nie znaleziono, ale elementy tego kontenera nie są w pełni wczytane. Wczytaj cały obszar roboczy albo wersję i uruchom QA ponownie.',
+    missingRefPublished: 'Nazwy nie znaleziono w danych tej opublikowanej wersji. GTM nie publikuje odwołania do zmiennej, która nie istnieje, więc wczytane dane są niepełne albo nazwa została źle odczytana. To nie jest uwaga o kontenerze.',
 
     allPagesTitle: 'Konwersja Google Ads na każdej stronie',
     allPagesMessage: 'Tag konwersji odpala się na regule bez warunków (All Pages / DOM Ready) – zwykle oznacza błąd lub „soft conversion”.',
     noTransactionIdTitle: 'Zakup bez ID transakcji',
     noTransactionIdMessage: 'Tag zakupu wysyła wartość, ale bez ID transakcji – brak deduplikacji przy odświeżeniu strony podziękowania.',
+    noTransactionIdUncheckedTitle: 'Nie do sprawdzenia – czy to tag zakupu? (wartość bez ID transakcji)',
+    noTransactionIdUncheckedMessage: 'Tag wysyła wartość, ale bez ID transakcji. Czy to zakup, nie da się odczytać ani z nazwy zdarzenia, ani z warunków triggera; nazwa triggera się nie liczy.',
     piiTitle: 'GA4: możliwe dane osobowe w parametrach – {name}',
     piiMessage:
       'Parametry zdarzeń GA4 nie mogą zawierać danych osobowych klienta (e-mail, telefon). Jeśli to dane sklepu ' +
@@ -389,6 +423,8 @@ export const t = defineMessages({
     noTriggerMessage: 'Te tagi nigdy się nie odpalą (chyba że są wywoływane jako tag konfiguracyjny/sekwencja).',
     brokenTriggerTitle: 'Tagi wskazują nieistniejące reguły',
     brokenTriggerMessage: 'Reguła została usunięta, a tag nadal się do niej odwołuje.',
+    brokenTriggerUncheckedTitle: 'Nie do sprawdzenia: reguł tych tagów nie ma we wczytanych danych',
+    brokenTriggerUncheckedMessage: 'Tagi odwołują się do reguł, których nie znaleziono we wczytanych danych. Dane są niepełne albo to opublikowana wersja (GTM nie publikuje tagu z usuniętą regułą). To nie jest uwaga o kontenerze.',
     pausedTitle: 'Wstrzymane tagi ({count})',
     pausedMessage: 'Do przeglądu: usuń, jeśli nie są już potrzebne.',
     unusedTriggersTitle: 'Nieużywane reguły ({count})',

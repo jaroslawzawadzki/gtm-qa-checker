@@ -1,10 +1,11 @@
 // QA rules. Each rule inspects one snapshot and returns findings; nothing here does I/O.
 import type { Settings } from '../shared/storage';
 import type { EntityKind, GtmEntity, GtmTag, GtmTrigger, GtmVariable, Snapshot } from '../shared/types';
+import { FESTE_LISTEN, istBannerTag, istFastScriptName } from '../hub/container-regeln.mjs';
 import { t } from './i18n';
 import { describeSource, Resolver, sourceKey, sourceText, type Source } from './resolver';
 import { namingTaxonomy } from './taxonomy';
-import { isAllPages, normalizeName, paramLeaves, type FieldUse, type SemanticField } from './semantics';
+import { isAllPages, normalizeName, paramLeaves, triggerConditionValues, type FieldUse, type SemanticField } from './semantics';
 
 export type Severity = 'critical' | 'warning' | 'info';
 
@@ -28,6 +29,13 @@ export interface Finding {
   details: string[];
   /** Concrete fixes per element (e.g. the name it should have), shown as a "How to fix" list. */
   fixes?: Fix[];
+  /** Hub rule hits behind this finding: tag id and the Hub's fingerprint of the fact (for markings in the Hub). */
+  hubTreffer?: { tag_id: string | null; abdruck: string }[];
+  /**
+   * Own rules of the extension: fingerprint of the fact per element ("kind:id"; "" = the finding as a whole), built
+   * from the rule, the finding key and the values the element carries (src/qa/facts.ts). Set by the linter.
+   */
+  abdruecke?: Record<string, string>;
 }
 
 export interface Fix {
@@ -91,8 +99,11 @@ const GA4_EVENTS = [
   'share', 'sign_up', 'view_cart', 'view_item', 'view_item_list', 'view_promotion', 'page_view', 'view_search_results',
 ];
 
-/** Event / trigger names that indicate a purchase (shared with the report). */
-export const PURCHASE_EVENT = /purchase|transaction|order|kauf|bestell|zakup|checkout_?complete|thank|danke/i;
+/**
+ * Event / trigger names that indicate a purchase (shared with the report). Fixed word lists live in ONE place: the
+ * Hub's rule file (src/hub/container-regeln.mjs, FESTE_LISTEN). Change them there, then `npm run hub:sync`.
+ */
+export const PURCHASE_EVENT: RegExp = FESTE_LISTEN.extension.kauf_ereignis;
 
 // --- 1. same field, different sources ---------------------------------------------
 
@@ -284,23 +295,34 @@ export const dataTypes: Rule = (ctx) => {
   }
 
   // References to variables that do not exist.
-  const missing = new Map<string, Set<string>>();
+  // Owners are tracked by kind + id, not by name: a tag and a variable may share a name, and only the one that
+  // really holds the broken reference belongs to the finding.
+  const missing = new Map<string, Map<string, GtmEntity>>();
   const check = (owner: GtmEntity, value: string) => {
     for (const name of Resolver.references(value)) {
-      if (!ctx.resolver.isKnownReference(name)) missing.set(name, (missing.get(name) ?? new Set()).add(`${owner.name}`));
+      if (!ctx.resolver.isKnownReference(name)) missing.set(name, (missing.get(name) ?? new Map()).set(`${owner.kind}:${owner.id}`, owner));
     }
   };
   for (const e of [...ctx.tags, ...ctx.variables]) for (const l of paramLeaves(e.parameters)) check(e, l.value);
   for (const tr of ctx.triggers) for (const c of Object.values(tr.filters).flat()) (check(tr, c.left), check(tr, c.right));
+  // What exists is decided from the container data only (user variables plus the built-in variables enabled in THIS
+  // container), never from a fixed list of names. A name we cannot find is a finding only where the data can carry it:
+  //   - built-in list not loaded, or entity set incomplete: not checkable.
+  //   - published version or import: GTM does not publish a reference to a variable that does not exist, so a "missing"
+  //     name there contradicts the container itself. That means OUR data is incomplete: not checkable.
+  //   - workspace with complete data: a warning (a draft can hold a broken reference). Never critical.
+  const draft = ctx.snap.key.startsWith('workspace:');
   for (const [name, owners] of missing) {
+    const state = ctx.resolver.referenceState(name);
+    const reason = state === 'unknown' ? 'missingRefNoBuiltIns' : !ctx.snap.complete ? 'missingRefIncomplete' : !draft ? 'missingRefPublished' : null;
     findings.push({
       rule: 'missing-reference',
       key: name,
-      severity: 'critical',
-      title: t('missingRefTitle', { ref: `{{${name}}}` }),
-      message: t('missingRefMessage'),
-      entities: [...ctx.tags, ...ctx.variables, ...ctx.triggers].filter((e) => owners.has(e.name)).map(ref),
-      details: [...owners],
+      severity: reason ? 'info' : 'warning',
+      title: t(reason ? 'missingRefUncheckedTitle' : 'missingRefTitle', { ref: `{{${name}}}` }),
+      message: t(reason ?? 'missingRefMessage'),
+      entities: [...owners.values()].map(ref),
+      details: [...owners.values()].map((e) => e.name),
     });
   }
   return findings;
@@ -337,11 +359,29 @@ export const conversions: Rule = (ctx) => {
       });
     }
     const events = ctx.events.get(tag.id) ?? [];
-    const isPurchase = events.some((e) => PURCHASE_EVENT.test(e)) || triggers.some((x) => x && PURCHASE_EVENT.test(x.name));
+    // Purchase = the event name in the tag, or what the trigger CONDITIONS say. A trigger's name is free text and
+    // does not count. A fixed event name in the tag settles it; otherwise every firing trigger must be readable.
+    const eventName = tag.type === 'gaawe' ? paramLeaves(tag.parameters).find((l) => l.path === 'eventName')?.value : undefined;
+    const fixedName = eventName && !Resolver.references(eventName).length ? eventName : undefined;
+    const conditions = triggers.map(triggerConditionValues);
+    const isPurchase = fixedName ? PURCHASE_EVENT.test(fixedName) : conditions.some((c) => c?.some((v) => PURCHASE_EVENT.test(v)));
+    const unreadable = !fixedName && !isPurchase && (triggers.length === 0 || conditions.some((c) => c === null));
     const fields = new Set(ctx.uses.filter((u) => u.tag === tag).map((u) => u.field));
     // Microsoft UET has no transaction id field; GA4 may take it from the dataLayer ecommerce object.
     const ecommerceObject = tag.type === 'gaawe' && paramLeaves(tag.parameters).some((l) => l.name === 'sendEcommerceData' && l.value === 'true');
-    if (isPurchase && ['awct', 'gaawe'].includes(tag.type) && !ecommerceObject && fields.has('value') && !fields.has('transaction_id')) {
+    const candidate = ['awct', 'gaawe'].includes(tag.type) && !ecommerceObject && fields.has('value') && !fields.has('transaction_id');
+    if (candidate && unreadable) {
+      findings.push({
+        rule: 'conversion-no-transaction-id',
+        key: `${tag.id}:not-checkable`,
+        severity: 'info',
+        title: t('noTransactionIdUncheckedTitle'),
+        message: t('noTransactionIdUncheckedMessage'),
+        entities: [ref(tag)],
+        details: [`${tag.name} – ${events.join(', ')}`],
+      });
+    }
+    if (isPurchase && candidate) {
       findings.push({
         rule: 'conversion-no-transaction-id',
         key: tag.id,
@@ -359,13 +399,25 @@ export const conversions: Rule = (ctx) => {
 // --- 6b. personal data in GA4 ----------------------------------------------------------
 
 /** GA4 forbids personal data in event parameters; hashed user_data is the allowed channel. */
+/**
+ * Parameter names that carry personal data. Matched on whole name parts (split at "_", "-", "." and camelCase), so
+ * "email" and "user_email" match but "email_opt_in" (a yes/no flag) and "address_type" do not.
+ */
+const PII_PART = new Set(FESTE_LISTEN.extension.pii_teil);
+const PII_FLAG_PART = new Set(FESTE_LISTEN.extension.pii_schalter_teil);
+export function isPiiParameterName(name: string): boolean {
+  const parts = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/e_mail/g, 'email').replace(/tel_nr/g, 'telnr').split(/[^a-z0-9]+/).filter(Boolean);
+  return parts.some((p) => PII_PART.has(p)) && !parts.some((p) => PII_FLAG_PART.has(p));
+}
+
 export const ga4Pii: Rule = (ctx) =>
   ctx.active
     .filter((x) => x.type === 'gaawe')
     .map((x) => ({
       tag: x,
       leaks: paramLeaves(x.parameters).filter(
-        (l) => l.path.startsWith('eventSettingsTable') && /e_?mail|phone|telefon|tel_?nr|adress|address/i.test(l.name) && l.value,
+        // A fixed true/false or number is a flag, not personal data.
+        (l) => l.path.startsWith('eventSettingsTable') && isPiiParameterName(l.name) && l.value && !/^(true|false|\d+)$/i.test(l.value.trim()),
       ),
     }))
     .filter((x) => x.leaks.length)
@@ -381,21 +433,49 @@ export const ga4Pii: Rule = (ctx) =>
 
 // --- 7. hygiene --------------------------------------------------------------------------
 
+/**
+ * Names of the tags this tag runs before or after itself (tag sequencing), read from the tag's own data:
+ * setupTag / teardownTag with tagName, in the public format and under data in GTM's internal format.
+ */
+function sequencedTagNames(tag: GtmTag): string[] {
+  const raw = (tag.raw ?? {}) as Record<string, unknown>;
+  const data = (typeof raw.data === 'object' && raw.data !== null ? raw.data : {}) as Record<string, unknown>;
+  return [raw.setupTag, raw.teardownTag, data.setupTag, data.teardownTag]
+    .flatMap((x) => (Array.isArray(x) ? x : []))
+    .map((x) => (typeof x === 'object' && x !== null ? (x as Record<string, unknown>).tagName : undefined))
+    .filter((x): x is string => typeof x === 'string');
+}
+
 export const hygiene: Rule = (ctx) => {
   const findings: Finding[] = [];
-  const noTrigger = ctx.active.filter((x) => x.firingTriggerIds.length === 0);
+  // A tag without a trigger still fires when another tag runs it as its setup or cleanup tag (tag sequencing).
+  const sequenced = new Set(ctx.active.flatMap(sequencedTagNames));
+  const noTrigger = ctx.active.filter((x) => x.firingTriggerIds.length === 0 && !sequenced.has(x.name));
   if (noTrigger.length) {
     findings.push({ rule: 'tag-no-trigger', key: 'tag-no-trigger', severity: 'warning', title: t('noTriggerTitle', { count: noTrigger.length }), message: t('noTriggerMessage'), entities: noTrigger.map(ref), details: noTrigger.map((x) => x.name) });
   }
-  const brokenTriggers = ctx.tags.filter((x) => [...x.firingTriggerIds, ...x.blockingTriggerIds].some((id) => !ctx.snap.triggers[id]));
+  // Ids from 2147479553 up are GTM's built-in triggers: they exist in every container, whether or not they were loaded.
+  const brokenTriggers = ctx.tags.filter((x) => [...x.firingTriggerIds, ...x.blockingTriggerIds].some((id) => !ctx.snap.triggers[id] && Number(id) < 2147479553));
   if (brokenTriggers.length) {
-    findings.push({ rule: 'tag-missing-trigger', key: 'tag-missing-trigger', severity: 'critical', title: t('brokenTriggerTitle'), message: t('brokenTriggerMessage'), entities: brokenTriggers.map(ref), details: brokenTriggers.map((x) => x.name) });
+    // Same reasoning as missing-reference: a trigger we cannot find is a finding only in a completely loaded workspace.
+    // In an incomplete data set, or in a published version (GTM does not publish a tag with a deleted trigger), the
+    // gap is in OUR data: not checkable.
+    const sure = ctx.snap.complete && ctx.snap.key.startsWith('workspace:');
+    findings.push({ rule: 'tag-missing-trigger', key: 'tag-missing-trigger', severity: sure ? 'warning' : 'info', title: t(sure ? 'brokenTriggerTitle' : 'brokenTriggerUncheckedTitle'), message: t(sure ? 'brokenTriggerMessage' : 'brokenTriggerUncheckedMessage'), entities: brokenTriggers.map(ref), details: brokenTriggers.map((x) => x.name) });
   }
-  const paused = ctx.tags.filter((x) => x.paused);
+  // A paused FAST Script is not listed here ("delete if no longer needed" would be wrong advice): whether FAST runs
+  // through the page code cannot be decided from the container. The fixed Hub note says "not checkable, check live".
+  const paused = ctx.tags.filter((x) => x.paused && !istFastScriptName(ctx.templates.get(x.type) ?? null));
   if (paused.length) {
     findings.push({ rule: 'tag-paused', key: 'tag-paused', severity: 'info', title: t('pausedTitle', { count: paused.length }), message: t('pausedMessage'), entities: paused.map(ref), details: paused.map((x) => x.name) });
   }
   const usedTriggers = new Set(ctx.tags.flatMap((x) => [...x.firingTriggerIds, ...x.blockingTriggerIds]));
+  // A trigger can also be used as a member of a trigger group (parameter triggerIds). The group itself must hang on a
+  // tag: members of an unused group stay unused. Found by the shared test set (false alarm "verwaiste_trigger").
+  for (const group of ctx.triggers) {
+    if (!usedTriggers.has(group.id)) continue;
+    for (const member of group.parameters.find((p) => p.key === 'triggerIds')?.list ?? []) if (member.value) usedTriggers.add(member.value);
+  }
   const unusedTriggers = ctx.triggers.filter((x) => !usedTriggers.has(x.id) && Number(x.id) < 2147479553);
   if (unusedTriggers.length) {
     findings.push({ rule: 'unused-triggers', key: 'unused-triggers', severity: 'info', title: t('unusedTriggersTitle', { count: unusedTriggers.length }), message: t('unusedTriggersMessage'), entities: unusedTriggers.map(ref), details: unusedTriggers.map((x) => x.name) });
@@ -477,6 +557,9 @@ function consentPlatform(tag: GtmTag, ctx: LintContext): string | null {
   return null; // Custom HTML etc.: purpose unknown
 }
 
+/** Minimal Tag Manager API shape of a tag, as the Hub's istBannerTag reads it. */
+const apiTag = (tag: GtmTag) => ({ type: tag.type, firingTriggerId: tag.firingTriggerIds, parameter: tag.parameters });
+
 function consentSignature(tag: GtmTag): string {
   const c = tag.consent;
   if (c?.status === 'needed') return t('consentRequires', { types: [...c.types].sort().join(', ') || t('consentEmptyList') });
@@ -484,19 +567,29 @@ function consentSignature(tag: GtmTag): string {
   return t('consentNotSet');
 }
 
-/** Internal tools (FAST …) that need no consent, matched by template or tag name. */
-function isConsentExempt(tag: GtmTag, ctx: LintContext): boolean {
-  // Whole-word match, so "FAST" doesn't hit e.g. "Breakfast".
-  const words = new Set(`${typeName(ctx, tag.type)} ${tag.name}`.toLowerCase().split(/[^a-z0-9äöüß]+/));
-  return ctx.settings.consentExempt.some((p) => p && p.toLowerCase().split(/\s+/).every((w) => words.has(w)));
+/**
+ * Tags the agency exempts from consent checks (Settings). Matched by the tag's type id (e.g. cvt_ABCDE), or by the
+ * name of its template – never by the tag's own name: a tag name is free text and says nothing about what the tag does.
+ */
+export function isConsentExempt(tag: GtmTag, ctx: LintContext): boolean {
+  const type = tag.type.toLowerCase();
+  // Whole-word match on the template name, so "FAST" doesn't hit e.g. "Breakfast".
+  const words = new Set(typeName(ctx, tag.type).toLowerCase().split(/[^a-z0-9äöüß]+/));
+  return ctx.settings.consentExempt.some((p) => {
+    const entry = p.trim().toLowerCase();
+    return !!entry && (entry === type || (tag.type.startsWith('cvt_') && entry.split(/\s+/).every((w) => words.has(w))));
+  });
 }
 
 export const consent: Rule = (ctx) => {
   const groups = new Map<string, GtmTag[]>();
   const unnecessary: GtmTag[] = [];
+  const bannerContext = { customTemplate: [...ctx.templates].map(([typ, name]) => ({ typ, name })) };
   for (const tag of ctx.active) {
-    const triggers = tag.firingTriggerIds.map((id) => ctx.snap.triggers[id]);
-    if (triggers.some((x) => x?.type === 'consentInit')) continue; // CMP / consent default tags
+    // Banner tags are not part of the overview. Same test as the Hub rule (istBannerTag in src/hub/container-regeln.mjs):
+    // the tag sets the consent state (default/update) or loads a banner (CMP template, or Custom HTML of a CMP without
+    // pixel code). Firing on Consent Initialization alone does NOT make a tag a banner tag.
+    if (istBannerTag(apiTag(tag), bannerContext)) continue;
     if (isConsentExempt(tag, ctx)) {
       if (tag.consent?.status === 'needed') unnecessary.push(tag);
       continue;
@@ -510,7 +603,8 @@ export const consent: Rule = (ctx) => {
     findings.push({
       rule: 'consent-exempt-blocked',
       key: 'consent-exempt-blocked',
-      severity: 'info',
+      // Not the client's decision like other consent settings: an internal tool behind consent is a setup error.
+      severity: 'warning',
       title: t('consentExemptTitle', { count: unnecessary.length }),
       message: t('consentExemptMessage', { tools: ctx.settings.consentExempt.join(', ') }),
       entities: unnecessary.map(ref),
