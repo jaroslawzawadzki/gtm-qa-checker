@@ -5,6 +5,7 @@ import { addAiRule, loadExceptions } from './exceptions';
 import { approvedRules, extensionHub, proposeContainer, type HubResult, type HubStatus } from './hubSync';
 import { HubTeamStore, mergeAiRules, mergeSettings, type MergedAiRule, type MergedSettings } from './hubTeam';
 import { loadSettings } from './storage';
+import type { LintResult } from '../qa/linter';
 
 /** Last known state, for code that renders synchronously (refreshed on every Hub call). */
 export const hubSyncState: { on: boolean; linkedAs: string | null; status: HubStatus | null } = { on: false, linkedAs: null, status: null };
@@ -57,6 +58,17 @@ export async function refreshHub(): Promise<void> {
   hubSyncState.linkedAs = await hubLink.linkedAs();
   // Read first, then report: the team's settings and AI rules, before a check runs with them.
   if (hubSyncState.linkedAs) await hubTeam.refresh();
+  // Whatever waits in the outbox (markings, counts) is handed in; counting may be on again in the Hub.
+  await hub.sync.refresh().catch(() => undefined);
+}
+
+/**
+ * After a full QA run ("Run QA" without "only changed"): per rule the number of findings goes to the Hub, with the
+ * container id, the rule state the check ran with and the extension version. Only with the switch on and a linked
+ * profile (HubSync.zaehlen checks both). Never throws.
+ */
+export async function countToHub(container: string | undefined, result: Pick<LintResult, 'allFindings' | 'limitedTo'>, regelstand: string): Promise<void> {
+  await hub.sync.zaehlen({ container, result, regelstand, extensionVersion: chrome.runtime.getManifest().version }).catch(() => undefined);
 }
 
 /** Step 7: proposes the open container for the Hub's inventory, as the linked person. Throws without a link or connection. */

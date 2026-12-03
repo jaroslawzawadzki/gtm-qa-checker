@@ -7,6 +7,8 @@ import { defineMessages, setLang, type Lang } from '../i18n';
 import type { LintResult } from '../qa/linter';
 import { computeLint, runQa, type LintRequest } from '../qa/qaService';
 import { withHubMarkings } from '../qa/hubMarksService';
+import { HUB_REGELSTAND } from '../qa/hubRules';
+import { countToHub } from '../shared/hubSyncInstance';
 import { applySuppressions } from '../qa/suppress';
 import { loadExceptions } from '../shared/exceptions';
 import type { CaptureVia, RuntimeMsg } from '../shared/messages';
@@ -106,6 +108,9 @@ const controller: Controller = {
     const result = await store.batch(() => runQa(req, store, loader, onProgress));
     this.lastLint = result;
     lastLintRequest = { scope: req.scope, onlyChanged: !!req.onlyChangedIn };
+    // A full run (not "only changed", not a language switch, which goes through computeLint): per rule the number of
+    // findings to the Hub, in the background (only with the Hub switch on and a linked profile).
+    if (!req.onlyChangedIn) void countToHub(store.context.publicId, result, HUB_REGELSTAND);
     return result;
   },
   async setLanguage(lang) {

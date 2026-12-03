@@ -1,20 +1,50 @@
 // npm test: 1. the Hub rule copy is unchanged (checksums), 2. bundle the QA modules, 3. run the node:test files.
+// node tests/run.mjs --mutation-<name>: bundle with one deliberate fault from tests/mutationen.mjs and run only the
+// count test against it (a counter-check: it must fail). Exit code 3: the mutation no longer matches the source.
 import { build } from 'vite';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { MUTATIONEN } from './mutationen.mjs';
+
+const mutationArg = process.argv.slice(2).find((a) => a.startsWith('--mutation-'));
+const mutationName = mutationArg?.slice('--mutation-'.length);
+const mutation = mutationName ? MUTATIONEN[mutationName] : null;
+if (mutationName && !mutation) {
+  console.error(`unknown mutation ${mutationName}; known: ${Object.keys(MUTATIONEN).join(', ')}`);
+  process.exit(3);
+}
 
 const check = spawnSync(process.execPath, ['scripts/hub-sync.mjs', '--check'], { stdio: 'inherit' });
 if (check.status !== 0) process.exit(check.status ?? 1);
 
-const outDir = resolve('tests/.build');
+let applied = false;
+const mutate = mutation && {
+  name: 'gegenprobe',
+  transform(code, id) {
+    if (!id.replace(/\\/g, '/').endsWith(`/${mutation.file}`)) return null;
+    const src = code.replace(/\r\n/g, '\n');
+    if (!src.includes(mutation.from)) return null;
+    applied = true;
+    return { code: src.replace(mutation.from, mutation.to), map: null };
+  },
+};
+
+const outDir = resolve(mutation ? `tests/.build/mutation-${mutationName}` : 'tests/.build');
 rmSync(outDir, { recursive: true, force: true });
 await build({
   configFile: false,
   logLevel: 'warn',
   publicDir: false,
+  plugins: mutate ? [{ ...mutate, enforce: 'pre' }] : [],
   build: { outDir, emptyOutDir: true, minify: false, sourcemap: false, target: 'node20', lib: { entry: resolve('tests/entry.ts'), formats: ['es'], fileName: () => 'qa.mjs' } },
 });
-const files = readdirSync('tests').filter((f) => f.endsWith('.test.mjs')).map((f) => `tests/${f}`);
-const run = spawnSync(process.execPath, ['--test', ...files], { stdio: 'inherit' });
+if (mutation && !applied) {
+  console.error(`mutation ${mutationName}: text not found in ${mutation.file}`);
+  process.exit(3);
+}
+const files = mutation ? ['tests/hub-count.test.mjs'] : readdirSync('tests').filter((f) => f.endsWith('.test.mjs')).map((f) => `tests/${f}`);
+const env = mutation ? { ...process.env, QA_BUNDLE: `${outDir}/qa.mjs` } : process.env;
+// A counter-check reports in TAP, so tests/gegenproben.mjs can read which test failed.
+const run = spawnSync(process.execPath, ['--test', ...(mutation ? ['--test-reporter=tap'] : []), ...files], { stdio: 'inherit', env });
 process.exit(run.status ?? 1);

@@ -46,6 +46,15 @@ Warto wiedzieć:
 - Przy włączonym Hubie oznaczenie obowiązuje cały zespół. Zawsze podaj powód.
 - Rozszerzenie w Tag Managerze tylko czyta. Nigdy nie zapisuje i nie publikuje.
 
+## Co rozszerzenie zapisuje i wysyła
+
+- Ustawienia, wyjątki i klucz API do AI zostają lokalnie w profilu Chrome (chrome.storage.local).
+- Hasło urządzenia z połączenia z Hubem zostaje zapisane w profilu na stałe, aż połączenie zostanie odłączone w Hubie (strona "Extension koppeln", lista "Meine Kopplungen"). Dlatego każdy profil łączy się tylko raz.
+- Do Huba idzie coś tylko przy włączonym przełączniku Tracking Hub:
+  - oznaczenia "To nie błąd" i kciuki, z powodem,
+  - po pełnym uruchomieniu QA (nie przy "tylko zmienione") dla każdej reguły tylko liczba znalezisk z identyfikatorem kontenera (GTM-...), wersją reguł i wersją rozszerzenia. Bez nazw tagów, bez wartości, bez powodów.
+- Przy wyłączonym przełączniku nic nie jest wysyłane ani pobierane.
+
 ## Problemy
 
 - "To nie jest tekst konfiguracyjny z Tracking Hub": skopiuj go ponownie ze strony Huba.

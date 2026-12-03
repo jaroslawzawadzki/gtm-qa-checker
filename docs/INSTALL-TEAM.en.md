@@ -46,6 +46,15 @@ Good to know:
 - With the Hub switch on, a marking counts for the whole team. Always give the reason.
 - The extension only reads in Tag Manager. It never saves or publishes.
 
+## What the extension stores and sends
+
+- Settings, exceptions and the AI API key stay locally in the Chrome profile (chrome.storage.local).
+- The device password from the link to the Hub stays stored in the profile for good, until the link is disconnected in the Hub (page "Link the extension", list "My links"). That is why each profile is linked only once.
+- Something goes to the Hub only with the Tracking Hub switch on:
+  - "Not an error" and thumb markings, with the reason,
+  - after a full QA run (not with "only changed"), per rule only the number of findings with the container id (GTM-...), the rule state and the extension version. No tag names, no values, no reasons.
+- With the switch off nothing is sent or fetched.
+
 ## Problems
 
 - "That is not a setup text from the Tracking Hub": copy it again from the Hub page.
