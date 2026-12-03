@@ -896,6 +896,9 @@ export class Panel {
       this.flash(status, t('saved'), true);
       this.overlay.refresh(); // markers depend on markersHideNaming
       this.guide.setEnabled(guide.checked);
+      // Rebuild the page from the saved settings: the setup state ("Set up for …"), the link line and the button
+      // "Link with the Tracking Hub" were built from the settings before saving. The "saved" notice survives (notices).
+      if (this.tab === 'settings') this.renderTab();
     };
 
     return [
