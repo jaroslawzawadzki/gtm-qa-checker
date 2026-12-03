@@ -6,6 +6,7 @@ import { t } from './i18n';
 import { describeSource, Resolver, sourceKey, sourceText, type Source } from './resolver';
 import { namingTaxonomy } from './taxonomy';
 import { isAllPages, normalizeName, paramLeaves, triggerConditionValues, type FieldUse, type SemanticField } from './semantics';
+import { ausloeserVon, stelle, variablenIn, zeigeWert, type Stelle } from './stellen';
 
 export type Severity = 'critical' | 'warning' | 'info';
 
@@ -36,6 +37,8 @@ export interface Finding {
    * from the rule, the finding key and the values the element carries (src/qa/facts.ts). Set by the linter.
    */
   abdruecke?: Record<string, string>;
+  /** The exact places of the finding: element, section, field, value as configured, cause (src/qa/stellen.ts). */
+  stellen?: Stelle[];
 }
 
 export interface Fix {
@@ -73,7 +76,8 @@ export function typeName(ctx: LintContext, type: string): string {
 export type Rule = (ctx: LintContext) => Finding[];
 
 const ref = (e: GtmEntity): EntityRef => ({ kind: e.kind, id: e.id, name: e.name });
-const NUMERIC = /^-?\d+(\.\d+)?$/;
+/** Place of a field use: the tag field with its configured value; the variables it goes through are the cause. */
+const useStelle = (ctx: LintContext, u: FieldUse): Stelle => stelle(ctx.snap, ref(u.tag), u.path, u.raw, variablenIn(ctx.snap, null, u.resolved.via));const NUMERIC = /^-?\d+(\.\d+)?$/;
 const CURRENCY = /^[A-Z]{3}$/;
 
 const FIELD_LABEL_KEY = {
@@ -149,6 +153,7 @@ export const sourceConsistency: Rule = (ctx) => {
         `▸ ${describeSource(g.source)}`,
         ...g.uses.map((u) => `    ${u.tag.name} [${u.tag.type}] ${u.path} = ${u.raw}${viaSuffix(u.resolved.via)}`),
       ]),
+      stellen: uses.map((u) => useStelle(ctx, u)),
     });
   }
   return findings;
@@ -272,17 +277,17 @@ export const dataTypes: Rule = (ctx) => {
     const where = `${u.tag.name}: ${u.path} = ${u.raw}`;
     if (u.field === 'value') {
       if ((s.kind === 'constant' || s.kind === 'text') && !NUMERIC.test(s.value.trim())) {
-        findings.push(typeFinding('critical', u, 'not-numeric', t('valueNotNumberTitle'), t('valueNotNumberMessage', { value: s.value }), where));
+        findings.push(typeFinding(ctx, 'critical', u, 'not-numeric', t('valueNotNumberTitle'), t('valueNotNumberMessage', { value: s.value }), where));
       } else if (s.kind === 'mixed') {
-        findings.push(typeFinding('critical', u, 'mixed', t('valueMixedTitle'), t('valueMixedMessage'), where));
+        findings.push(typeFinding(ctx, 'critical', u, 'mixed', t('valueMixedTitle'), t('valueMixedMessage'), where));
       } else if (s.kind === 'customJs' && /\.toFixed\(/.test(s.code) && !/parseFloat|Number\(|\*\s*1\b|\+\s*\(/.test(s.code)) {
-        findings.push(typeFinding('warning', u, 'to-fixed', t('toFixedTitle'), t('toFixedMessage'), where));
+        findings.push(typeFinding(ctx, 'warning', u, 'to-fixed', t('toFixedTitle'), t('toFixedMessage'), where));
       } else if (s.kind === 'dataLayer' && s.defaultValue !== undefined && !NUMERIC.test(s.defaultValue)) {
-        findings.push(typeFinding('warning', u, 'default-value', t('defaultValueTitle'), t('defaultValueMessage', { value: s.defaultValue }), where));
+        findings.push(typeFinding(ctx, 'warning', u, 'default-value', t('defaultValueTitle'), t('defaultValueMessage', { value: s.defaultValue }), where));
       }
     }
     if (u.field === 'currency' && (s.kind === 'constant' || s.kind === 'text') && !CURRENCY.test(s.value.trim())) {
-      findings.push(typeFinding('warning', u, 'currency-code', t('currencyCodeTitle'), t('currencyCodeMessage', { value: s.value }), where));
+      findings.push(typeFinding(ctx, 'warning', u, 'currency-code', t('currencyCodeTitle'), t('currencyCodeMessage', { value: s.value }), where));
     }
   }
 
@@ -290,7 +295,11 @@ export const dataTypes: Rule = (ctx) => {
   for (const tag of ctx.active.filter((x) => x.type === 'gaawe')) {
     const fields = new Set(ctx.uses.filter((u) => u.tag === tag).map((u) => u.field));
     if (fields.has('value') && !fields.has('currency')) {
-      findings.push({ rule: 'ga4-currency', key: tag.id, severity: 'warning', title: t('ga4CurrencyTitle'), message: t('ga4CurrencyMessage'), entities: [ref(tag)], details: [tag.name] });
+      const value = ctx.uses.find((u) => u.tag === tag && u.field === 'value')!;
+      // Where currency is missing: next to the value, in the same table.
+      const table = value.path.includes('[') ? value.path.slice(0, value.path.indexOf('[')) : 'eventSettingsTable';
+      findings.push({ rule: 'ga4-currency', key: tag.id, severity: 'warning', title: t('ga4CurrencyTitle'), message: t('ga4CurrencyMessage'), entities: [ref(tag)], details: [tag.name],
+        stellen: [useStelle(ctx, value), stelle(ctx.snap, ref(tag), `${table}[currency]`, null)] });
     }
   }
 
@@ -323,13 +332,25 @@ export const dataTypes: Rule = (ctx) => {
       message: t(reason ?? 'missingRefMessage'),
       entities: [...owners.values()].map(ref),
       details: [...owners.values()].map((e) => e.name),
+      stellen: [...owners.values()].flatMap((e) => referenceStellen(ctx, e, name)),
     });
   }
   return findings;
 };
 
+/** Where an element holds the reference {{name}}: the parameter, or the trigger condition. */
+function referenceStellen(ctx: LintContext, e: GtmEntity, name: string): Stelle[] {
+  const needle = `{{${name}}}`;
+  if (e.kind === 'trigger') {
+    return Object.entries(e.filters).flatMap(([list, conds]) =>
+      conds.filter((c) => c.left.includes(needle) || c.right.includes(needle)).map((c) => ({ ...stelle(ctx.snap, ref(e), list), ...zeigeWert(list, `${c.left} ${c.negate ? 'NOT ' : ''}${c.op} ${c.right}`) })),
+    );
+  }
+  return paramLeaves(e.parameters).filter((l) => l.value.includes(needle)).map((l) => stelle(ctx.snap, ref(e), l.path, l.value));
+}
+
 /** kind: language-independent problem id, part of the finding key. */
-function typeFinding(severity: Severity, u: FieldUse, kind: string, title: string, message: string, where: string): Finding {
+function typeFinding(ctx: LintContext, severity: Severity, u: FieldUse, kind: string, title: string, message: string, where: string): Finding {
   return {
     rule: 'data-type',
     key: `${u.tag.id}|${u.path}|${kind}`,
@@ -338,6 +359,7 @@ function typeFinding(severity: Severity, u: FieldUse, kind: string, title: strin
     message,
     entities: [ref(u.tag)],
     details: [where, ...(u.resolved.via.length ? [t('via', { chain: u.resolved.via.join(' → ') })] : [])],
+    stellen: [useStelle(ctx, u)],
   };
 }
 
@@ -356,6 +378,7 @@ export const conversions: Rule = (ctx) => {
         message: t('allPagesMessage'),
         entities: [ref(tag)],
         details: [`${tag.name} – ${triggers.filter(isAllPages).map((x) => x!.name).join(', ')}`],
+        stellen: [stelle(ctx.snap, ref(tag), 'firingTriggerId', undefined, ausloeserVon(ctx.snap, tag.id).filter((x) => isAllPages(ctx.snap.triggers[x.id])))],
       });
     }
     const events = ctx.events.get(tag.id) ?? [];
@@ -370,6 +393,10 @@ export const conversions: Rule = (ctx) => {
     // Microsoft UET has no transaction id field; GA4 may take it from the dataLayer ecommerce object.
     const ecommerceObject = tag.type === 'gaawe' && paramLeaves(tag.parameters).some((l) => l.name === 'sendEcommerceData' && l.value === 'true');
     const candidate = ['awct', 'gaawe'].includes(tag.type) && !ecommerceObject && fields.has('value') && !fields.has('transaction_id');
+    // Where the transaction id is missing (Ads: orderId; GA4: next to the value); the triggers decide "purchase".
+    const valueUse = ctx.uses.find((u) => u.tag === tag && u.field === 'value');
+    const idPath = tag.type === 'awct' ? 'orderId' : `${valueUse?.path.includes('[') ? valueUse.path.slice(0, valueUse.path.indexOf('[')) : 'eventSettingsTable'}[transaction_id]`;
+    const idStellen = () => [stelle(ctx.snap, ref(tag), idPath, null), stelle(ctx.snap, ref(tag), 'firingTriggerId', undefined, ausloeserVon(ctx.snap, tag.id))];
     if (candidate && unreadable) {
       findings.push({
         rule: 'conversion-no-transaction-id',
@@ -379,6 +406,7 @@ export const conversions: Rule = (ctx) => {
         message: t('noTransactionIdUncheckedMessage'),
         entities: [ref(tag)],
         details: [`${tag.name} – ${events.join(', ')}`],
+        stellen: idStellen(),
       });
     }
     if (isPurchase && candidate) {
@@ -390,6 +418,7 @@ export const conversions: Rule = (ctx) => {
         message: t('noTransactionIdMessage'),
         entities: [ref(tag)],
         details: [`${tag.name} – ${events.join(', ')}`],
+        stellen: idStellen(),
       });
     }
   }
@@ -420,16 +449,23 @@ export const ga4Pii: Rule = (ctx) =>
         (l) => l.path.startsWith('eventSettingsTable') && isPiiParameterName(l.name) && l.value && !/^(true|false|\d+)$/i.test(l.value.trim()),
       ),
     }))
-    .filter((x) => x.leaks.length)
-    .map(({ tag, leaks }) => ({
-      rule: 'ga4-pii',
-      key: tag.id,
-      severity: 'warning' as const,
-      title: t('piiTitle', { name: tag.name }),
-      message: t('piiMessage'),
-      entities: [ref(tag)],
-      details: leaks.map((l) => `${l.name} = ${l.value}  (${describeSource(ctx.resolver.resolveValue(l.value).source)})`),
-    }));
+    // One finding per field (key tagId|path, Daniel 2026-12-03): with customer data "e-mail yes, phone no" must be
+    // possible. The fingerprint stays the whole setup of the tag (linter), the count stays one per tag (hubSync).
+    .flatMap(({ tag, leaks }) =>
+      leaks.map((l) => {
+        const resolved = ctx.resolver.resolveValue(l.value);
+        return {
+          rule: 'ga4-pii',
+          key: `${tag.id}|${l.path}`,
+          severity: 'warning' as const,
+          title: t('piiTitle', { name: `${tag.name} › ${l.name}` }),
+          message: t('piiMessage'),
+          entities: [ref(tag)],
+          details: [`${l.name} = ${l.value}  (${describeSource(resolved.source)})`],
+          stellen: [stelle(ctx.snap, ref(tag), l.path, l.value, variablenIn(ctx.snap, null, resolved.via))],
+        };
+      }),
+    );
 
 // --- 7. hygiene --------------------------------------------------------------------------
 
@@ -501,9 +537,9 @@ export const naming: Rule = (ctx) => {
       return normalizeName(g) === normalizeName(eventName) || d === 1 || (d === 2 && g.length >= 12);
     });
     if (close) {
-      findings.push({ rule: 'ga4-event-typo', key: tag.id, severity: 'warning', title: t('typoTitle', { event: eventName }), message: t('typoMessage', { close }), entities: [ref(tag)], details: [tag.name] });
+      findings.push({ rule: 'ga4-event-typo', key: tag.id, severity: 'warning', title: t('typoTitle', { event: eventName }), message: t('typoMessage', { close }), entities: [ref(tag)], details: [tag.name], stellen: [stelle(ctx.snap, ref(tag), 'eventName', eventName)] });
     } else if (!/^[a-z][a-z0-9_]{0,39}$/.test(eventName)) {
-      findings.push({ rule: 'ga4-event-format', key: tag.id, severity: 'warning', title: t('eventFormatTitle', { event: eventName }), message: t('eventFormatMessage'), entities: [ref(tag)], details: [tag.name] });
+      findings.push({ rule: 'ga4-event-format', key: tag.id, severity: 'warning', title: t('eventFormatTitle', { event: eventName }), message: t('eventFormatMessage'), entities: [ref(tag)], details: [tag.name], stellen: [stelle(ctx.snap, ref(tag), 'eventName', eventName)] });
     }
   }
 
@@ -609,6 +645,7 @@ export const consent: Rule = (ctx) => {
       message: t('consentExemptMessage', { tools: ctx.settings.consentExempt.join(', ') }),
       entities: unnecessary.map(ref),
       details: unnecessary.map((x) => `${x.name}: ${consentSignature(x)}`),
+      stellen: unnecessary.map((x) => stelle(ctx.snap, ref(x), 'consentSettings', x.consent?.types.join(', ') ?? null)),
     });
   }
   // Consent setup is the client's decision, so this is an informational overview, not a warning:

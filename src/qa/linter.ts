@@ -12,6 +12,7 @@ import { ALL_RULES, buildReferenceIndex, type Finding, type LintContext, type Se
 import { fieldUses, tagEvents } from './semantics';
 import { analyzeSst, type SstInventory } from './sst';
 import type { HiddenFinding } from './suppress';
+import type { Suppression } from '../shared/exceptions';
 
 export interface LintOptions {
   /** "kind:id" keys; when set, only findings touching one of these entities are kept. */
@@ -37,6 +38,8 @@ export interface LintResult {
   allFindings: Finding[];
   /** Findings hidden by agency exceptions. */
   hidden: HiddenFinding[];
+  /** Local exceptions that no longer match because their rule now reports per field (src/qa/suppress.ts). */
+  verfallen?: Suppression[];
   counts: Record<Severity, number>;
   checked: Record<EntityKind, number>;
   /** Server-side routing (null when nothing is sent to a server container). */

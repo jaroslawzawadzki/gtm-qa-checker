@@ -31,6 +31,13 @@ function covers(s: Suppression, e: EntityRef, containerId?: string): boolean {
   return s.entities.includes(entityKey(e));
 }
 
+/**
+ * Rules that report one finding per field since 2026-12-03 (key "tagId|path"). An exception stored before that holds
+ * the tag id alone as its key and no longer matches any finding. It is not dropped silently: the panel names it once.
+ */
+export const FELD_REGELN = new Set(['ga4-pii', 'data-tag-purchase']);
+export const verfallenDurchFeldteilung = (s: Suppression): boolean => FELD_REGELN.has(s.rule) && !s.findingKey.includes('|');
+
 export function applySuppressions(result: LintResult, suppressions: Suppression[], containerId?: string): LintResult {
   const visible: Finding[] = [];
   const hidden: HiddenFinding[] = [];
@@ -57,5 +64,6 @@ export function applySuppressions(result: LintResult, suppressions: Suppression[
     else visible.push(f);
   }
 
-  return { ...result, findings: visible, hidden, counts: countSeverities(visible) };
+  const verfallen = suppressions.filter((s) => verfallenDurchFeldteilung(s) && (!s.containerId || s.containerId === containerId));
+  return { ...result, findings: visible, hidden, counts: countSeverities(visible), verfallen };
 }

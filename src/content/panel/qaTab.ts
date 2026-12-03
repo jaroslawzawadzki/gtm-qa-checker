@@ -3,10 +3,11 @@ import { hubSync, hubSyncState } from '../../qa/hubMarksService';
 import { hubResult, proposeToHub, teachAi } from '../../shared/hubSyncInstance';
 import { isHubRule, isServerContainer } from '../../qa/hubRules';
 import { countSeverities, type LintResult } from '../../qa/linter';
-import type { Finding, Fix, Severity } from '../../qa/rules';
+import type { EntityRef, Finding, Fix, Severity } from '../../qa/rules';
+import { abschnittLabel, EINGEBAUT_AB, feldName, type Stelle } from '../../qa/stellen';
 import type { Bridge, SstInventory } from '../../qa/sst';
 import { entityIdKey, entityKey } from '../../qa/suppress';
-import { addFeedback, addSuppression, removeException } from '../../shared/exceptions';
+import { addFeedback, addSuppression, feldteilungBestaetigen, feldteilungGesehen, removeException } from '../../shared/exceptions';
 import type { EntityKind, ScopeKey } from '../../shared/types';
 import type { Controller } from '../content';
 import { h } from './dom';
@@ -160,6 +161,7 @@ export class QaTab {
         h('h3', {}, t('qaResult', { scope: r.scopeLabel })),
         r.limitedTo !== undefined ? h('p', { class: 'small muted' }, t('qaLimited', { n: r.limitedTo })) : null,
         ...r.warnings.map((w) => h('p', { class: 'small' }, h('span', { class: 'badge warn' }, t('warningBadge')), ' ', w)),
+        this.renderFeldteilung(r),
         h('div', { class: 'tiles' }, toggle('critical'), toggle('warning'), toggle('info')),
       ),
     ];
@@ -433,6 +435,68 @@ export class QaTab {
     );
   }
 
+  /**
+   * Link to the element's page in the GTM editor of the open workspace, or null (no workspace open, or a built-in
+   * trigger, which has no page). Only a link: the person clicks it, nothing is opened or clicked automatically.
+   */
+  private elementUrl(e: EntityRef): string | null {
+    const { accountId, containerId, workspaceId } = this.ctl.store.context;
+    if (!accountId || !containerId || !workspaceId || !/^\d+$/.test(e.id) || Number(e.id) >= EINGEBAUT_AB) return null;
+    return `https://tagmanager.google.com/#/container/accounts/${accountId}/containers/${containerId}/workspaces/${workspaceId}/${e.kind}s/${e.id}`;
+  }
+
+  private elementLink(e: EntityRef): Node {
+    const url = this.elementUrl(e);
+    return url ? h('a', { class: 'stelle-link', href: url, target: '_top', title: `${kindLabel(e.kind)} · ${t('stelleOeffnen')}` }, e.name) : h('span', { title: kindLabel(e.kind) }, e.name);
+  }
+
+  /** One line per place: Element › Section › Field = Value, then the cause (triggers, variables) as links. */
+  private renderStellen(stellen: Stelle[]): Node {
+    const shown = stellen.slice(0, MAX_DETAILS);
+    return h(
+      'div',
+      { class: 'stellen' },
+      h('div', { class: 'small muted' }, t('stellenTitle')),
+      ...shown.map((s) => {
+        const value = s.laenge !== undefined ? t('stelleLaenge', { n: s.laenge }) : s.wert === null ? t('stelleFehlt') : s.wert;
+        return h(
+          'div',
+          { class: 'stelle' },
+          this.elementLink(s.entity),
+          s.abschnitt ? h('span', { class: 'stelle-sep' }, ' › ', abschnittLabel(s.abschnitt)) : null,
+          s.feld ? h('span', { class: 'stelle-sep' }, ' › ', h('code', { title: s.feld }, feldName(s.feld))) : null,
+          value !== undefined ? h('span', {}, ' = ', h('code', { class: s.wert === null && s.laenge === undefined ? 'stelle-fehlt' : '' }, value)) : null,
+          s.ursache.length
+            ? h('div', { class: 'stelle-ursache small' }, `${t('stelleUrsache')}: `, ...s.ursache.flatMap((u, i) => [i ? ', ' : '', this.elementLink(u)]))
+            : null,
+        );
+      }),
+      stellen.length > MAX_DETAILS ? h('p', { class: 'small muted' }, t('moreDetails', { n: stellen.length - MAX_DETAILS })) : null,
+    );
+  }
+
+  /** Once per exception: local exceptions that the per-field split made ineffective (they stay in the list). */
+  private renderFeldteilung(r: LintResult): Node | null {
+    const verfallen = r.verfallen ?? [];
+    if (!verfallen.length) return null;
+    const box = h('div');
+    void feldteilungGesehen().then((seen) => {
+      const neu = verfallen.filter((s) => !seen.includes(s.id));
+      if (!neu.length) return;
+      box.replaceChildren(
+        h(
+          'div',
+          { class: 'filter-bar', style: 'display:block' },
+          h('strong', {}, t('feldteilungTitle', { n: neu.length })),
+          h('p', { class: 'small' }, t('feldteilungText')),
+          h('ul', { class: 'small' }, ...neu.map((s) => h('li', {}, `${s.title}${s.reason ? `: ${s.reason}` : ''}`))),
+          h('button', { class: 'btn small', onClick: async () => (await feldteilungBestaetigen(neu.map((s) => s.id)), box.replaceChildren()) }, t('feldteilungOk')),
+        ),
+      );
+    });
+    return box;
+  }
+
   private renderFinding(f: Finding): Node {
     const details = f.details.length > MAX_DETAILS ? [...f.details.slice(0, MAX_DETAILS), t('moreDetails', { n: f.details.length - MAX_DETAILS })] : f.details;
     const form = this.exceptionForm(f);
@@ -445,6 +509,7 @@ export class QaTab {
       f.entities.length <= 12
         ? h('div', { class: 'chips' }, ...f.entities.map((e) => h('span', { class: 'chip', title: kindLabel(e.kind) }, e.name)))
         : null,
+      f.stellen?.length ? this.renderStellen(f.stellen) : null,
       fixes.length ? this.renderFixes(fixes) : details.length ? h('pre', { class: 'params' }, details.join('\n')) : null,
       // No LOCAL "not an error" for Hub rules: the Hub result is binding. With the Hub switch on the marking goes to
       // the Hub as a verdict, so the button is offered for Hub rules too.

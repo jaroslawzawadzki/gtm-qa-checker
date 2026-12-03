@@ -121,6 +121,18 @@ export async function addSuppression(s: Omit<Suppression, 'id' | 'createdAt'>): 
   await saveExceptions(list);
 }
 
+/**
+ * Ids of exceptions whose expiry through the per-field split (2026-12-03, src/qa/suppress.ts) the person has already
+ * seen. The note is shown once per exception; the exception itself stays in the list (nothing is deleted).
+ */
+const FELDTEILUNG_KEY = 'feldteilungGesehen';
+export async function feldteilungGesehen(): Promise<string[]> {
+  return ((await chrome.storage.local.get(FELDTEILUNG_KEY))[FELDTEILUNG_KEY] as string[] | undefined) ?? [];
+}
+export async function feldteilungBestaetigen(ids: string[]): Promise<void> {
+  await chrome.storage.local.set({ [FELDTEILUNG_KEY]: [...new Set([...(await feldteilungGesehen()), ...ids])] });
+}
+
 export async function addAiRule(text: string): Promise<boolean> {
   const list = await loadExceptions();
   const clean = text.trim();

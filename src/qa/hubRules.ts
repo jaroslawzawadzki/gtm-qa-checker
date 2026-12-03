@@ -8,6 +8,7 @@ import { CONTAINER_REGELN, hinweise, regelstand, wendeAn, type HubContainer, typ
 import type { GtmCondition, GtmParameter, GtmTag, Snapshot } from '../shared/types';
 import { defineMessages } from '../i18n';
 import type { EntityRef, Finding } from './rules';
+import { hubStellen } from './stellen';
 
 const t = defineMessages({
   en: {
@@ -126,6 +127,8 @@ export function hubFindings(snap: Snapshot, templates: Map<string, string> = new
         message: t('hitMessage', { text: regel.text, state: `${e.regel}@${e.version}` }),
         entities: e.treffer.map((x) => refOf(x.tag_id, x.tag)),
         hubTreffer: e.treffer.map((x) => ({ tag_id: x.tag_id, abdruck: x.abdruck })),
+        // The exact place from the fields the Hub rule records with each hit (the Hub rule file stays unchanged).
+        stellen: e.treffer.flatMap((x) => hubStellen(snap, refOf(x.tag_id, x.tag), x.felder ?? {})),
         details: [...e.treffer.map((x) => `${x.tag} [${x.typ}]: ${x.grund}`), ...e.unsicher.map((x) => `${x.tag} [${x.typ}]: ${t('uncertain', { reason: x.grund })}`),
           // The reason recorded at the rule in the Hub (e.g. a decision and the evaluation it refers to), verbatim.
           ...(regel.begruendung ? [regel.begruendung] : [])],

@@ -14,7 +14,7 @@ import { resolve } from 'node:path';
 const qa = await import(pathToFileURL(resolve(process.env.QA_BUNDLE ?? 'tests/.build/qa.mjs')).href);
 qa.setLang('en');
 
-const finding = (rule, n) => ({ rule, key: rule, severity: 'warning', title: rule, message: '', details: [], entities: Array.from({ length: n }, (_, i) => ({ kind: 'tag', id: String(i + 1), name: `Tag ${i + 1}` })) });
+const finding = (rule, n, from = 1, key = rule) => ({ rule, key, severity: 'warning', title: rule, message: '', details: [], entities: Array.from({ length: n }, (_, i) => ({ kind: 'tag', id: String(from + i), name: `Tag ${from + i}` })) });
 const full = (findings) => ({ allFindings: findings, limitedTo: undefined });
 const DETAILS = { regelstand: 'container.x@1', extensionVersion: '0.5.0' };
 
@@ -54,13 +54,37 @@ function ext(h, { enabled = true, linked = true, mem = new Map() } = {}) {
 }
 
 test('pairs: two findings of the same rule add up, a finding counts its elements (at least 1), Hub rules keep container.*', async () => {
-  const pairs = qa.befundZaehlung([finding('hub:container.conversion_id_text', 2), finding('tag-paused', 3), finding('tag-paused', 1), finding('data-type', 0)]);
+  const pairs = qa.befundZaehlung([finding('hub:container.conversion_id_text', 2), finding('tag-paused', 3), finding('tag-paused', 1, 10), finding('data-type', 0)]);
   assert.deepEqual(pairs, [
     { regel: 'container.conversion_id_text', anzahl: 2 },
     { regel: 'extension.data-type', anzahl: 1 },
     { regel: 'extension.tag-paused', anzahl: 4 },
   ]);
   assert.deepEqual([qa.regelSchluessel('hub:container.conversion_id_text'), qa.regelSchluessel('tag-paused')], ['container.conversion_id_text', 'extension.tag-paused'], 'the keys are the Hub keys (regelSchluessel)');
+});
+
+test('pairs: per rule by element without duplicates; a rule split per field counts the tag once (2026-12-03)', async () => {
+  // ga4-pii: three fields of tag 1 and one of tag 2 are four findings, but two elements.
+  const pii = [finding('ga4-pii', 1, 1, '1|a'), finding('ga4-pii', 1, 1, '1|b'), finding('ga4-pii', 1, 1, '1|c'), finding('ga4-pii', 1, 2, '2|a')];
+  assert.deepEqual(qa.befundZaehlung(pii), [{ regel: 'extension.ga4-pii', anzahl: 2 }]);
+  // Overlapping elements of two findings of one rule count once; the same element under two rules counts in each.
+  assert.deepEqual(qa.befundZaehlung([finding('tag-paused', 3), finding('tag-paused', 2), finding('unused-triggers', 2)]), [
+    { regel: 'extension.tag-paused', anzahl: 3 },
+    { regel: 'extension.unused-triggers', anzahl: 2 },
+  ]);
+  // Findings without elements: each finding (by key) is one.
+  assert.deepEqual(qa.befundZaehlung([finding('data-type', 0, 1, 'x'), finding('data-type', 0, 1, 'y')]), [{ regel: 'extension.data-type', anzahl: 2 }]);
+});
+
+test('pairs from a real lint: split rules count tags, not fields', async () => {
+  const store = new qa.GtmStore();
+  const p = (key, value) => ({ type: 'template', key, value });
+  const row = (name, value) => ({ type: 'map', map: [p('parameter', name), p('parameterValue', value)] });
+  store.ingest(qa.extractEntities({ exportFormatVersion: 2, containerVersion: { containerVersionId: '7', builtInVariable: [], trigger: [], variable: [],
+    tag: [{ tagId: '1', name: 'GA4 lead', type: 'gaawe', firingTriggerId: ['2147479553'], parameter: [p('eventName', 'generate_lead'), { type: 'list', key: 'eventSettingsTable', list: [row('email', '{{DLV - email}}'), row('phone', '{{DLV - phone}}')] }] }] } }), null, 'test');
+  const result = qa.runLint(store.snapshots.get('import:test'), { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false }, { templates: store.templates });
+  assert.equal(result.allFindings.filter((f) => f.rule === 'ga4-pii').length, 2, 'two findings, one per field');
+  assert.deepEqual(qa.befundZaehlung(result.allFindings).find((x) => x.regel === 'extension.ga4-pii'), { regel: 'extension.ga4-pii', anzahl: 1 });
 });
 
 test('pairs from a real lint: the Hub rule hit of a Hub example arrives as container.* with its number of tags', async () => {
@@ -77,7 +101,7 @@ test('pairs from a real lint: the Hub rule hit of a Hub example arrives as conta
 test('the count goes to agenten_geraet_befunde_zaehlen in exactly the agreed form, with a new run id per run', async () => {
   const h = hub();
   const { sync } = ext(h);
-  const r = await sync.zaehlen({ container: 'GTM-TESTAA', result: full([finding('tag-paused', 2), finding('tag-paused', 1)]), ...DETAILS });
+  const r = await sync.zaehlen({ container: 'GTM-TESTAA', result: full([finding('tag-paused', 2), finding('tag-paused', 1, 3)]), ...DETAILS });
   assert.deepEqual([r.queued, r.sent], [true, true]);
   assert.deepEqual(h.state.calls, ['agenten_geraet_befunde_zaehlen']);
   const c = h.state.counts[0];

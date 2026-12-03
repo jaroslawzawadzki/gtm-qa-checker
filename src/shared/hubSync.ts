@@ -71,20 +71,24 @@ const MAX_RULES = 200;
 const MAX_ANZAHL = 100000;
 
 /**
- * Per rule the number of elements in its findings: one finding counts as many elements as it names, at least 1.
- * Two findings of the same rule add up. The rule key is the Hub's (regelSchluessel): Hub rules keep "container.",
- * the extension's own rules become "extension." + id. Nothing else of a finding goes out.
+ * Per rule the number of distinct elements in its findings (Daniel, 2026-12-03: per rule by element, no duplicates).
+ * A rule that reports one finding per field (ga4-pii, data-tag-purchase) counts the tag once. A finding without
+ * elements counts as one of its own. The rule key is the Hub's (regelSchluessel): Hub rules keep "container.", the
+ * extension's own rules become "extension." + id. Nothing else of a finding goes out.
  */
 export function befundZaehlung(findings: readonly Finding[]): ZaehlungEintrag[] {
-  const sums = new Map<string, number>();
+  const elemente = new Map<string, Set<string>>();
   for (const f of findings) {
     const regel = regelSchluessel(f.rule);
-    sums.set(regel, (sums.get(regel) ?? 0) + Math.max(1, f.entities.length));
+    const set = elemente.get(regel) ?? new Set<string>();
+    for (const e of f.entities) set.add(`${e.kind}:${e.id}`);
+    if (!f.entities.length) set.add(`befund:${f.key}`);
+    elemente.set(regel, set);
   }
-  return [...sums]
+  return [...elemente]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .slice(0, MAX_RULES)
-    .map(([regel, anzahl]) => ({ regel, anzahl: Math.min(anzahl, MAX_ANZAHL) }));
+    .map(([regel, set]) => ({ regel, anzahl: Math.min(set.size, MAX_ANZAHL) }));
 }
 
 /** The Hub's answer when counting is switched off there (setting extension_zaehlung, or markings off). */
