@@ -9,6 +9,7 @@
     "dev": "node build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "node tests/run.mjs",
+    "test:gegenproben": "node tests/gegenproben.mjs",
     "hub:sync": "node scripts/hub-sync.mjs",
     "package": "node package.mjs"
   },

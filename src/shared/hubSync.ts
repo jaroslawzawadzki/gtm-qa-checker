@@ -4,13 +4,18 @@
 // Without a connection a marking stays in the outbox (and, as before, in the local exception list) and is handed in
 // later; the marking's id makes that idempotent on the Hub side.
 //
-// The extension stays read-only towards GTM. Towards the Hub it calls exactly two functions:
+// The extension stays read-only towards GTM. For markings and counts it calls these Hub functions:
 //   agenten_markierung_melden   one marking as a human verdict on the case (rule, container, reason, person, time)
 //   agenten_markierungen_lesen  the active verdicts and exceptions for one container
+//   agenten_befunde_zaehlen     after a full QA run: per rule only the number of findings, with the container id
+//                               (no names, no values, no reasons)
 //
-// Login: the Hub's own login. There is no token in the code. The session (Hub address, the Hub's public client key,
-// the user's access token) is handed over at runtime and kept in chrome.storage.session, i.e. in memory only.
-import { abdrueckeAus, markierungsKennung, meldung, type HubMarkierung, type HubMeldung } from '../hub/markierungen.mjs';
+// Login: there is no token in the code. The Hub address and the Hub's public client key (no secret) come from the
+// settings. The profile is linked to one person once (HubLink below); the device password the Hub hands out then is
+// kept in chrome.storage.local, i.e. it stays in the profile until the link is ended in the Hub. That is intended:
+// link once per profile (decision Daniel, 2026-12-03).
+import { abdrueckeAus, markierungsKennung, meldung, regelSchluessel, type HubMarkierung, type HubMeldung } from '../hub/markierungen.mjs';
+import type { LintResult } from '../qa/linter';
 import type { EntityRef, Finding } from '../qa/rules';
 
 export interface HubTransport {
@@ -30,18 +35,67 @@ export interface KeyValue {
   set(key: string, value: unknown): Promise<void>;
 }
 
-export interface OutboxEntry {
-  meldung: HubMeldung;
-  createdAt: number;
-  /** Last error text, for display. */
-  lastError?: string;
+/** One rule and how many elements its findings name (agenten_geraet_befunde_zaehlen, p_zaehlung). */
+export interface ZaehlungEintrag {
+  regel: string;
+  anzahl: number;
 }
+
+/** Arguments of agenten_befunde_zaehlen (the device transport adds p_kennwort). */
+export interface HubZaehlung {
+  p_container: string;
+  p_lauf_id: string;
+  p_zaehlung: ZaehlungEintrag[];
+  p_details: { regelstand: string; extension_version: string; modus: 'voll' };
+}
+
+/**
+ * What waits in the outbox. `art` is missing in entries written by 0.5.0: those are markings and are sent as before.
+ */
+export type OutboxEntry =
+  | { art?: 'markierung'; meldung: HubMeldung; createdAt: number; lastError?: string }
+  | { art: 'zaehlung'; zaehlung: HubZaehlung; createdAt: number; lastError?: string };
+type MarkEntry = Extract<OutboxEntry, { meldung: HubMeldung }>;
+const isCount = (e: OutboxEntry): e is Extract<OutboxEntry, { art: 'zaehlung' }> => e.art === 'zaehlung';
+const isMark = (e: OutboxEntry): e is MarkEntry => !isCount(e) && !!(e as MarkEntry).meldung;
 
 /** "wer" of a marking that is still in the outbox (the Hub has not named the person yet). */
 export const PENDING = '(not sent yet)';
 const OUTBOX = 'hubOutbox';
 const REJECTED = 'hubRejected';
 const marksKey = (container: string) => `hubMarks:${container}`;
+/** At most this many counts wait in the outbox; the oldest drop out. Markings are never dropped. */
+export const MAX_COUNTS = 50;
+/** The Hub takes at most this many rules per count and numbers from 0 to 100000. */
+const MAX_RULES = 200;
+const MAX_ANZAHL = 100000;
+
+/**
+ * Per rule the number of elements in its findings: one finding counts as many elements as it names, at least 1.
+ * Two findings of the same rule add up. The rule key is the Hub's (regelSchluessel): Hub rules keep "container.",
+ * the extension's own rules become "extension." + id. Nothing else of a finding goes out.
+ */
+export function befundZaehlung(findings: readonly Finding[]): ZaehlungEintrag[] {
+  const sums = new Map<string, number>();
+  for (const f of findings) {
+    const regel = regelSchluessel(f.rule);
+    sums.set(regel, (sums.get(regel) ?? 0) + Math.max(1, f.entities.length));
+  }
+  return [...sums]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .slice(0, MAX_RULES)
+    .map(([regel, anzahl]) => ({ regel, anzahl: Math.min(anzahl, MAX_ANZAHL) }));
+}
+
+/** The Hub's answer when counting is switched off there (setting extension_zaehlung, or markings off). */
+const isCountOff = (e: unknown): boolean => e instanceof HubError && e.code === '55000';
+const entryId = (e: OutboxEntry): string => (isCount(e) ? `z:${e.zaehlung.p_lauf_id}` : `m:${e.meldung.p_markierung_id}`);
+
+/** Keeps the newest MAX_COUNTS counts; markings and the order of the outbox stay as they are. */
+function limitCounts(entries: OutboxEntry[]): OutboxEntry[] {
+  let drop = entries.filter(isCount).length - MAX_COUNTS;
+  return drop > 0 ? entries.filter((e) => !(isCount(e) && drop-- > 0)) : entries;
+}
 
 /**
  * Errors after which sending again makes no sense: the Hub understood the marking and refused it (invalid, or the
@@ -54,18 +108,27 @@ const isRightsRefusal = (e: unknown): boolean => e instanceof HubError && e.code
 export class HubSync {
   private readonly now: () => number;
   private readonly random: () => string;
+  private readonly uuid: () => string;
+  /** The Hub said "counting is off" (55000): no further count until the next refresh. Markings are not affected. */
+  private countOff = false;
+  /** Entries the last flush handed in (marking id or run id). */
+  private readonly delivered = new Set<string>();
 
   constructor(
     private readonly o: {
       enabled: () => boolean | Promise<boolean>;
       transport: HubTransport;
       store: KeyValue;
+      /** Whether the profile is linked to a person. Counts are only made for a linked profile. */
+      linked?: () => boolean | Promise<boolean>;
       now?: () => number;
       random?: () => string;
+      uuid?: () => string;
     },
   ) {
     this.now = o.now ?? (() => Date.now());
     this.random = o.random ?? (() => Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2));
+    this.uuid = o.uuid ?? (() => crypto.randomUUID());
   }
 
   private async list(key: string): Promise<OutboxEntry[]> {
@@ -110,12 +173,59 @@ export class HubSync {
       // Not sendable at all (no container id, no reason): say so instead of queueing something the Hub must refuse.
       return { queued: false, sent: false, why: e instanceof Error ? e.message : String(e) };
     }
-    await this.o.store.set(OUTBOX, [...(await this.outbox()), { meldung: m, createdAt: this.now() }]);
+    const entry: OutboxEntry = { art: 'markierung', meldung: m, createdAt: this.now() };
+    await this.o.store.set(OUTBOX, [...(await this.outbox()), entry]);
     const r = await this.flush();
-    return { queued: true, sent: r.left === 0 && r.refused === 0, why: r.lastError };
+    return { queued: true, sent: this.delivered.has(entryId(entry)), why: r.lastError };
   }
 
-  /** Hands in everything waiting in the outbox, oldest first. Stops at the first connection problem. */
+  /**
+   * After a full QA run: per rule the number of elements in the findings goes to the Hub, with the container id and a
+   * new run id. Nothing else: no names, no values, no reasons. Only with the switch on, a linked profile and a full run
+   * (a result limited to changed elements is not counted). Never throws; without a connection the count waits in the
+   * outbox (at most MAX_COUNTS of them).
+   */
+  async zaehlen(input: {
+    container: string | undefined;
+    result: Pick<LintResult, 'allFindings' | 'limitedTo'>;
+    regelstand: string;
+    extensionVersion: string;
+  }): Promise<{ queued: boolean; sent: boolean; why?: string }> {
+    if (!(await this.o.enabled())) return { queued: false, sent: false, why: 'off' };
+    if (!(await (this.o.linked ?? (() => true))())) return { queued: false, sent: false, why: 'not linked' };
+    if (input.result.limitedTo !== undefined) return { queued: false, sent: false, why: 'not a full run' };
+    if (this.countOff) return { queued: false, sent: false, why: 'counting is off in the Hub' };
+    const container = input.container ?? '';
+    if (!/^GTM-[A-Z0-9]+$/.test(container)) return { queued: false, sent: false, why: 'no container id' };
+    const zaehlung = befundZaehlung(input.result.allFindings);
+    // Nothing found: the Hub keeps one row per rule, so an empty count would store nothing.
+    if (!zaehlung.length) return { queued: false, sent: false, why: 'no findings' };
+    const entry: OutboxEntry = {
+      art: 'zaehlung',
+      zaehlung: {
+        p_container: container,
+        p_lauf_id: this.uuid(),
+        p_zaehlung: zaehlung,
+        p_details: { regelstand: input.regelstand, extension_version: input.extensionVersion, modus: 'voll' },
+      },
+      createdAt: this.now(),
+    };
+    await this.o.store.set(OUTBOX, limitCounts([...(await this.outbox()), entry]));
+    const r = await this.flush();
+    return { queued: true, sent: this.delivered.has(entryId(entry)), why: r.lastError };
+  }
+
+  /** On every refresh: counting may be on again in the Hub, and whatever waits is handed in. */
+  async refresh(): Promise<{ sent: number; left: number; refused: number; lastError?: string }> {
+    this.countOff = false;
+    return this.flush();
+  }
+
+  /**
+   * Hands in everything waiting in the outbox, oldest first: markings and counts. Stops at the first connection
+   * problem. A count the Hub refuses because counting is off (55000) is dropped, not repeated, and no further count
+   * is sent until the next refresh; markings go on as before.
+   */
   async flush(): Promise<{ sent: number; left: number; refused: number; lastError?: string }> {
     if (!(await this.o.enabled())) return { sent: 0, left: (await this.outbox()).length, refused: 0 };
     const waiting = await this.outbox();
@@ -124,17 +234,23 @@ export class HubSync {
     let sent = 0;
     let lastError: string | undefined;
     let stopped = false;
+    this.delivered.clear();
     for (const entry of waiting) {
-      if (stopped) {
+      if (stopped || (isCount(entry) && this.countOff)) {
         left.push(entry);
         continue;
       }
+      if (!isCount(entry) && !isMark(entry)) continue; // unreadable entry: nothing to send
       try {
-        await this.o.transport.rpc('agenten_markierung_melden', entry.meldung as unknown as Record<string, unknown>);
+        if (isCount(entry)) await this.o.transport.rpc('agenten_befunde_zaehlen', entry.zaehlung as unknown as Record<string, unknown>);
+        else await this.o.transport.rpc('agenten_markierung_melden', entry.meldung as unknown as Record<string, unknown>);
         sent++;
+        this.delivered.add(entryId(entry));
       } catch (e) {
         lastError = e instanceof Error ? e.message : String(e);
-        if (isRefusal(e) || isRightsRefusal(e)) refused.push({ ...entry, lastError });
+        if (isCount(entry) && isCountOff(e)) this.countOff = true; // dropped
+        else if (isCount(entry) && isRefusal(e)) continue; // the Hub will never take it: dropped, not kept for display
+        else if (isRefusal(e) || isRightsRefusal(e)) refused.push({ ...entry, lastError });
         else {
           left.push({ ...entry, lastError });
           stopped = true;
@@ -165,7 +281,7 @@ export class HubSync {
     }
     // The user's own markings still waiting in the outbox count already, in the order they were made: what I marked
     // stays hidden for me without a connection, and what I took back is visible again.
-    for (const entry of (await this.outbox()).filter((e) => e.meldung.p_container === container)) {
+    for (const entry of (await this.outbox()).filter(isMark).filter((e) => e.meldung.p_container === container)) {
       const m = entry.meldung;
       markings = markings.filter((x) => !(x.art === 'urteil' && x.regel === m.p_regel && m.p_abdruecke.includes(x.abdruck)));
       if (m.p_ergebnis === 'widerlegt') {
@@ -241,6 +357,8 @@ const DEVICE_FUNCTION: Record<string, string> = {
   agenten_ki_regel_vorschlagen: 'agenten_geraet_ki_regel_vorschlagen',
   // Step 7: a container the Hub does not know, proposed for its inventory.
   agenten_container_vorschlagen: 'agenten_geraet_container_vorschlagen',
+  // After a full QA run: per rule only the number of findings (HubSync.zaehlen).
+  agenten_befunde_zaehlen: 'agenten_geraet_befunde_zaehlen',
 };
 
 /**
@@ -403,5 +521,6 @@ export function extensionHub(enabled: () => boolean | Promise<boolean>, config: 
   const raw = rawTransport(config);
   const link = new HubLink({ raw, store: localStore });
   const device = deviceTransport(raw, () => link.password());
-  return { link, device, store: localStore, sync: new HubSync({ enabled, transport: device, store: localStore }) };
+  const linked = async () => (await link.linkedAs()) !== null;
+  return { link, device, store: localStore, sync: new HubSync({ enabled, transport: device, store: localStore, linked }) };
 }
