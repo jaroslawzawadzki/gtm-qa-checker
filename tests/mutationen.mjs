@@ -1,12 +1,16 @@
-// Counter-checks for tests/hub-count.test.mjs: each mutation puts one deliberate fault into the bundled sources
-// (in memory, while bundling; no file is changed) and the test file must then fail. One mutation per promise.
+// Counter-checks: each mutation puts one deliberate fault into the bundled sources (in memory, while bundling; no file
+// is changed) and its test file (field test, default tests/hub-count.test.mjs) must then fail. One mutation per promise.
 // `node tests/run.mjs --mutation-<name>` runs one, `npm run test:gegenproben` runs all (tests/gegenproben.mjs).
 const HUB_SYNC = 'src/shared/hubSync.ts';
+const STELLEN = 'src/qa/stellen.ts';
+const STELLEN_TEST = 'tests/stellen.test.mjs';
 
 export const MUTATIONEN = {
   // Pairs
-  'paare-summe': { file: HUB_SYNC, from: 'sums.set(regel, (sums.get(regel) ?? 0) + Math.max(1, f.entities.length));', to: 'sums.set(regel, Math.max(1, f.entities.length));' },
-  'mindestens-eins': { file: HUB_SYNC, from: '(sums.get(regel) ?? 0) + Math.max(1, f.entities.length)', to: '(sums.get(regel) ?? 0) + f.entities.length' },
+  'paare-summe': { file: HUB_SYNC, from: 'const set = elemente.get(regel) ?? new Set<string>();', to: 'const set = new Set<string>();' },
+  'mindestens-eins': { file: HUB_SYNC, from: 'if (!f.entities.length) set.add(`befund:${f.key}`);', to: '' },
+  // 2026-12-03: per element without duplicates (a rule split per field counts the tag once)
+  'doppelte-elemente': { file: HUB_SYNC, from: 'for (const e of f.entities) set.add(`${e.kind}:${e.id}`);', to: 'for (const e of f.entities) set.add(`${e.kind}:${e.id}:${f.key}`);' },
   'hub-schluessel': { file: HUB_SYNC, from: 'const regel = regelSchluessel(f.rule);', to: "const regel = 'extension.' + f.rule.replace(/^hub:/, '');" },
   // Form of the call
   'geraet-funktion': { file: HUB_SYNC, from: "agenten_befunde_zaehlen: 'agenten_geraet_befunde_zaehlen',", to: '' },
@@ -26,5 +30,18 @@ export const MUTATIONEN = {
   'refresh-ohne-freigabe': { file: HUB_SYNC, from: 'this.countOff = false;\n    return this.flush();', to: 'return this.flush();' },
   // Limit 50
   'grenze-50': { file: HUB_SYNC, from: 'return drop > 0 ? entries.filter((e) => !(isCount(e) && drop-- > 0)) : entries;', to: 'return entries;' },
+  // Exact place of a finding (2026-12-03), tests/stellen.test.mjs
+  'stelle-hub-felder': { test: STELLEN_TEST, file: 'src/qa/hubRules.ts', from: 'stellen: e.treffer.flatMap((x) => hubStellen(snap, refOf(x.tag_id, x.tag), x.felder ?? {})),', to: 'stellen: [],' },
+  'stelle-testcode-wert': { test: STELLEN_TEST, file: STELLEN, from: 'out.push({ ...stelle(snap, entity, str(felder.feld)!, undefined, via), laenge: felder.zeichen });', to: 'out.push(stelle(snap, entity, str(felder.feld)!, String(felder.zeichen), via));' },
+  'stelle-testcode-laenge': { test: STELLEN_TEST, file: STELLEN, from: 'if (TEST_FELD.test(name)) return { laenge: wert.length };', to: '' },
+  'maske-nummer': { test: STELLEN_TEST, file: STELLEN, from: String.raw`.replace(/(^|[^\w])((\+|0)\d[\d\s\-/().]{6,}\d)/g, '$1[number]')`, to: '' },
+  'maske-email': { test: STELLEN_TEST, file: STELLEN, from: ".replace(/[^\\s@<>\"'(),;]+@[^\\s@<>\"'(),;]+\\.[a-z]{2,}/gi, '[e-mail]')", to: '' },
+  'code-nie': { test: STELLEN_TEST, file: STELLEN, from: 'if (CODE_FELD.test(name)) return {};', to: '' },
+  'ursache-uebergeben': { test: STELLEN_TEST, file: STELLEN, from: 'const causes = [...ursache];', to: 'const causes: EntityRef[] = [];' },
+  'ursache-aus-wert': { test: STELLEN_TEST, file: STELLEN, from: 'for (const v of variablenIn(snap, wert))', to: 'for (const v of [] as EntityRef[])' },
+  'abschnitt-tabelle': { test: STELLEN_TEST, file: STELLEN, from: "[/^gaawe$/, /^(eventSettingsTable|eventSettingsVariable|eventParameters)\\b/, 'eventParameters'],", to: '' },
+  'pii-teilung': { test: STELLEN_TEST, file: 'src/qa/rules.ts', from: 'key: `${tag.id}|${l.path}`,', to: 'key: tag.id,' },
+  'kauf-teilung': { test: STELLEN_TEST, file: 'src/qa/sst.ts', from: 'key: `${r.tag.id}|${path}`,', to: 'key: r.tag.id,' },
+  'verfallen-still': { test: STELLEN_TEST, file: 'src/qa/suppress.ts', from: "FELD_REGELN.has(s.rule) && !s.findingKey.includes('|')", to: 'false' },
   'grenze-aelteste': { file: HUB_SYNC, from: 'return drop > 0 ? entries.filter((e) => !(isCount(e) && drop-- > 0)) : entries;', to: 'return drop > 0 ? entries.slice(0, entries.length - drop) : entries;' },
 };

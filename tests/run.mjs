@@ -1,6 +1,7 @@
 // npm test: 1. the Hub rule copy is unchanged (checksums), 2. bundle the QA modules, 3. run the node:test files.
 // node tests/run.mjs --mutation-<name>: bundle with one deliberate fault from tests/mutationen.mjs and run only the
-// count test against it (a counter-check: it must fail). Exit code 3: the mutation no longer matches the source.
+// test file it names (default: the count test) against it (a counter-check: it must fail). Exit code 3: the mutation
+// no longer matches the source.
 import { build } from 'vite';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, rmSync } from 'node:fs';
@@ -43,7 +44,7 @@ if (mutation && !applied) {
   console.error(`mutation ${mutationName}: text not found in ${mutation.file}`);
   process.exit(3);
 }
-const files = mutation ? ['tests/hub-count.test.mjs'] : readdirSync('tests').filter((f) => f.endsWith('.test.mjs')).map((f) => `tests/${f}`);
+const files = mutation ? [mutation.test ?? 'tests/hub-count.test.mjs'] : readdirSync('tests').filter((f) => f.endsWith('.test.mjs')).map((f) => `tests/${f}`);
 const env = mutation ? { ...process.env, QA_BUNDLE: `${outDir}/qa.mjs` } : process.env;
 // A counter-check reports in TAP, so tests/gegenproben.mjs can read which test failed.
 const run = spawnSync(process.execPath, ['--test', ...(mutation ? ['--test-reporter=tap'] : []), ...files], { stdio: 'inherit', env });

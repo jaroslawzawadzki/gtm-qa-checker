@@ -314,6 +314,13 @@ details.finding > button.btn.small { margin-top: 6px; }
 .fix-arrow { color: var(--text-2); }
 .fix-new { font: 600 12px/1.4 ui-monospace, Consolas, monospace; color: #15803d; background: #dcfce7; padding: 1px 6px; border-radius: 4px; }
 .fix-reason { grid-column: 1 / -1; font-size: 11px; color: var(--text-2); }
+.stellen { margin: 6px 0; padding: 7px 10px; background: var(--bg-soft); border: 1px solid var(--bg-muted); border-radius: var(--radius-sm); max-height: 260px; overflow: auto; }
+.stelle { padding: 3px 0; overflow-wrap: anywhere; font-size: 12px; }
+.stelle code { font: 11.5px/1.4 ui-monospace, Consolas, monospace; }
+.stelle-sep { color: var(--text-2); }
+.stelle-link { color: var(--primary); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+.stelle-fehlt { color: #b45309; font-style: italic; }
+.stelle-ursache { color: var(--text-2); padding-left: 12px; }
 .exception-form textarea { font-family: inherit; font-size: 13px; min-height: 54px; }
 .exception-form {
   margin-top: 8px; padding: 10px 12px; background: var(--primary-softer);

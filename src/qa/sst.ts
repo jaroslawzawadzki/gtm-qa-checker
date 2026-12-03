@@ -13,6 +13,7 @@ import { t } from './i18n';
 import { describeSource, param, Resolver, sourceKey } from './resolver';
 import { typeName, type EntityRef, type Finding, type LintContext } from './rules';
 import { normalizeName, paramLeaves, type ParamLeaf } from './semantics';
+import { stelle, type Stelle } from './stellen';
 
 export type Bridge = 'GA4' | 'Data Tag' | 'Inny';
 
@@ -28,6 +29,8 @@ export interface SstRoute {
   userData: string[];
   /** For GA4 event tags: the Google tag the route is inherited from. */
   via?: string;
+  /** Where the server address is configured (the field and its value as configured). */
+  urlStelle?: Stelle;
 }
 
 export interface SstInventory {
@@ -65,6 +68,20 @@ export function analyzeSst(ctx: LintContext): { inventory: SstInventory | null; 
     return `${resolve(domain.value).replace(/\/+$/, '')}${path ? resolve(path) : ''}`;
   };
 
+  /** Where the server address of a tag is configured: in the tag, or in the settings variable it references. */
+  const urlStelleOf = (t: GtmTag): Stelle | undefined => {
+    const isDomain = (l: ParamLeaf) => SERVER_URL_NAMES.has(normalizeName(l.name)) && !!l.value;
+    const own = paramLeaves(t.parameters).find(isDomain);
+    if (own) return stelle(ctx.snap, ref(t), own.path, own.value);
+    for (const l of paramLeaves(t.parameters)) {
+      const refs = Resolver.references(l.value);
+      const v = refs.length === 1 && l.value === `{{${refs[0]}}}` ? ctx.resolver.variable(refs[0]) : undefined;
+      const inVar = v && settingsLeaves(ctx, v.name).find(isDomain);
+      if (v && inVar) return stelle(ctx.snap, ref(v), inVar.path, inVar.value);
+    }
+    return undefined;
+  };
+
   const routes: SstRoute[] = [];
   const googleTagUrl = new Map<string, { url: string | null; tag: GtmTag }>();
 
@@ -72,7 +89,7 @@ export function analyzeSst(ctx: LintContext): { inventory: SstInventory | null; 
     const tagId = resolve(param(tag.parameters, 'tagId') ?? '');
     const url = serverUrl(leavesOf(tag));
     googleTagUrl.set(tagId, { url, tag });
-    if (url) routes.push({ tag: ref(tag), bridge: 'GA4', template: 'Google tag', url, events: ctx.events.get(tag.id) ?? [], fields: ['config'], userData: [] });
+    if (url) routes.push({ tag: ref(tag), bridge: 'GA4', template: 'Google tag', url, events: ctx.events.get(tag.id) ?? [], fields: ['config'], userData: [], urlStelle: urlStelleOf(tag) });
   }
 
   for (const t of ctx.active) {
@@ -99,6 +116,8 @@ export function analyzeSst(ctx: LintContext): { inventory: SstInventory | null; 
         fields,
         userData: leaves.filter((l) => /user_data|email|phone/i.test(l.path)).map((l) => l.name),
         via: own ? undefined : parent?.tag.name,
+        // Inherited route: the address lives in the Google tag.
+        urlStelle: own ? urlStelleOf(t) : parent && urlStelleOf(parent.tag),
       });
       continue;
     }
@@ -114,6 +133,7 @@ export function analyzeSst(ctx: LintContext): { inventory: SstInventory | null; 
       events: eventName ? [resolve(eventName)] : ctx.events.get(t.id) ?? [],
       fields: leaves.filter((l) => l.path.startsWith('custom_data')).map((l) => l.name),
       userData: leaves.filter((l) => l.path.startsWith('user_data')).map((l) => l.name),
+      urlStelle: urlStelleOf(t),
     });
   }
 
@@ -139,6 +159,7 @@ export function analyzeSst(ctx: LintContext): { inventory: SstInventory | null; 
       message: t('sstUrlMismatchMessage'),
       entities: routes.map((r) => r.tag),
       details: hosts.flatMap((h) => [`▸ ${h}`, ...routes.filter((r) => host(r.url) === h).map((r) => `    ${r.tag.name} [${bridgeLabel(r.bridge)}]`)]),
+      stellen: urlStellen(routes),
     });
   }
   const expected = ctx.settings.expectedServerContainerUrl.trim();
@@ -153,12 +174,13 @@ export function analyzeSst(ctx: LintContext): { inventory: SstInventory | null; 
         message: t('sstUrlExpectedMessage', { host: host(expected) }),
         entities: wrong.map((r) => r.tag),
         details: wrong.map((r) => `${r.tag.name}: ${r.url}`),
+        stellen: urlStellen(wrong),
       });
     }
   }
   const insecure = routes.filter((r) => /^http:\/\//i.test(r.url));
   if (insecure.length) {
-    findings.push({ rule: 'sst-http', key: 'sst-http', severity: 'warning', title: t('sstHttpTitle'), message: t('sstHttpMessage'), entities: insecure.map((r) => r.tag), details: insecure.map((r) => `${r.tag.name}: ${r.url}`) });
+    findings.push({ rule: 'sst-http', key: 'sst-http', severity: 'warning', title: t('sstHttpTitle'), message: t('sstHttpMessage'), entities: insecure.map((r) => r.tag), details: insecure.map((r) => `${r.tag.name}: ${r.url}`), stellen: urlStellen(insecure) });
   }
 
   // 2. Google tags / GA4 events bypassing the server.
@@ -201,7 +223,8 @@ export function analyzeSst(ctx: LintContext): { inventory: SstInventory | null; 
       values.set(v, [...(values.get(v) ?? []), r.tag.name]);
     }
     if (values.size > 1) {
-      findings.push({ rule, key: rule, severity, title, message, entities: dataTags.map((r) => r.tag), details: [...values].flatMap(([v, names]) => [`▸ ${v}`, ...names.map((n) => `    ${n}`)]) });
+      findings.push({ rule, key: rule, severity, title, message, entities: dataTags.map((r) => r.tag), details: [...values].flatMap(([v, names]) => [`▸ ${v}`, ...names.map((n) => `    ${n}`)]),
+        stellen: dataTags.map((r) => stelle(ctx.snap, r.tag, key, param(dataTagEntities.get(r.tag.id)!.parameters, key) ?? null)) });
     }
   };
   spread('data_tag_load_script_url', 'data-tag-script', t('dataTagScriptTitle'), t('dataTagScriptMessage'), 'warning');
@@ -218,20 +241,25 @@ export function analyzeSst(ctx: LintContext): { inventory: SstInventory | null; 
       message: t('dataTagEventIdMessage'),
       entities: noEventId.map((r) => r.tag),
       details: noEventId.map((r) => `${r.tag.name} – ${r.events.join(', ')}`),
+      // Missing in the tag; which list it belongs in (event or user data) the container does not say.
+      stellen: noEventId.map((r) => stelle(ctx.snap, r.tag, 'event_id', null)),
     });
   }
   for (const r of dataTags.filter((x) => x.events.some((e) => /purchase/i.test(e)))) {
     const names = new Set(r.fields.map(normalizeName));
     const missing = ['value', 'currency', 'transaction_id'].filter((f) => !names.has(normalizeName(f)));
-    if (missing.length) {
+    // One finding per missing field (key tagId|path, Daniel 2026-12-03), like ga4-pii. Count: one per tag (hubSync).
+    for (const field of missing) {
+      const path = `custom_data[${field}]`;
       findings.push({
         rule: 'data-tag-purchase',
-        key: r.tag.id,
+        key: `${r.tag.id}|${path}`,
         severity: 'warning',
-        title: t('dataTagPurchaseTitle', { fields: missing.join(', ') }),
+        title: t('dataTagPurchaseTitle', { fields: `${field} (${r.tag.name})` }),
         message: t('dataTagPurchaseMessage'),
         entities: [r.tag],
         details: [t('dataTagPurchaseDetail', { name: r.tag.name, fields: r.fields.join(', ') || t('nothing') })],
+        stellen: [stelle(ctx.snap, r.tag, path, null)],
       });
     }
   }
@@ -250,12 +278,14 @@ export function analyzeSst(ctx: LintContext): { inventory: SstInventory | null; 
 
   // 4. event_id must come from one source everywhere (web + server deduplication).
   const eventIdSources = new Map<string, string[]>();
+  const eventIdStellen: Stelle[] = [];
   for (const tag of ctx.active) {
     for (const l of paramLeaves(tag.parameters)) {
       if (normalizeName(l.name) !== 'eventid' || !l.value) continue;
       const src = ctx.resolver.resolveValue(l.value).source;
       const key = sourceKey(src);
       eventIdSources.set(key, [...(eventIdSources.get(key) ?? []), `${tag.name} (${describeSource(src)})`]);
+      eventIdStellen.push(stelle(ctx.snap, ref(tag), l.path, l.value));
     }
   }
   if (eventIdSources.size > 1) {
@@ -267,10 +297,18 @@ export function analyzeSst(ctx: LintContext): { inventory: SstInventory | null; 
       message: t('eventIdSourcesMessage'),
       entities: ctx.active.filter((x) => paramLeaves(x.parameters).some((l) => normalizeName(l.name) === 'eventid')).map(ref),
       details: [...eventIdSources.values()].flatMap((list, i) => [t('eventIdSource', { n: i + 1 }), ...list.map((x) => `    ${x}`)]),
+      stellen: eventIdStellen,
     });
   }
 
   return { inventory: { routes, hosts }, findings };
+}
+
+/** The places of the server address of routes, each once (GA4 events share the one of their Google tag). */
+function urlStellen(routes: SstRoute[]): Stelle[] {
+  const out: Stelle[] = [];
+  for (const s of routes.map((r) => r.urlStelle)) if (s && !out.some((x) => x.entity.kind === s.entity.kind && x.entity.id === s.entity.id && x.feld === s.feld)) out.push(s);
+  return out;
 }
 
 /** Parameters of a Google tag configuration/event settings variable (types gtcs / gtes). */

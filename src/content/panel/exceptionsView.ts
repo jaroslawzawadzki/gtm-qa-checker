@@ -1,6 +1,7 @@
 // Settings section: agency exceptions (AI rules + suppressed QA findings), with JSON export/import.
 import { addAiRule, exportJson, importJson, loadExceptions, removeException } from '../../shared/exceptions';
 import { effectiveAiRules } from '../../shared/hubSyncInstance';
+import { verfallenDurchFeldteilung } from '../../qa/suppress';
 import type { Controller } from '../content';
 import { fmtTime, h } from './dom';
 import { t } from './i18n';
@@ -112,6 +113,8 @@ export function exceptionsSection(ctl: Controller): HTMLElement {
                   'span',
                   { class: 'name small' },
                   s.title,
+                  // Stored for the whole tag before the per-field split: hides nothing any more (kept, not deleted).
+                  verfallenDurchFeldteilung(s) ? h('span', { class: 'badge warn', title: t('feldteilungText'), style: 'margin-left:6px' }, t('feldteilungBadge')) : null,
                   h(
                     'div',
                     { class: 'muted' },
