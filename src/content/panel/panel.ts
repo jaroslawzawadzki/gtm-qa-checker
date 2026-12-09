@@ -16,6 +16,7 @@ import { ReportTab } from './reportTab';
 import { fmtBytes, fmtTime, h, type Child } from './dom';
 import { t } from './i18n';
 import { parseSetupText } from '../../shared/hubSync';
+import type { GtmApiResponse, RuntimeMsg } from '../../shared/messages';
 import { effectiveSettings, hubLink, hubTeam } from '../../shared/hubSyncInstance';
 import { BRAND_MARK_SVG, installFonts, styles } from './styles';
 
@@ -849,6 +850,48 @@ export class Panel {
       }
     });
     void showLink();
+
+    // GTM write access through the official API (service worker, chrome.identity). Step 1: connect and a read-only test.
+    const gtmLine = h('p', { class: 'small' }, '');
+    const gtmConnect = h('button', { class: 'btn small', hidden: true }, t('gtmWriteConnect')) as HTMLButtonElement;
+    const gtmTest = h('button', { class: 'btn small', hidden: true }, t('gtmWriteTest')) as HTMLButtonElement;
+    const gtmDisconnect = h('button', { class: 'btn small', hidden: true }, t('gtmWriteDisconnect')) as HTMLButtonElement;
+    const gtmCall = (m: RuntimeMsg): Promise<GtmApiResponse> =>
+      chrome.runtime.sendMessage(m).then((r: GtmApiResponse | undefined) => r ?? { ok: false, error: 'no answer' });
+    const gtmShow = (r: GtmApiResponse, text?: string): void => {
+      if (!r.ok) {
+        gtmLine.textContent = t('gtmWriteFailed', { why: r.error });
+        return;
+      }
+      gtmLine.textContent = text ?? (r.connected ? t('gtmWriteConnected') : t('gtmWriteNotConnected'));
+      gtmConnect.hidden = !!r.connected;
+      gtmTest.hidden = gtmDisconnect.hidden = !r.connected;
+    };
+    const gtmRun = async (btn: HTMLButtonElement, work: () => Promise<void>): Promise<void> => {
+      btn.disabled = true;
+      try {
+        await work();
+      } catch (e) {
+        gtmLine.textContent = t('gtmWriteFailed', { why: e instanceof Error ? e.message : String(e) });
+      } finally {
+        btn.disabled = false;
+      }
+    };
+    gtmConnect.addEventListener('click', () => void gtmRun(gtmConnect, async () => gtmShow(await gtmCall({ type: 'gtm:connect' }))));
+    gtmDisconnect.addEventListener('click', () => void gtmRun(gtmDisconnect, async () => gtmShow(await gtmCall({ type: 'gtm:disconnect' }))));
+    gtmTest.addEventListener('click', () =>
+      void gtmRun(gtmTest, async () => {
+        const { accountId, containerId } = this.ctl.store.context;
+        if (!accountId || !containerId) {
+          gtmLine.textContent = t('gtmWriteNoContainer');
+          return;
+        }
+        const r = await gtmCall({ type: 'gtm:test', accountId, containerId });
+        gtmShow(r, r.ok ? t('gtmWriteTestOk', { n: r.workspaces?.length ?? 0, names: (r.workspaces ?? []).join(', ') }) : undefined);
+      }),
+    );
+    void gtmCall({ type: 'gtm:status' }).then((r) => gtmShow(r));
+
     const exempt = h('input', { type: 'text', value: s.consentExempt.join(', ') }) as HTMLInputElement;
 
     const language = h(
@@ -937,6 +980,14 @@ export class Panel {
         h('label', {}, t('namingPattern')), naming,
         h('label', {}, t('expectedSgtm')), sgtmUrl,
         h('label', {}, t('consentExempt')), exempt,
+      ),
+      h(
+        'section',
+        {},
+        h('h3', {}, t('gtmWriteTitle')),
+        h('p', { class: 'small muted' }, t('gtmWriteNote')),
+        gtmLine,
+        h('div', { class: 'row' }, gtmConnect, gtmTest, gtmDisconnect),
       ),
       h('section', {}, h('button', { class: 'btn primary', onClick: save }, t('save')), status),
       exceptionsSection(this.ctl),

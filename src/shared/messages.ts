@@ -70,6 +70,32 @@ export function isChannelMsg<T extends ToContentMsg | ToInjectedMsg>(
 // chrome.runtime messages
 export type RuntimeMsg = { type: 'panel:toggle' } | { type: 'ping' } | { type: 'llm:summarize'; input: string }
   /** Review of one Tag Assistant (Preview) event; the answer is JSON (see buildPreviewPrompt). */
-  | { type: 'llm:preview'; input: string };
+  | { type: 'llm:preview'; input: string }
+  /** Official Tag Manager API (write path, step 1: connect and read-only test). */
+  | { type: 'gtm:status' }
+  | { type: 'gtm:connect' }
+  | { type: 'gtm:disconnect' }
+  | { type: 'gtm:test'; accountId: string; containerId: string }
+  /** Step 2: rename elements in the own workspace "QA-Fix …" after the user's approval. Never publishes. */
+  | { type: 'gtm:fixNames'; accountId: string; containerId: string; fixes: GtmNameFix[] };
+
+export interface GtmNameFix {
+  kind: 'tag' | 'trigger' | 'variable';
+  id: string;
+  name: string;
+  suggestion: string;
+}
+
+export interface GtmFixResult {
+  workspaceName: string;
+  workspaceUrl: string;
+  created: boolean;
+  done: { name: string; suggestion: string }[];
+  skipped: { name: string; why: 'notInWorkspace' | 'nameChanged' | 'referencedByName' }[];
+}
+
+export type GtmApiResponse =
+  | { ok: true; connected?: boolean; workspaces?: string[]; fix?: GtmFixResult }
+  | { ok: false; error: string };
 
 export type LlmResponse = { ok: true; text: string; model: string } | { ok: false; error: string };

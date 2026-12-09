@@ -12,8 +12,16 @@ Read this first. It replaces the chat history that stayed on the old laptop.
   `gh release create v<ver> release/gtm-qa-checker-<ver>.zip`.
 - Never commit client data: no container dumps, captures, reports, API keys. Scan staged diffs for `GTM-XXXX`,
   `accounts/<digits>`, `AIza…`, `sk-…` before committing.
-- GTM access is **read-only**: only GET requests, never save/publish in client containers. The user's account has
-  full access to many client containers – be careful.
+- GTM access: **reading** goes through the user's GTM session (GET only, `injected.ts`; never POST there).
+  **Writing** (since 0.6, decided by Jaro 2026-12-07) only through the official Tag Manager API v2 in the service
+  worker (`src/background/gtmApi.ts`, chrome.identity, OAuth client in `manifest.json`, scope `tagmanager.edit.containers`),
+  only after the user's explicit confirmation in the panel, and **only into the own workspace "QA-Fix …"** – never in
+  a colleague's workspace, **never publish** (no publish scope). So far only renames (naming taxonomy) of triggers and
+  tags not used in sequencing; variables are referenced by `{{name}}` and are not renamed until reference updates exist.
+  Claude itself never writes to client containers; tests only on old/test containers the user names. The user's
+  account has full access to many client containers – be careful.
+- Google Cloud project `gtm-qa-checker` (OAuth consent "External", publishing status "Testing", test users = the
+  team's shared accounts; Chrome Extension client for the fixed extension id from the manifest `key`). Not a secret.
 - Never read or print the user's LLM API key (only check presence).
 
 ## Working together with the Tracking Hub: four fixed sentences

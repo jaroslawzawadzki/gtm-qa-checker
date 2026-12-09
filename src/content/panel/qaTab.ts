@@ -7,6 +7,7 @@ import type { Finding, Fix, Severity } from '../../qa/rules';
 import type { Bridge, SstInventory } from '../../qa/sst';
 import { entityIdKey, entityKey } from '../../qa/suppress';
 import { addFeedback, addSuppression, removeException } from '../../shared/exceptions';
+import type { GtmApiResponse, RuntimeMsg } from '../../shared/messages';
 import type { EntityKind, ScopeKey } from '../../shared/types';
 import type { Controller } from '../content';
 import { h } from './dom';
@@ -398,7 +399,74 @@ export class QaTab {
     );
   }
 
-  private renderFixes(fixes: Fix[]): Node {
+  /**
+   * "Fix in GTM": after an explicit confirmation the service worker renames the elements in the own workspace
+   * "QA-Fix …" through the official API. Nothing is published; the user reviews and publishes in GTM.
+   */
+  private renderApply(fixes: Fix[]): Node {
+    const box = h('div', { class: 'fix-apply' });
+    const line = h('p', { class: 'small' });
+    const start = h('button', { class: 'btn small primary' }, t('fixApplyBtn', { n: fixes.length })) as HTMLButtonElement;
+    const confirm = h('button', { class: 'btn small primary' }, t('fixApplyConfirm')) as HTMLButtonElement;
+    const cancel = h('button', { class: 'btn small' }, t('fixApplyCancel')) as HTMLButtonElement;
+    const ask = h(
+      'div',
+      { hidden: true },
+      h('p', { class: 'small' }, t('fixApplyAsk')),
+      h('pre', { class: 'params' }, fixes.map((x) => `${x.entity.name}  →  ${x.suggestion}`).join('\n')),
+      h('div', { class: 'row' }, confirm, cancel),
+    );
+    start.addEventListener('click', () => ((ask.hidden = false), (start.hidden = true), (line.textContent = '')));
+    cancel.addEventListener('click', () => ((ask.hidden = true), (start.hidden = false)));
+    confirm.addEventListener('click', async () => {
+      const { accountId, containerId } = this.ctl.store.context;
+      if (!accountId || !containerId) {
+        line.textContent = t('fixApplyFailed', { why: 'no container' });
+        return;
+      }
+      confirm.disabled = cancel.disabled = true;
+      line.textContent = t('fixApplyRunning');
+      const msg: RuntimeMsg = {
+        type: 'gtm:fixNames',
+        accountId,
+        containerId,
+        fixes: fixes.map((x) => ({ kind: x.entity.kind, id: x.entity.id, name: x.entity.name, suggestion: x.suggestion })),
+      };
+      const r = ((await chrome.runtime.sendMessage(msg).catch((e: unknown) => ({ ok: false, error: String(e) }))) ?? {
+        ok: false,
+        error: 'no answer',
+      }) as GtmApiResponse;
+      confirm.disabled = cancel.disabled = false;
+      ask.hidden = true;
+      if (!r.ok || !r.fix) {
+        const why = r.ok ? 'no result' : r.error;
+        line.textContent =
+          why === 'workspaceLimit' ? t('fixApplyLimit') : why === 'not connected' ? t('fixApplyNotConnected') : t('fixApplyFailed', { why });
+        start.hidden = false;
+        return;
+      }
+      const f = r.fix;
+      line.replaceChildren(
+        t('fixApplyDone', { n: f.done.length, ws: f.workspaceName }),
+        ' ',
+        h('a', { href: f.workspaceUrl, target: '_blank', rel: 'noopener' }, t('fixApplyOpen')),
+        ...f.skipped.map((s) =>
+          h(
+            'div',
+            { class: 'small muted' },
+            t('fixApplySkipped', {
+              name: s.name,
+              why: t(({ notInWorkspace: 'fixWhyNotInWorkspace', nameChanged: 'fixWhyNameChanged', referencedByName: 'fixWhyReferenced' } as const)[s.why]),
+            }),
+          ),
+        ),
+      );
+    });
+    box.append(start, ask, line);
+    return box;
+  }
+
+  private renderFixes(fixes: Fix[], applyInGtm = false): Node {
     const copyBtn = (text: string) => {
       const btn = h('button', { class: 'btn small' }, t('fixCopy')) as HTMLButtonElement;
       btn.addEventListener('click', () =>
@@ -414,6 +482,7 @@ export class QaTab {
       { class: 'fixes' },
       h('div', { class: 'fixes-title' }, '🛠 ', t('fixTitle')),
       h('p', { class: 'small muted' }, t('fixSteps')),
+      applyInGtm ? this.renderApply(fixes) : null,
       ...fixes.slice(0, MAX_DETAILS).map((x) =>
         h(
           'div',
@@ -445,7 +514,9 @@ export class QaTab {
       f.entities.length <= 12
         ? h('div', { class: 'chips' }, ...f.entities.map((e) => h('span', { class: 'chip', title: kindLabel(e.kind) }, e.name)))
         : null,
-      fixes.length ? this.renderFixes(fixes) : details.length ? h('pre', { class: 'params' }, details.join('\n')) : null,
+      // Only renames can be written to GTM so far (naming taxonomy: the suggestion is the complete new name).
+      // Variables are referenced by name ({{…}}): not offered until reference updates are built (see gtmApi.ts).
+      fixes.length ? this.renderFixes(fixes, f.rule === 'naming-taxonomy' && f.key !== 'naming-taxonomy|variable') : details.length ? h('pre', { class: 'params' }, details.join('\n')) : null,
       // No LOCAL "not an error" for Hub rules: the Hub result is binding. With the Hub switch on the marking goes to
       // the Hub as a verdict, so the button is offered for Hub rules too.
       isHubRule(f.rule) && !hubSyncState.on ? null : h('button', { class: 'btn small', onClick: () => ((form.hidden = !form.hidden), form.hidden || form.querySelector('textarea')?.focus()) }, t('notAnError')),

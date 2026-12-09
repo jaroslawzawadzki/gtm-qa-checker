@@ -3,15 +3,18 @@
   "name": "GTM QA Checker",
   "version": "0.5.0",
   "description": "QA linter, version diff, Preview checks and Markdown report generator for Google Tag Manager.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvCa8wR0808yMgp0YjGUBp40dJYZH2ZiRoyTdHQpyjmShSffHVc4vVSnuDuSy4dh3J+uEWm7UvMUbHeAE0fEGMr9vCVomFStI95rZ/BqUpFbOtHtysi+0QbxJDye1w0ChfI4fSrAaJjcU+k6ZY1Z39M7TWwwSBElhJKZikgwE66g+RiCEiH1pzBvTfkB+/U1uvWNueeebGKBxJ9MnjPEvY5j8uaL1LtBgzu89VquMfvaA42pv4orrrFzHBVzgHMterxhAEGUXIlMGiZpi6xcmOm07xcx1v6UnKm+wAX5cXjlRxldgbQ72f90Xix1SQBD0ZEjICPcvAMFkrFXgLtQKoQIDAQAB",
   "permissions": [
-    "storage"
+    "storage",
+    "identity"
   ],
   "host_permissions": [
     "https://tagmanager.google.com/*",
     "https://tagassistant.google.com/*",
     "https://api.openai.com/*",
     "https://api.anthropic.com/*",
-    "https://generativelanguage.googleapis.com/*"
+    "https://generativelanguage.googleapis.com/*",
+    "https://tagmanager.googleapis.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -69,5 +72,11 @@
     "32": "icons/icon-32.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
+  },
+  "oauth2": {
+    "client_id": "308975418904-m0huh8nusu3rolto6jet0pg0p4k53n8r.apps.googleusercontent.com",
+    "scopes": [
+      "https://www.googleapis.com/auth/tagmanager.edit.containers"
+    ]
   }
 }
