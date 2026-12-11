@@ -315,6 +315,94 @@ test('a failed preparation is not kept: the next click starts a new one', async 
   assert.equal((await p.ensure('A')).text, 'OK');
 });
 
+// --- 2026-12-11, Daniel: report prepared in the background, AI only on the click on Create report ----------------
+
+/** prepSteps with AI possible; counts the AI calls. */
+function aiSteps({ fail = false } = {}) {
+  const calls = { summarize: 0 };
+  const steps = prepSteps({
+    aiAvailable: async () => true,
+    summarize: async () => {
+      calls.summarize++;
+      if (fail) throw new Error('limit reached');
+      return 'AI SUMMARY';
+    },
+    build: async (ai, lint) => `REPORT ${lint.counts.critical}/${lint.counts.warning}/${lint.counts.info}${ai ? ` + ${ai}` : ''}`,
+  });
+  return { calls, steps };
+}
+
+test('background preparation never calls the AI, even when it is possible; the report waits for the click', async () => {
+  const { calls, steps } = aiSteps();
+  const r = await qa.prepareReport(fakeCtl(), 'K', steps);
+  assert.equal(calls.summarize, 0, 'no AI call in the background');
+  assert.equal(r.text, 'REPORT 0/0/0');
+  assert.equal(r.aiPossible, true);
+  assert.deepEqual(r.ai, { state: 'without' });
+  // Not linked or Hub sync off: nothing to add on the click.
+  const plain = await qa.prepareReport(fakeCtl(), 'K', prepSteps());
+  assert.equal(plain.aiPossible, false);
+  assert.equal(await qa.addAiSummary(plain, steps), plain);
+});
+
+test('click: the AI summary is added to the prepared report; a failed AI call keeps the prepared text with the reason', async () => {
+  const ok = aiSteps();
+  const base = await qa.prepareReport(fakeCtl(), 'K', ok.steps);
+  const withAi = await qa.addAiSummary(base, ok.steps);
+  assert.equal(ok.calls.summarize, 1);
+  assert.equal(withAi.text, 'REPORT 0/0/0 + AI SUMMARY');
+  assert.deepEqual(withAi.ai, { state: 'with' });
+  assert.equal(withAi.summary, 'AI SUMMARY');
+  const bad = aiSteps({ fail: true });
+  const failed = await qa.addAiSummary(base, bad.steps);
+  assert.equal(failed.text, 'REPORT 0/0/0');
+  assert.deepEqual(failed.ai, { state: 'failed', why: 'limit reached' });
+});
+
+test('one click with AI: not copied at once, the ClipboardItem waits for the AI; one AI call per state, a failed one is retried', async () => {
+  const { calls, steps } = aiSteps();
+  const p = new qa.ReportPreparer((key) => qa.prepareReport(fakeCtl(), key, steps));
+  const now = (r) => r.changes;
+  await p.ensure('K');
+  assert.equal(calls.summarize, 0, 'prepared in the background, no AI yet');
+  assert.equal(p.ready('K', now).text, 'REPORT 0/0/0');
+  assert.equal(p.final('K', now), null, 'with AI possible the prepared text is not copied at once');
+  const click = () => {
+    const ready = p.final('K', now);
+    const c = fakeClipboard();
+    const res = qa.copyOnClick({
+      ready: ready?.text ?? null,
+      build: () => (ready ? Promise.resolve(ready) : p.ensure('K').then((r) => p.withAi('K', r, (b) => qa.addAiSummary(b, steps)))).then((r) => r.text),
+      clipboard: c.clipboard,
+      item: c.item,
+      fallback: () => false,
+    });
+    return { c, res };
+  };
+  const first = click();
+  assert.equal(first.res.path, 'promise');
+  await first.res.done;
+  assert.deepEqual(first.c.log.texts, ['REPORT 0/0/0 + AI SUMMARY']);
+  assert.equal(calls.summarize, 1);
+  // Second click on the same state: copied at once, no second AI call.
+  const second = click();
+  assert.equal(second.res.path, 'ready');
+  await second.res.done;
+  assert.deepEqual(second.c.log.texts, ['REPORT 0/0/0 + AI SUMMARY']);
+  assert.equal(calls.summarize, 1);
+  // Two clicks while the AI runs join one call.
+  const bad = aiSteps({ fail: true });
+  const p2 = new qa.ReportPreparer((key) => qa.prepareReport(fakeCtl(), key, bad.steps));
+  const base = await p2.ensure('K');
+  const enrich = (b) => qa.addAiSummary(b, bad.steps);
+  const [a, b] = await Promise.all([p2.withAi('K', base, enrich), p2.withAi('K', base, enrich)]);
+  assert.equal(bad.calls.summarize, 1, 'joined');
+  assert.equal(a, b);
+  assert.equal(p2.final('K', now), null, 'a failed AI step is not kept');
+  await p2.withAi('K', base, enrich);
+  assert.equal(bad.calls.summarize, 2, 'the next click asks again');
+});
+
 test('Copy to clipboard: the clipboard is called within the click, before anything is awaited; fallback only on refusal', async () => {
   let written = null;
   const pending = qa.copyNow('REPORT', { writeText: (text) => ((written = text), Promise.resolve()) }, () => false);
