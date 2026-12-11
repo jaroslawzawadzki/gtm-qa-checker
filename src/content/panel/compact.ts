@@ -102,7 +102,13 @@ export interface PrepareSteps {
   onProgress(stage: 'diff' | 'qa', p: Progress): void;
   /** Message when there is nothing to report. */
   nothing: string;
+  /** Hub sync on and this profile linked. Only asked here, the AI itself is not called in the preparation. */
   aiAvailable(): Promise<boolean>;
+  build(aiSummary: string, lint: LintResult, diff: DiffResult): Promise<string>;
+}
+
+/** The AI step of the click on Create report. */
+export interface AiSteps {
   summarize(lint: LintResult, diff: DiffResult): Promise<string>;
   build(aiSummary: string, lint: LintResult, diff: DiffResult): Promise<string>;
 }
@@ -118,15 +124,19 @@ export interface PreparedReport {
   text: string;
   summary: string;
   ai: AiOutcome;
+  /** AI summary possible (Hub sync on, profile linked): then the click adds it before copying. */
+  aiPossible: boolean;
   /** changeSet() of the diff the report was built from. */
   changes: string;
 }
 
 /**
  * Prepares "Create report": the user's changes (unsaved workspace changes, else the latest publication), QA on the
- * changed elements for the report, the AI summary when available, and the report text. It copies nothing and never
- * touches the Checker's result or ctl.lastDiff (Daniel 2026-12-11: after the report the Checker showed 0/0/0 instead
- * of 16 warnings and 7 infos), so it can run in the background after every Check container.
+ * changed elements for the report, and the report text without AI. It copies nothing and never touches the Checker's
+ * result or ctl.lastDiff (Daniel 2026-12-11: after the report the Checker showed 0/0/0 instead of 16 warnings and 7
+ * infos), so it can run in the background after every Check container.
+ * The AI summary is never requested here (Daniel 2026-12-11: AI only on the click on Create report, because every
+ * call counts against the Hub's daily limit); addAiSummary does it on the click.
  */
 export async function prepareReport(ctl: ReportCtl, key: string, s: PrepareSteps): Promise<PreparedReport> {
   let request: DiffRequest | null = null;
@@ -147,8 +157,23 @@ export async function prepareReport(ctl: ReportCtl, key: string, s: PrepareSteps
   const scope = diff?.plan.target.scope;
   if (!diff || !request || !scope) throw new Error(s.nothing);
   const lint = await ctl.checkForReport({ scope, onlyChangedIn: diff.entities.length ? diff : undefined }, (p) => s.onProgress('qa', p));
-  const res = await withAiSummary({ aiAvailable: s.aiAvailable, summarize: () => s.summarize(lint, diff), build: (summary) => s.build(summary, lint, diff) });
-  return { key, request, diff, lint, ...res, changes: changeSet(diff) };
+  const aiPossible = await s.aiAvailable().catch(() => false);
+  const text = await s.build('', lint, diff);
+  return { key, request, diff, lint, text, summary: '', ai: { state: 'without' }, aiPossible, changes: changeSet(diff) };
+}
+
+/**
+ * The click on Create report: the AI summary for a prepared report, when it is possible. Without AI the prepared
+ * report comes back as it is. When the AI call fails the prepared text stays, with the reason for the status line.
+ */
+export async function addAiSummary(r: PreparedReport, s: AiSteps): Promise<PreparedReport> {
+  if (!r.aiPossible) return r;
+  const res = await withAiSummary({
+    aiAvailable: async () => true,
+    summarize: () => s.summarize(r.lint, r.diff),
+    build: (summary) => (summary ? s.build(summary, r.lint, r.diff) : Promise.resolve(r.text)),
+  });
+  return { ...r, ...res };
 }
 
 /** The state a prepared report belongs to. A new Checker result (new check, changed exceptions) gets a new `check`. */
@@ -173,14 +198,23 @@ export function changeSet(diff: Pick<DiffResult, 'plan' | 'entities'>): string {
  * Keeps the one report prepared for the current state. `ensure` starts (or joins) the preparation for a key;
  * `ready` hands out the finished report only while its key and its change set are still the current ones.
  */
+interface PrepEntry {
+  key: string;
+  promise: Promise<PreparedReport>;
+  done: PreparedReport | null;
+  /** The AI step of the click for this state, running or done; a failed one is not kept. */
+  ai: Promise<PreparedReport> | null;
+  aiDone: PreparedReport | null;
+}
+
 export class ReportPreparer {
-  private current: { key: string; promise: Promise<PreparedReport>; done: PreparedReport | null } | null = null;
+  private current: PrepEntry | null = null;
 
   constructor(private readonly run: (key: string) => Promise<PreparedReport>) {}
 
   ensure(key: string): Promise<PreparedReport> {
     if (this.current?.key === key) return this.current.promise;
-    const entry: { key: string; promise: Promise<PreparedReport>; done: PreparedReport | null } = { key, promise: Promise.resolve(null as never), done: null };
+    const entry: PrepEntry = { key, promise: Promise.resolve(null as never), done: null, ai: null, aiDone: null };
     entry.promise = this.run(key).then(
       (r) => {
         if (this.current === entry) entry.done = r;
@@ -219,6 +253,42 @@ export class ReportPreparer {
       return null;
     }
     return done;
+  }
+
+  /**
+   * The report the click can copy at once: the prepared one when no AI summary is possible, else only the one that
+   * already has its AI step done. Null = the click has to wait (ClipboardItem path).
+   */
+  final(key: string, changesNow: (r: PreparedReport) => string): PreparedReport | null {
+    const base = this.ready(key, changesNow);
+    if (!base) return null;
+    if (!base.aiPossible) return base;
+    return this.current?.aiDone ?? null;
+  }
+
+  /**
+   * Adds the AI summary to the prepared report of `key`, once per state: a second click joins the running call or
+   * gets its result. A failed AI step (limit, no connection) is not kept, the next click asks again.
+   */
+  withAi(key: string, base: PreparedReport, enrich: (r: PreparedReport) => Promise<PreparedReport>): Promise<PreparedReport> {
+    const entry = this.current?.key === key ? this.current : null;
+    if (!entry) return enrich(base);
+    if (entry.ai) return entry.ai;
+    const forget = () => {
+      if (this.current === entry) entry.ai = null;
+    };
+    entry.ai = enrich(base).then(
+      (r) => {
+        if (r.ai.state === 'failed') forget();
+        else if (this.current === entry) entry.aiDone = r;
+        return r;
+      },
+      (e: unknown) => {
+        forget();
+        throw e;
+      },
+    );
+    return entry.ai;
   }
 
   invalidate(): void {

@@ -48,6 +48,11 @@ export const MUTATIONEN = {
   'bericht-cache-ohne-aenderungen': { file: KOMPAKT, from: 'if (now !== done.changes) {', to: 'if (false) {', test: KOMPAKT_TEST },
   'bericht-cache-ohne-neustart': { file: KOMPAKT, from: 'if (this.current?.key === key) return this.current.promise;', to: 'if (this.current) return this.current.promise;', test: KOMPAKT_TEST },
   'bericht-ueberschreibt-diff': { file: KOMPAKT, from: 'diff = await ctl.diffForReport(request, onDiff);', to: 'diff = await (ctl as any).runDiff(request, onDiff);', test: KOMPAKT_TEST },
+  // Daniel 2026-12-11: report prepared in the background, AI only on the click
+  'ki-im-hintergrund': { file: KOMPAKT, from: "const text = await s.build('', lint, diff);", to: 'const text = await s.build(await (s as any).summarize(lint, diff), lint, diff);', test: KOMPAKT_TEST },
+  'ki-sofort-kopiert': { file: KOMPAKT, from: 'if (!base.aiPossible) return base;', to: 'return base;', test: KOMPAKT_TEST },
+  'ki-doppelt': { file: KOMPAKT, from: 'if (entry.ai) return entry.ai;', to: '', test: KOMPAKT_TEST },
+  'ki-fehler-gemerkt': { file: KOMPAKT, from: "if (r.ai.state === 'failed') forget();", to: "if (false) forget();", test: KOMPAKT_TEST },
   // Test build with auto-reload (2026-12-11): never in the default build or the package
   'testfassung-standard': { file: 'build.config.mjs', from: "env.TESTFASSUNG === '1'", to: 'true', test: 'tests/testfassung.test.mjs' },
   // AI through the Hub (2026-12-11): form of the call, cleaning, the three messages

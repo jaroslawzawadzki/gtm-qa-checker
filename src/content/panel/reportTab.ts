@@ -11,7 +11,7 @@ import { loadSettings } from '../../shared/storage';
 import type { DiffResult } from '../../diff/diffEngine';
 import type { Controller } from '../content';
 import type { Progress } from '../loader';
-import { changeSet, copyNow, copyOnClick, prepareReport, ReportPreparer, reportButtonAfter, reportKey, type PreparedReport, type ReportButtonMode } from './compact';
+import { addAiSummary, changeSet, copyNow, copyOnClick, prepareReport, ReportPreparer, reportButtonAfter, reportKey, type PreparedReport, type ReportButtonMode } from './compact';
 import { h } from './dom';
 import { t } from './i18n';
 
@@ -89,7 +89,7 @@ export class ReportTab {
       .finally(() => this.setHint(false));
   }
 
-  /** Builds the report for `key`: diff, QA for the report, AI summary, text. Copies nothing, shows nothing. */
+  /** Builds the report for `key`: diff, QA for the report, text without AI. Copies nothing, shows nothing, calls no AI. */
   private prepareNow(key: string): Promise<PreparedReport> {
     const { store } = this.ctl;
     const workspaceId = store.context.workspaceId ?? null;
@@ -106,6 +106,13 @@ export class ReportTab {
       onProgress: progress,
       nothing: t('qrNothing'),
       aiAvailable: async () => (await loadSettings()).hubSync === true && !!(await hubLink.linkedAs()),
+      build: (summary, lint, diff) => this.buildText(diff, lint, summary),
+    });
+  }
+
+  /** The AI step of the click: the summary through the Hub, then the text with it (Daniel 2026-12-11: AI only on the click). */
+  private addAi(r: PreparedReport): Promise<PreparedReport> {
+    return addAiSummary(r, {
       summarize: (lint, diff) => {
         if (this.waiting) this.setStatus(t('summarizing'));
         return this.requestSummary(this.payloadJson(diff, lint));
@@ -126,8 +133,9 @@ export class ReportTab {
     }
     const key = this.stateKey();
     // The change set is recomputed from the store (no network): changed data in GTM makes the prepared report stale.
-    const ready = this.preparer.ready(key, (r) => changeSet(computeDiff(r.request, this.ctl.store)));
-    const entry = ready ? Promise.resolve(ready) : this.preparer.ensure(key);
+    // Ready at once only without AI, or when this state's AI step is already done; otherwise the click waits for it.
+    const ready = this.preparer.final(key, (r) => changeSet(computeDiff(r.request, this.ctl.store)));
+    const entry = ready ? Promise.resolve(ready) : this.preparer.ensure(key).then((r) => this.preparer.withAi(key, r, (b) => this.addAi(b)));
     const res = copyOnClick({
       ready: ready?.text ?? null,
       build: () => entry.then((r) => r.text),
