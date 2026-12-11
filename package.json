@@ -18,8 +18,5 @@
     "@types/chrome": "^0.0.270",
     "typescript": "^5.5.4",
     "vite": "^5.4.8"
-  },
-  "dependencies": {
-    "@anthropic-ai/sdk": "^0.133.0"
   }
 }

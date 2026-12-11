@@ -1,28 +1,21 @@
-// Builds the sanitized JSON sent to the LLM: metadata and parameter structure only.
-// Custom HTML / Custom JS code, secrets and e-mail addresses never leave the browser.
+// Builds the sanitized JSON sent to the AI of the Tracking Hub: metadata and parameter structure only.
+// The cleaning is the Hub's own file (src/hub/ki-bereinigung.mjs, via hub:sync), so the extension and the Hub remove the
+// same things: Custom HTML / Custom JS code, secrets, personal fields, e-mail addresses, phone numbers, URL queries.
 import type { DiffResult, FieldChange } from '../diff/diffEngine';
 import type { LintResult } from '../qa/linter';
 import type { GtmContext } from '../shared/types';
+import { bereinigeText, bereinigeWert } from '../hub/ki-bereinigung.mjs';
 
 const MAX_VALUE = 160;
 const MAX_DETAILS = 6;
-const CODE_FIELD = /(^|\.)(html|javascript|code|script)$/i;
-const SECRET_FIELD = /api[_-]?key|token|secret|password|passwd|auth/i;
-const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
-const CODE_TEXT = /<script|<\/?[a-z]+[\s>]|function\s*\(|=>|document\.|window\./i;
 
 export function sanitizeText(text: string): string {
-  return text
-    .replace(/Custom JS \([^)]*…\)/g, 'Custom JS')
-    .replace(EMAIL, '[email]')
-    .slice(0, 400);
+  return bereinigeText(text.replace(/Custom JS \([^)]*…\)/g, 'Custom JS')).slice(0, 400);
 }
 
 function sanitizeValue(field: string, value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
-  if (CODE_FIELD.test(field) || CODE_TEXT.test(value)) return `[code removed – ${value.length} chars]`;
-  if (SECRET_FIELD.test(field)) return '[hidden]';
-  const clean = value.replace(EMAIL, '[email]');
+  const clean = bereinigeWert(field, value);
   return clean.length > MAX_VALUE ? `${clean.slice(0, MAX_VALUE)}…` : clean;
 }
 

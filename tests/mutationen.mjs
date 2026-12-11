@@ -5,7 +5,17 @@ const HUB_SYNC = 'src/shared/hubSync.ts';
 const STELLEN = 'src/qa/stellen.ts';
 const STELLEN_TEST = 'tests/stellen.test.mjs';
 
+const KI = 'src/llm/providers.ts';
+const KI_TEST = 'tests/hub-ki.test.mjs';
+
 export const MUTATIONEN = {
+  // AI through the Hub (2026-12-11): form of the call, cleaning, the three messages
+  'ki-kennwort': { file: KI, from: 'Authorization: `Bearer ${hub.password}`', to: 'Authorization: `Bearer`', test: KI_TEST },
+  'ki-bereinigung': { file: KI, from: 'inhalt: bereinigeText(user)', to: 'inhalt: user', test: KI_TEST },
+  'ki-aus': { file: KI, from: "if (res.status === 403) throw new Error(t('aiOff'));", to: '', test: KI_TEST },
+  'ki-gekoppelt': { file: KI, from: "if (res.status === 401) throw new Error(t('notLinked'));", to: '', test: KI_TEST },
+  'ki-limit': { file: KI, from: "if (res.status === 429) throw new Error(t('limit'));", to: '', test: KI_TEST },
+  'ki-ohne-kopplung': { file: KI, from: "if (!hub) throw new Error(t('notLinked'));", to: "if (!hub) hub = { url: '', password: '' };", test: KI_TEST },
   // Pairs
   'paare-summe': { file: HUB_SYNC, from: 'const set = elemente.get(regel) ?? new Set<string>();', to: 'const set = new Set<string>();' },
   'mindestens-eins': { file: HUB_SYNC, from: 'if (!f.entities.length) set.add(`befund:${f.key}`);', to: '' },

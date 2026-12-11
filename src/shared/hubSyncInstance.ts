@@ -26,7 +26,18 @@ export const hubLink = hub.link;
 /** Team settings and team AI rules from the Hub (same switch as the markings: hubSync, default off). */
 export const hubTeam = new HubTeamStore({ enabled: async () => (await loadSettings()).hubSync === true, transport: hub.device, store: hub.store });
 
-/** The settings the checks run with: the team's values from the Hub where it has them, the person's own otherwise. */
+/**
+ * What an AI call through the Hub needs: the Hub address and the device password of the link. null without the Hub
+ * switch, without a Hub address or without a link. The password never leaves the service worker except to the Hub.
+ */
+export async function hubAiAccess(): Promise<{ url: string; password: string } | null> {
+  const s = await loadSettings();
+  if (!s.hubSync || !s.hubUrl) return null;
+  const password = await hubLink.password();
+  return password ? { url: s.hubUrl, password } : null;
+}
+
+/** The settings the checks run with:the team's values from the Hub where it has them, the person's own otherwise. */
 export async function effectiveSettings(): Promise<MergedSettings> {
   return mergeSettings(await loadSettings(), await hubTeam.team());
 }

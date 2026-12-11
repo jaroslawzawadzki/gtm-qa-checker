@@ -3,7 +3,6 @@ import { buildLlmPayload } from '../../llm/payload';
 import { buildReport, DEFAULT_REPORT_OPTIONS, type ReportOptions } from '../../report/markdown';
 import { effectiveSettings, teachAi } from '../../shared/hubSyncInstance';
 import type { LlmResponse, RuntimeMsg } from '../../shared/messages';
-import { loadSettings } from '../../shared/storage';
 import type { DiffResult } from '../../diff/diffEngine';
 import type { Controller } from '../content';
 import type { Progress } from '../loader';
@@ -170,11 +169,10 @@ export class ReportTab {
     return JSON.stringify(buildLlmPayload(store.context, lastDiff, lastLint, store.templates), null, 1);
   }
 
-  /** Asks the configured LLM (via the service worker) for a business summary, then rebuilds the report. */
+  /** Asks the AI of the Tracking Hub (via the service worker) for a business summary, then rebuilds the report. */
   private async summarize(button: HTMLButtonElement): Promise<void> {
     button.disabled = true;
-    const settings = await loadSettings();
-    this.setStatus(t('summarizing', { provider: settings.llmProvider, model: settings.llmModel }));
+    this.setStatus(t('summarizing'));
     try {
       const response: LlmResponse = await chrome.runtime.sendMessage({ type: 'llm:summarize', input: this.payloadJson() } satisfies RuntimeMsg);
       if (!response?.ok) throw new Error(response?.error ?? t('noSwResponse'));

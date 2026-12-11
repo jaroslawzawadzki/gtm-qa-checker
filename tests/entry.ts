@@ -13,4 +13,6 @@ export { HubSync, HubError, HubLink, rawTransport, deviceTransport, approvedRule
 export { HubTeamStore, mergeSettings, mergeAiRules } from '../src/shared/hubTeam';
 export { regelSchluessel, abdrueckeAus, meldung } from '../src/hub/markierungen.mjs';
 export { setLang } from '../src/i18n';
+export { complete as hubAiComplete } from '../src/llm/providers';
+export { sanitizeText } from '../src/llm/payload';
 export { CONTAINER_REGELN, wendeAn, regelNachSchluessel, regelstand, vorlagenName } from '../src/hub/container-regeln.mjs';

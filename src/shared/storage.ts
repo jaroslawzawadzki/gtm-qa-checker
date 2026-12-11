@@ -2,14 +2,9 @@
 import type { Lang } from '../i18n';
 import { FESTE_LISTEN } from '../hub/container-regeln.mjs';
 
-export type LlmProvider = 'openai' | 'anthropic' | 'gemini';
-
 export interface Settings {
-  /** UI, report and AI summary language. */
+  /** UI, report and AI summary language. AI itself runs through the Tracking Hub (src/llm/providers.ts). */
   language: Lang;
-  llmProvider: LlmProvider;
-  llmModel: string;
-  apiKey: string;
   /** Optional extra naming rule for tags/triggers/variables, as a RegExp source. */
   namingPattern: string;
   /** Expected server_container_url for server-side tagging; empty = only check consistency. */
@@ -40,17 +35,8 @@ export interface Settings {
   };
 }
 
-export const DEFAULT_MODELS: Record<LlmProvider, string> = {
-  openai: 'gpt-4o-mini',
-  anthropic: 'claude-opus-5-5',
-  gemini: 'gemini-2.5-flash',
-};
-
 export const DEFAULT_SETTINGS: Settings = {
   language: 'en',
-  llmProvider: 'anthropic',
-  llmModel: DEFAULT_MODELS.anthropic,
-  apiKey: '',
   // Empty = naming check disabled until the agency sets its convention.
   namingPattern: '',
   expectedServerContainerUrl: '',
@@ -73,13 +59,28 @@ export const DEFAULT_SETTINGS: Settings = {
 
 const KEY = 'settings';
 
+/** Settings of versions before 0.6, when every person entered an own AI provider, model and key. AI runs through the Hub now. */
+const LEGACY_AI_KEYS = ['llmProvider', 'llmModel', 'apiKey'] as const;
+
 export async function loadSettings(): Promise<Settings> {
-  const stored = (await chrome.storage.local.get(KEY))[KEY] as Partial<Settings> | undefined;
+  const stored = { ...((await chrome.storage.local.get(KEY))[KEY] as Record<string, unknown> | undefined) } as Partial<Settings> & Record<string, unknown>;
+  // A stored key of an older version is never handed on, not even inside the settings object.
+  for (const k of LEGACY_AI_KEYS) delete stored[k];
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
     financialKeywords: { ...DEFAULT_SETTINGS.financialKeywords, ...stored?.financialKeywords },
   };
+}
+
+/** Deletes the AI provider, model and key an older version stored (once, on install and update). Returns whether any was there. */
+export async function purgeLegacyAiSettings(): Promise<boolean> {
+  const stored = (await chrome.storage.local.get(KEY))[KEY] as Record<string, unknown> | undefined;
+  if (!stored || !LEGACY_AI_KEYS.some((k) => k in stored)) return false;
+  const rest = { ...stored };
+  for (const k of LEGACY_AI_KEYS) delete rest[k];
+  await chrome.storage.local.set({ [KEY]: rest });
+  return true;
 }
 
 export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {

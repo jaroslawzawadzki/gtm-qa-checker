@@ -52,8 +52,8 @@ test('team settings: the team value where the Hub has one, own additions stay an
   // Lists: team entries plus own additions; the additions are "only mine".
   assert.deepEqual([m.settings.consentExempt, m.onlyMine.consentExempt, m.origin.consentExempt], [['FAST', 'Hausinternes Tool'], ['Hausinternes Tool'], 'team+mine']);
   assert.deepEqual([m.settings.financialKeywords.gross, m.onlyMine.financialKeywords.gross], [['brutto', 'gesamt'], ['gesamt']]);
-  // Nothing else is touched: language, AI provider, the Hub switch itself stay local.
-  assert.deepEqual([m.settings.language, m.settings.llmProvider, m.settings.hubSync], [mine.language, mine.llmProvider, mine.hubSync]);
+  // Nothing else is touched: language, the Preview AI switch, the Hub switch itself stay local.
+  assert.deepEqual([m.settings.language, m.settings.previewAutoAi, m.settings.hubSync], [mine.language, mine.previewAutoAi, mine.hubSync]);
   // The local settings object is not changed.
   assert.equal(mine.namingPattern, '^mine - ');
 });

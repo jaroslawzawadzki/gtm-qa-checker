@@ -9,9 +9,7 @@
   "host_permissions": [
     "https://tagmanager.google.com/*",
     "https://tagassistant.google.com/*",
-    "https://api.openai.com/*",
-    "https://api.anthropic.com/*",
-    "https://generativelanguage.googleapis.com/*"
+    "https://hub-db.smarketer.de/*"
   ],
   "background": {
     "service_worker": "background.js"
