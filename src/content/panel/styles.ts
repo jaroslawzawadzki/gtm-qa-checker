@@ -350,13 +350,10 @@ ol.top { list-style: none; margin: 8px 0 0; padding: 0; }
 ol.top li + li { margin-top: 4px; }
 .top-item {
   display: block; width: 100%; text-align: left; cursor: pointer; font: inherit; color: var(--text);
-  background: var(--bg); border: 1px solid var(--border); border-left: 3px solid var(--border-strong);
+  background: var(--bg); border: 1px solid var(--border);
   border-radius: var(--radius-sm); padding: 7px 10px; transition: background .12s ease, border-color .12s ease;
 }
 .top-item:hover { background: var(--primary-softer); }
-.top-item.critical { border-left-color: var(--crit-line); }
-.top-item.warning { border-left-color: var(--warn-line); }
-.top-item.info { border-left-color: var(--info-line); }
 .top-what { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .top-title { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top-el { font-size: 12.5px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }

@@ -227,9 +227,7 @@ export const KARTE_CSS = /* css */ `
 .vk .vk-status.ok { color: #047857; }
 .vk .vk-status.err { color: #b91c1c; }
 /* Open row of the panel's short list: same edge, radius, padding and name type as the closed rows next to it. */
-.vk.kompakt { width: auto; padding: 9px 10px 10px; box-shadow: none; border: 1px solid #e4dcef; border-left: 3px solid #f59e0b; border-radius: 6px; background: #faf7fd; font-size: 12.5px; }
-.vk.kompakt.critical { border-left-color: #ef4444; }
-.vk.kompakt.info { border-left-color: #46b5fc; }
+.vk.kompakt { width: auto; padding: 9px 10px 10px; box-shadow: none; border: 1px solid #e4dcef; border-radius: 6px; background: #faf7fd; font-size: 12.5px; }
 .vk.kompakt .vk-zeile { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .vk.kompakt .vk-el { font-size: 12.5px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .vk.kompakt .vk-titel { margin-top: 3px; font-size: 12.5px; font-weight: 400; color: #374151; }

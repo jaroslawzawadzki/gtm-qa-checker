@@ -18,6 +18,7 @@ import { ordneVorschlaege, type VorschlagKarte } from '../vorschlagAnzeige';
 import { KARTE_CSS, type KartenAktionen } from '../vorschlagKarte';
 import { kartenAktionen } from '../vorschlagAktionen';
 import { ReportTab } from './reportTab';
+import { tabNachTaste, tabStop } from './tabTasten';
 import { fmtBytes, fmtTime, h, type Child } from './dom';
 import { t } from './i18n';
 import { parseSetupText } from '../../shared/hubSync';
@@ -459,12 +460,13 @@ ol.top .vk.kompakt { width: 100%; }
     if (!this.panel.hidden) this.renderTab();
   }
 
-  private renderNav(): void {
-    // The buttons are rebuilt: a tab that had the focus gives it to the selected tab, not to the page body.
-    const hadFocus = !!this.root.activeElement && this.nav.contains(this.root.activeElement);
+  private renderNav(fokus = false): void {
+    // The buttons are rebuilt: a tab that had the focus gives it to the selected tab, not to the page body. A click or
+    // an arrow key on a tab always focuses the selected tab (fokus), also when the click itself gave no focus.
+    const hadFocus = fokus || (!!this.root.activeElement && this.nav.contains(this.root.activeElement));
     const select = (id: TabId) => {
       this.tab = id;
-      this.renderNav();
+      this.renderNav(true);
       this.renderTab();
     };
     this.nav.replaceChildren(
@@ -475,12 +477,13 @@ ol.top .vk.kompakt { width: 100%; }
             role: 'tab',
             'aria-selected': String(tab.id === this.tab),
             // One tab stop for the tab list; Left / Right switch the tab (WAI-ARIA tabs pattern).
-            tabindex: tab.id === this.tab ? '0' : '-1',
+            tabindex: tabStop(tab.id === this.tab),
             onClick: () => select(tab.id),
             onKeydown: (e: KeyboardEvent) => {
-              if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+              const ziel = tabNachTaste(i, e.key, TABS.length);
+              if (ziel === null) return;
               e.preventDefault();
-              select(TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length].id);
+              select(TABS[ziel].id);
             },
           },
           t(tab.label),

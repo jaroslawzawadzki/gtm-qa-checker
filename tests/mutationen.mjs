@@ -84,6 +84,17 @@ export const MUTATIONEN = {
   'detail-fix-fremd': { file: DETAIL, from: 'x.entity.kind === kind && x.entity.id === id && ', to: '', test: DETAIL_TEST },
   'detail-naming-farbe': { file: DETAIL, from: "return naming ? 'info' : f.severity;", to: 'return f.severity;', test: DETAIL_TEST },
   'detail-liste-als-element': { file: DETAIL, from: String.raw`(tags|triggers|variables)\/(\d+)(?:[/?]|$)/`, to: String.raw`(tags|triggers|variables)\/?(\d*)/`, test: DETAIL_TEST },
+  // Opened from a list (Cowork test 2026-12-11): the element by its name in the view
+  'detail-nur-adresse': { file: DETAIL, from: 'if (!name || !snap) return route;', to: 'return route;', test: DETAIL_TEST },
+  'detail-name-mehrdeutig': { file: DETAIL, from: 'return treffer.length === 1 ? treffer[0] : null;', to: 'return treffer[0] ?? null;', test: DETAIL_TEST },
+  'detail-liste-egal': { file: DETAIL, from: 'filter((k) => !liste || KIND_LISTE[k] === liste)', to: 'filter(() => true)', test: DETAIL_TEST },
+  'detail-adresse-gegen-ansicht': { file: DETAIL, from: 'if (bekannt === undefined || nameNorm(bekannt) === name) return route;', to: 'return route;', test: DETAIL_TEST },
+  // Panel tab keys and the test build reload (Cowork test 2026-12-11)
+  'tasten-kein-umlauf': { file: 'src/content/panel/tabTasten.ts', from: "if (key === 'ArrowRight') return (i + 1) % anzahl;", to: "if (key === 'ArrowRight') return Math.min(i + 1, anzahl - 1);", test: 'tests/panel-tasten.test.mjs' },
+  'tasten-links-fehlt': { file: 'src/content/panel/tabTasten.ts', from: "if (key === 'ArrowLeft') return (i + anzahl - 1) % anzahl;", to: '', test: 'tests/panel-tasten.test.mjs' },
+  'tasten-alle-tabstopps': { file: 'src/content/panel/tabTasten.ts', from: "return ausgewaehlt ? '0' : '-1';", to: "return '0';", test: 'tests/panel-tasten.test.mjs' },
+  'neuladen-trotz-ansicht': { file: 'src/content/testReload.ts', from: "return offeneAnsichten === 0 ? 'neu_laden' : 'hinweis';", to: "return 'neu_laden';", test: 'tests/panel-tasten.test.mjs' },
+  'detail-leerzeichen': { file: DETAIL, from: "s.replace(/\\s+/g, ' ').trim()", to: 's', test: DETAIL_TEST },
   // Compact panel (2026-12-11): top five, fix line, team fields, Create report with and without AI
   'kompakt-reihenfolge': { file: KOMPAKT, from: 'ORDER[a.f.severity] - ORDER[b.f.severity] || a.i - b.i', to: 'a.i - b.i', test: KOMPAKT_TEST },
   'kompakt-fix-fremd': { file: KOMPAKT, from: 'x.suggestion.trim() && f.entities.some(', to: 'x.suggestion.trim() || f.entities.some(', test: KOMPAKT_TEST },

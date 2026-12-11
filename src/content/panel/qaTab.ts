@@ -108,8 +108,14 @@ export class QaTab {
               this.summaryBox.querySelector<HTMLElement>(`.vk.kompakt[data-vorschlag="${k.vorschlag.vorschlag_id}"]`)?.focus();
             },
           },
-          h('span', { class: 'sr-only' }, `${severityBadge(k.stufe)}: `),
-          h('span', { class: 'top-el' }, k.vorschlag.element.name || k.vorschlag.element.id),
+          // Stage: the coloured dot before the name (no side stripe, Daniel 2026-12-11) and the word for screen readers.
+          h(
+            'span',
+            { class: 'top-what' },
+            h('span', { class: `sev-dot ${k.stufe}`, 'aria-hidden': 'true' }),
+            h('span', { class: 'sr-only' }, `${severityBadge(k.stufe)}: `),
+            h('span', { class: 'top-el' }, k.vorschlag.element.name || k.vorschlag.element.id),
+          ),
           etikettElement(etikett(k, lokalerStand(k.vorschlag.vorschlag_id))),
         ),
       );

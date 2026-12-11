@@ -42,6 +42,37 @@ test('detail route: the element page of a tag, trigger or variable, never a list
   assert.equal(qa.detailRoute(`${base}/activities/2147480577`), null);
 });
 
+test('open element: opened from a list (address stays on the list) it is found by the name in the view', () => {
+  // Cowork test in real GTM, 2026-12-11: GA4 tag, Custom HTML tag, Bing tag opened from the tag list, hash unchanged.
+  const base = '#/container/accounts/1/containers/2/workspaces/5';
+  const ent = (id, name) => ({ id, name, type: 'x', parameters: [], paramsComplete: true });
+  const snap = {
+    tags: { 1: ent('1', 'GA4 - sign_up'), 2: ent('2', 'cHTML - Bing  UET'), 3: ent('3', 'Same') },
+    triggers: { 7: ent('7', 'Same'), 8: ent('8', 'ce - sign_up') },
+    variables: { 9: ent('9', 'Twice'), 10: ent('10', 'Twice') },
+  };
+  // list address, name in the sheet: the tag with that name (whitespace as GTM renders it)
+  assert.deepEqual(qa.offenesElement(`${base}/tags`, '  GA4 - sign_up\n', snap), { kind: 'tag', id: '1' });
+  assert.deepEqual(qa.offenesElement(`${base}/tags`, 'cHTML - Bing UET', snap), { kind: 'tag', id: '2' });
+  // the list narrows the kind: "Same" is a tag and a trigger
+  assert.deepEqual(qa.offenesElement(`${base}/triggers`, 'Same', snap), { kind: 'trigger', id: '7' });
+  // no list in the address (overview): a name of two kinds is ambiguous, nothing shown
+  assert.equal(qa.offenesElement(base, 'Same', snap), null);
+  assert.deepEqual(qa.offenesElement(base, 'ce - sign_up', snap), { kind: 'trigger', id: '8' });
+  // two elements of one kind with the same name, unknown name, no name, no data: nothing
+  assert.equal(qa.offenesElement(`${base}/variables`, 'Twice', snap), null);
+  assert.equal(qa.offenesElement(`${base}/tags`, 'Untitled Tag', snap), null);
+  assert.equal(qa.offenesElement(`${base}/tags`, null, snap), null);
+  assert.equal(qa.offenesElement(`${base}/tags`, 'GA4 - sign_up', null), null);
+  // the address names the element: it wins when the name fits or is not known
+  assert.deepEqual(qa.offenesElement(`${base}/tags/1`, 'GA4 - sign_up', snap), { kind: 'tag', id: '1' });
+  assert.deepEqual(qa.offenesElement(`${base}/tags/1`, null, snap), { kind: 'tag', id: '1' });
+  assert.deepEqual(qa.offenesElement(`${base}/tags/44`, 'New name', snap), { kind: 'tag', id: '44' });
+  // the address names another element than the open view: the view counts, never the findings of the wrong element
+  assert.deepEqual(qa.offenesElement(`${base}/tags/1`, 'cHTML - Bing UET', snap), { kind: 'tag', id: '2' });
+  assert.equal(qa.offenesElement(`${base}/tags/1`, 'Untitled Tag', snap), null);
+});
+
 test('summary: only the open element, counted per colour like the list markers (naming blue, overviews out)', () => {
   const b = qa.detailBefunde(FINDINGS, 'tag', '1', true, 'gaawe');
   assert.equal(b.name, 'GA4 - sign_up');
