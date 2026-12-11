@@ -143,6 +143,7 @@ export class Panel {
         navSummary: (critical, warning, info) => t('navSummary', { critical, warning, info }),
         uses: (names) => t('markerUses', { names }),
         rename: (name) => t('markerRename', { name }),
+        fixTitle: () => t('fixTitle'),
       },
       (kind, name, related) => this.openEntity(kind, name, related),
     );

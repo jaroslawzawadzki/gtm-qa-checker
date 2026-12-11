@@ -11,7 +11,20 @@ const KI_TEST = 'tests/hub-ki.test.mjs';
 const KOMPAKT = 'src/content/panel/compact.ts';
 const KOMPAKT_TEST = 'tests/kompakt.test.mjs';
 
+const DETAIL = 'src/content/detailView.ts';
+const DETAIL_TEST = 'tests/detailansicht.test.mjs';
+
 export const MUTATIONEN = {
+  // Detail view of one element (2026-12-11): no guessed dot, no invented fix, nothing from other elements
+  'detail-mehrdeutig': { file: DETAIL, from: 'return c.length === 1 ? c[0] : null;', to: 'return c.length >= 1 ? c[0] : null;', test: DETAIL_TEST },
+  'detail-ohne-suchtext': { file: DETAIL, from: 'if (!feldtypen.has(m.typ) || !m.suchtext) return null;', to: 'if (!feldtypen.has(m.typ)) return null;', test: DETAIL_TEST },
+  'detail-ungeprueft': { file: DETAIL, from: 'GEPRUEFTE_FELDTYPEN: ReadonlySet<Feldtyp> = new Set<Feldtyp>();', to: "GEPRUEFTE_FELDTYPEN: ReadonlySet<Feldtyp> = new Set<Feldtyp>(['tabellenzeile']);", test: DETAIL_TEST },
+  'detail-ohne-stelle': { file: DETAIL, from: 's.entity.id !== id || !s.feld) continue;', to: 's.entity.id !== id) continue;', test: DETAIL_TEST },
+  'detail-fremde-stelle': { file: DETAIL, from: 'if (s.entity.kind !== kind || s.entity.id !== id || !s.feld) continue;', to: 'if (!s.feld) continue;', test: DETAIL_TEST },
+  'detail-fix-erfunden': { file: DETAIL, from: 'fix: e.fix ? e.fix.suggestion : null', to: 'fix: e.fix ? e.fix.suggestion : e.finding.message', test: DETAIL_TEST },
+  'detail-fix-fremd': { file: DETAIL, from: 'x.entity.kind === kind && x.entity.id === id && ', to: '', test: DETAIL_TEST },
+  'detail-naming-farbe': { file: DETAIL, from: "return naming ? 'info' : f.severity;", to: 'return f.severity;', test: DETAIL_TEST },
+  'detail-liste-als-element': { file: DETAIL, from: String.raw`(tags|triggers|variables)\/(\d+)(?:[/?]|$)/`, to: String.raw`(tags|triggers|variables)\/?(\d*)/`, test: DETAIL_TEST },
   // Compact panel (2026-12-11): top five, fix line, team fields, Copy report with and without AI
   'kompakt-reihenfolge': { file: KOMPAKT, from: 'ORDER[a.f.severity] - ORDER[b.f.severity] || a.i - b.i', to: 'a.i - b.i', test: KOMPAKT_TEST },
   'kompakt-fix-fremd': { file: KOMPAKT, from: 'x.suggestion.trim() && f.entities.some(', to: 'x.suggestion.trim() || f.entities.some(', test: KOMPAKT_TEST },

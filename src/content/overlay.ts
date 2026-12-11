@@ -3,7 +3,8 @@
 //    (red critical, amber warnings, blue info, with counts);
 //  - tag rows additionally: a hollow ring when the tag USES variables/triggers that have findings
 //    (number = how many such elements) – shown separately so nothing is counted twice;
-//  - left menu (Tags / Triggers / Variables): how many elements have problems, by their worst severity.
+//  - left menu (Tags / Triggers / Variables): how many elements have problems, by their worst severity;
+//  - detail view of one element: summary at the top, dots at fields (detailMarks.ts).
 //
 // Tag rows link to /tags/<id>, so tags are matched by id. Trigger/variable rows carry no id (GTM's
 // AngularJS app runs without debug info) – they are matched by name, unique per type in a container.
@@ -11,9 +12,11 @@ import type { LintResult } from '../qa/linter';
 import { Resolver } from '../qa/resolver';
 import type { Severity } from '../qa/rules';
 import { paramLeaves } from '../qa/semantics';
-import { NAMING_RULES, OVERVIEW_RULES } from '../shared/previewQa';
 import { loadSettings } from '../shared/storage';
 import type { EntityKind, GtmTag, Snapshot } from '../shared/types';
+import { DetailMarks } from './detailMarks';
+import { markSeverity } from './detailView';
+import { markerDot } from './markerDot';
 
 export interface MarkerTexts {
   /** Row tooltip header, e.g. "2 critical · 1 warning · 0 info – click for details". */
@@ -24,6 +27,8 @@ export interface MarkerTexts {
   uses(names: string): string;
   /** "Rename to: X" line under a naming finding. */
   rename(name: string): string;
+  /** "How to fix" label in the detail view popover. */
+  fixTitle(): string;
 }
 
 type Counts = Record<Severity, number> & { titles: string[] };
@@ -37,7 +42,6 @@ interface Uses {
 const ROUTE_KIND: Record<string, EntityKind> = { tags: 'tag', triggers: 'trigger', variables: 'variable' };
 const BADGE_ATTR = 'data-gtmqa-badge';
 const SEVERITIES: Severity[] = ['critical', 'warning', 'info'];
-const COLORS: Record<Severity, string> = { critical: '#ef4444', warning: '#f59e0b', info: '#3b82f6' };
 const ICONS: Record<Severity, string> = { critical: '🔴', warning: '🟡', info: '🔵' };
 const ROW_SELECTOR = 'tr[gtm-table-row], tr.wd-tag-row';
 const LINK_SELECTOR = 'a.fill-cell, a.open-tag-button, a[class*="wd-open-"]';
@@ -64,11 +68,14 @@ export class GtmOverlay {
   private perKind = new Map<EntityKind, Record<Severity, number>>();
   private scheduled = false;
   private readonly observer = new MutationObserver(() => this.schedule());
+  /** Findings in the detail view of the open tag, trigger or variable. */
+  private readonly detail: DetailMarks;
 
   constructor(
     private readonly texts: MarkerTexts,
     private readonly onOpen: (kind: EntityKind, name: string, related: string[]) => void,
   ) {
+    this.detail = new DetailMarks(texts, (kind, name) => onOpen(kind, name, []));
     this.observer.observe(document.documentElement, { childList: true, subtree: true });
     window.addEventListener('hashchange', () => this.schedule());
   }
@@ -90,13 +97,12 @@ export class GtmOverlay {
     this.uses = new Map();
     this.perKind = new Map();
     const byName = new Map<string, Counts>();
+    this.detail.set(this.lint?.findings ?? [], includeNaming);
     for (const f of this.lint?.findings ?? []) {
       // Naming findings usually cover most of the container: always shown as blue (info) so they stay
-      // visible without drowning real warnings; can be hidden completely in Settings.
-      const naming = NAMING_RULES.has(f.rule);
-      if (naming && !includeNaming) continue;
-      const severity: Severity = naming ? 'info' : f.severity;
-      if (OVERVIEW_RULES.has(f.rule)) continue;
+      // visible without drowning real warnings; can be hidden completely in Settings. Overviews are skipped.
+      const severity = markSeverity(f, includeNaming);
+      if (!severity) continue;
       for (const e of f.entities) {
         const c = byName.get(`${e.kind}:${e.name}`) ?? { critical: 0, warning: 0, info: 0, titles: [] };
         c[severity]++;
@@ -150,6 +156,7 @@ export class GtmOverlay {
       this.scheduled = false;
       this.scanRows();
       this.scanMenu();
+      this.detail.scan();
     }, 150);
   }
 
@@ -204,15 +211,7 @@ export class GtmOverlay {
 
   /** Filled = own findings; hollow ring = findings in elements the tag uses. */
   private dot(sev: Severity, n: number, filled: boolean): HTMLElement {
-    const dot = document.createElement('span');
-    dot.textContent = String(n);
-    dot.style.cssText =
-      `display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;` +
-      `border-radius:9px;font:600 11px/1 Roboto,Arial,sans-serif;` +
-      (filled
-        ? `background:${COLORS[sev]};color:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);`
-        : `background:#fff;color:${COLORS[sev]};border:2px solid ${COLORS[sev]};`);
-    return dot;
+    return markerDot(sev, n, filled);
   }
 
   /** Replaces the marker inside `host` only when its content changed (avoids observer loops). */
