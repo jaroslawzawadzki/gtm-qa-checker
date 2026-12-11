@@ -8,6 +8,13 @@ import type { LlmResponse, RuntimeMsg } from '../shared/messages';
 import { loadSettings, purgeLegacyAiSettings } from '../shared/storage';
 import type { SchreibErgebnis } from './gtmSchreiben';
 import { erlaubterAbsender, schreibenAusfuehren } from './schreibenChrome';
+import { startTestReload } from './testReload';
+
+/** Set by build.config.mjs: true only in the test build (TESTFASSUNG=1). */
+declare const __TESTFASSUNG__: boolean;
+
+// Test build only: reload the extension after every new build. In other builds this branch and the module are dropped.
+if (__TESTFASSUNG__) startTestReload();
 
 // AI runs through the Hub since 0.6: a provider key stored by an earlier version is deleted once (install and update).
 chrome.runtime.onInstalled.addListener(() => {

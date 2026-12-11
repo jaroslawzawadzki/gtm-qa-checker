@@ -1,5 +1,5 @@
 // Pure logic of the compact panel (tab Checker and tab Settings). No chrome.*, no DOM: the tests run it as it is.
-import type { DiffResult } from '../../diff/diffEngine';
+import type { DiffRequest, DiffResult } from '../../diff/diffEngine';
 import type { LintResult } from '../../qa/linter';
 import type { LintRequest } from '../../qa/qaService';
 import type { Finding, Severity } from '../../qa/rules';
@@ -57,23 +57,21 @@ export function settingsFieldPlan(origin: MergedSettings['origin']): { own: Team
 
 export type AiOutcome = { state: 'with' } | { state: 'without' } | { state: 'failed'; why: string };
 
-/** The steps of "Create report" after the one-click report has its diff and QA result. */
-export interface CopyReportSteps {
+/** The AI and build steps of a report. */
+export interface SummarySteps {
   /** Hub sync on and this profile linked: only then the AI summary is requested. */
   aiAvailable(): Promise<boolean>;
   /** The AI summary through the Hub; throws with the short message (AI off, not linked, limit, no connection). */
   summarize(): Promise<string>;
   /** Builds the report text, with the AI summary when there is one ('' = without). */
   build(aiSummary: string): Promise<string>;
-  /** Clipboard; false when the browser refused it. */
-  copy(text: string): Promise<boolean>;
 }
 
 /**
- * "Create report": requests the AI summary when the Hub path is available and puts it into the report. When the AI
- * call fails the report is still built and copied, without AI, and the reason comes back for the status line.
+ * Requests the AI summary when the Hub path is available and puts it into the report. When the AI call fails the
+ * report is still built, without AI, and the reason comes back for the status line.
  */
-export async function copyReport(steps: CopyReportSteps): Promise<{ text: string; copied: boolean; ai: AiOutcome }> {
+export async function withAiSummary(steps: SummarySteps): Promise<{ text: string; summary: string; ai: AiOutcome }> {
   let summary = '';
   let ai: AiOutcome = { state: 'without' };
   if (await steps.aiAvailable().catch(() => false)) {
@@ -85,42 +83,202 @@ export async function copyReport(steps: CopyReportSteps): Promise<{ text: string
     }
   }
   const text = await steps.build(summary);
-  return { text, copied: await steps.copy(text), ai };
+  return { text, summary, ai };
 }
 
-/** What "Create report" needs from the controller (src/content/content.ts). */
+/** What the report preparation needs from the controller (src/content/content.ts). */
 export interface ReportCtl {
   /** QA for the report only: the result comes back and never replaces the Checker's result (ctl.lastLint). */
   checkForReport(req: LintRequest, onProgress: (p: Progress) => void): Promise<LintResult>;
+  /** Diff for the report only: the result comes back and never replaces ctl.lastDiff. */
+  diffForReport(req: DiffRequest, onProgress: (p: Progress) => void): Promise<DiffResult>;
 }
 
-export interface CreateReportSteps extends Pick<CopyReportSteps, 'aiAvailable' | 'copy'> {
-  /** The user's changes: unsaved workspace changes, else the latest publication; null = nothing to report. */
-  diff(): Promise<DiffResult | null>;
-  onProgress(p: Progress): void;
+export interface PrepareSteps {
+  /** Workspace open in GTM; null = none (then only the latest publication can be reported). */
+  workspaceId: string | null;
+  /** Ids of the published versions, newest first. Read after the workspace diff, which loads the version list. */
+  versions(): string[];
+  onProgress(stage: 'diff' | 'qa', p: Progress): void;
   /** Message when there is nothing to report. */
   nothing: string;
+  aiAvailable(): Promise<boolean>;
   summarize(lint: LintResult, diff: DiffResult): Promise<string>;
   build(aiSummary: string, lint: LintResult, diff: DiffResult): Promise<string>;
 }
 
-/**
- * "Create report": the changes, QA on the changed elements for the report, the AI summary when available, the report,
- * and the attempt to copy it. The report's QA result is returned to the caller; the Checker's result stays as it was
- * (Daniel 2026-12-11: after the report the Checker showed 0/0/0 instead of 16 warnings and 7 infos).
- */
-export async function createReport(ctl: ReportCtl, s: CreateReportSteps): Promise<{ diff: DiffResult; lint: LintResult; text: string; copied: boolean; ai: AiOutcome }> {
-  const diff = await s.diff();
-  const scope = diff?.plan.target.scope;
-  if (!diff || !scope) throw new Error(s.nothing);
-  const lint = await ctl.checkForReport({ scope, onlyChangedIn: diff.entities.length ? diff : undefined }, (p) => s.onProgress(p));
-  const res = await copyReport({ aiAvailable: s.aiAvailable, summarize: () => s.summarize(lint, diff), build: (summary) => s.build(summary, lint, diff), copy: s.copy });
-  return { diff, lint, ...res };
+/** A report built in the background, with the state it belongs to. */
+export interface PreparedReport {
+  /** reportKey() of the state it was prepared for. */
+  key: string;
+  /** The diff request, so the change set can be recomputed from the store at click time. */
+  request: DiffRequest;
+  diff: DiffResult;
+  lint: LintResult;
+  text: string;
+  summary: string;
+  ai: AiOutcome;
+  /** changeSet() of the diff the report was built from. */
+  changes: string;
 }
 
 /**
- * The one report button: "Create report", and when the copy after creating failed (the click's permission to write to
- * the clipboard is used up after the waits), the same button becomes "Copy to clipboard" until it has copied.
+ * Prepares "Create report": the user's changes (unsaved workspace changes, else the latest publication), QA on the
+ * changed elements for the report, the AI summary when available, and the report text. It copies nothing and never
+ * touches the Checker's result or ctl.lastDiff (Daniel 2026-12-11: after the report the Checker showed 0/0/0 instead
+ * of 16 warnings and 7 infos), so it can run in the background after every Check container.
+ */
+export async function prepareReport(ctl: ReportCtl, key: string, s: PrepareSteps): Promise<PreparedReport> {
+  let request: DiffRequest | null = null;
+  let diff: DiffResult | null = null;
+  const onDiff = (p: Progress) => s.onProgress('diff', p);
+  if (s.workspaceId) {
+    request = { mode: 'workspace', workspaceId: s.workspaceId };
+    diff = await ctl.diffForReport(request, onDiff);
+  }
+  if (!diff?.entities.length) {
+    // Nothing unsaved: the work was already published, report the latest publication.
+    const [to, from] = s.versions();
+    if (to && from) {
+      request = { mode: 'range', fromVersionId: from, toVersionId: to };
+      diff = await ctl.diffForReport(request, onDiff);
+    }
+  }
+  const scope = diff?.plan.target.scope;
+  if (!diff || !request || !scope) throw new Error(s.nothing);
+  const lint = await ctl.checkForReport({ scope, onlyChangedIn: diff.entities.length ? diff : undefined }, (p) => s.onProgress('qa', p));
+  const res = await withAiSummary({ aiAvailable: s.aiAvailable, summarize: () => s.summarize(lint, diff), build: (summary) => s.build(summary, lint, diff) });
+  return { key, request, diff, lint, ...res, changes: changeSet(diff) };
+}
+
+/** The state a prepared report belongs to. A new Checker result (new check, changed exceptions) gets a new `check`. */
+export interface ReportState {
+  container: string | null;
+  workspace: string | null;
+  lang: string;
+  /** The report options, serialised. */
+  options: string;
+  check: number;
+}
+
+export const reportKey = (s: ReportState): string => JSON.stringify([s.container, s.workspace, s.lang, s.options, s.check]);
+
+/** Fingerprint of the change set of a diff: both sides and every changed element with its changed fields. */
+export function changeSet(diff: Pick<DiffResult, 'plan' | 'entities'>): string {
+  const entities = diff.entities.map((e) => JSON.stringify([e.kind, e.id, e.status, e.fields.map((f) => [f.field, f.before ?? null, f.after ?? null])])).sort();
+  return JSON.stringify([diff.plan.base.scope, diff.plan.target.scope, entities]);
+}
+
+/**
+ * Keeps the one report prepared for the current state. `ensure` starts (or joins) the preparation for a key;
+ * `ready` hands out the finished report only while its key and its change set are still the current ones.
+ */
+export class ReportPreparer {
+  private current: { key: string; promise: Promise<PreparedReport>; done: PreparedReport | null } | null = null;
+
+  constructor(private readonly run: (key: string) => Promise<PreparedReport>) {}
+
+  ensure(key: string): Promise<PreparedReport> {
+    if (this.current?.key === key) return this.current.promise;
+    const entry: { key: string; promise: Promise<PreparedReport>; done: PreparedReport | null } = { key, promise: Promise.resolve(null as never), done: null };
+    entry.promise = this.run(key).then(
+      (r) => {
+        if (this.current === entry) entry.done = r;
+        return r;
+      },
+      (e: unknown) => {
+        // A failed preparation is not kept: the next click starts a new one and shows its error.
+        if (this.current === entry) this.current = null;
+        throw e;
+      },
+    );
+    this.current = entry;
+    return entry.promise;
+  }
+
+  /** Preparation for this key running or done. */
+  has(key: string): boolean {
+    return this.current?.key === key;
+  }
+
+  /**
+   * The finished report for `key`, synchronously, when the change set in the store is still the one the report was
+   * built from (`changesNow` recomputes it). Otherwise null, and a stale report is dropped.
+   */
+  ready(key: string, changesNow: (r: PreparedReport) => string): PreparedReport | null {
+    const done = this.current?.key === key ? this.current.done : null;
+    if (!done) return null;
+    let now: string | null = null;
+    try {
+      now = changesNow(done);
+    } catch {
+      now = null;
+    }
+    if (now !== done.changes) {
+      this.current = null;
+      return null;
+    }
+    return done;
+  }
+
+  invalidate(): void {
+    this.current = null;
+  }
+}
+
+/** What the click on "Create report" needs. */
+export interface ClickCopy<I> {
+  /** The prepared report when it is current, else null. */
+  ready: string | null;
+  /** The report for the current state (joins a running preparation). */
+  build(): Promise<string>;
+  clipboard: { writeText(text: string): Promise<void>; write?(items: I[]): Promise<void> };
+  /** ClipboardItem for text/plain with data that is still a promise; absent when the browser has no ClipboardItem. */
+  item?: (data: Promise<Blob>) => I;
+  /** Selection copy, used when the clipboard refuses. */
+  fallback(text: string): boolean;
+}
+
+/**
+ * The click on "Create report". Everything up to the clipboard call runs synchronously inside the click handler,
+ * because Chrome lets a page write to the clipboard only within the click's transient user activation (Chrome 107 and
+ * later, unless the clipboard-write permission is granted; MDN browser-compat-data, api.Clipboard.writeText). The
+ * activation lasts about 5 seconds; diff, QA and AI summary take longer, so 0.7.0 asked for a second click.
+ * - ready: the prepared report is current, it is written at once (writeText).
+ * - promise: not ready yet; clipboard.write gets a ClipboardItem whose data is a promise of the report, called now, so
+ *   the activation of this click covers the write that completes when the report is built. Chrome accepts a promise
+ *   that resolves to a Blob from Chrome 98 (to a string from 133); MDN browser-compat-data api.ClipboardItem.ClipboardItem,
+ *   and https://developer.mozilla.org/en-US/docs/Web/API/ClipboardItem/ClipboardItem. No time limit for the promise is
+ *   documented there [?]; measured in Chromium 151 (new headless mode, no clipboard grant): a promise resolving after
+ *   3, 12 and 30 seconds was accepted, while writeText 6 seconds after the click was refused (4 seconds: accepted).
+ * - after: no ClipboardItem in this browser; copy when the report is built (often refused, then the second click).
+ * `done` rejects with the preparation's error (e.g. nothing to report).
+ */
+export function copyOnClick<I>(o: ClickCopy<I>): { path: 'ready' | 'promise' | 'after'; done: Promise<{ copied: boolean }> } {
+  if (o.ready !== null) return { path: 'ready', done: copyNow(o.ready, o.clipboard, o.fallback).then((copied) => ({ copied })) };
+  const text = o.build();
+  const write = o.clipboard.write;
+  if (o.item && write) {
+    const blob = text.then((t) => new Blob([t], { type: 'text/plain' }));
+    blob.catch(() => undefined); // the error itself comes back through `done`
+    let written: Promise<boolean>;
+    try {
+      written = write.call(o.clipboard, [o.item(blob)]).then(
+        () => true,
+        () => false,
+      );
+    } catch {
+      written = Promise.resolve(false);
+    }
+    // Refused: one more try with the finished text (works while the click's activation still lasts), then the second click.
+    return { path: 'promise', done: text.then(async (t) => ({ copied: (await written) || (await copyNow(t, o.clipboard, o.fallback)) })) };
+  }
+  return { path: 'after', done: text.then((t) => copyNow(t, o.clipboard, o.fallback)).then((copied) => ({ copied })) };
+}
+
+/**
+ * The one report button: "Create report", and when the copy failed (the browser refused even the ClipboardItem write),
+ * the same button becomes "Copy to clipboard" until it has copied. The last fallback, never the normal path.
  */
 export type ReportButtonMode = 'create' | 'copy';
 export const reportButtonAfter = (copied: boolean): ReportButtonMode => (copied ? 'create' : 'copy');

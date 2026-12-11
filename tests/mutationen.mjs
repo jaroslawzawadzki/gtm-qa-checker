@@ -97,6 +97,15 @@ export const MUTATIONEN = {
   'kopie-ohne-ersatz': { file: KOMPAKT, from: '() => fallback(text),\n  );', to: '() => false,\n  );', test: KOMPAKT_TEST },
   'element-zeile-fehlt': { file: KOMPAKT, from: 'return f.entities.length ? { name: f.entities[0].name, more: f.entities.length - 1 } : null;', to: 'return null;', test: KOMPAKT_TEST },
   'kompakt-ohne-hub': { file: KOMPAKT, from: 'if (await steps.aiAvailable().catch(() => false)) {', to: 'if (true) {', test: KOMPAKT_TEST },
+  // Daniel's test of 0.7.0 in real Chrome (2026-12-11): one click copies, prepared in the background
+  'bericht-kopie-mit-await': { file: KOMPAKT, from: "if (o.ready !== null) return { path: 'ready', done: copyNow(o.ready, o.clipboard, o.fallback)", to: "if (o.ready !== null) return { path: 'ready', done: Promise.resolve().then(() => copyNow(o.ready!, o.clipboard, o.fallback))", test: KOMPAKT_TEST },
+  'bericht-ohne-clipboarditem': { file: KOMPAKT, from: 'if (o.item && write) {', to: 'if (false) {', test: KOMPAKT_TEST },
+  'bericht-cache-ohne-schluessel': { file: KOMPAKT, from: 'const done = this.current?.key === key ? this.current.done : null;', to: 'const done = this.current ? this.current.done : null;', test: KOMPAKT_TEST },
+  'bericht-cache-ohne-aenderungen': { file: KOMPAKT, from: 'if (now !== done.changes) {', to: 'if (false) {', test: KOMPAKT_TEST },
+  'bericht-cache-ohne-neustart': { file: KOMPAKT, from: 'if (this.current?.key === key) return this.current.promise;', to: 'if (this.current) return this.current.promise;', test: KOMPAKT_TEST },
+  'bericht-ueberschreibt-diff': { file: KOMPAKT, from: 'diff = await ctl.diffForReport(request, onDiff);', to: 'diff = await (ctl as any).runDiff(request, onDiff);', test: KOMPAKT_TEST },
+  // Test build with auto-reload (2026-12-11): never in the default build or the package
+  'testfassung-standard': { file: 'build.config.mjs', from: "env.TESTFASSUNG === '1'", to: 'true', test: 'tests/testfassung.test.mjs' },
   // AI through the Hub (2026-12-11): form of the call, cleaning, the three messages
   'ki-kennwort': { file: KI, from: 'Authorization: `Bearer ${hub.password}`', to: 'Authorization: `Bearer`', test: KI_TEST },
   'ki-bereinigung': { file: KI, from: 'inhalt: bereinigeText(user)', to: 'inhalt: user', test: KI_TEST },
