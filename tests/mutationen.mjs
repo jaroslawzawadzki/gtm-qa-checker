@@ -124,7 +124,17 @@ export const MUTATIONEN = {
   'testfassung-standard': { file: 'build.config.mjs', from: "env.TESTFASSUNG === '1'", to: 'true', test: 'tests/testfassung.test.mjs' },
   // AI through the Hub (2026-12-11): form of the call, cleaning, the three messages
   'ki-kennwort': { file: KI, from: 'Authorization: `Bearer ${hub.password}`', to: 'Authorization: `Bearer`', test: KI_TEST },
-  'ki-bereinigung': { file: KI, from: 'inhalt: bereinigeText(user)', to: 'inhalt: user', test: KI_TEST },
+  'ki-bereinigung': { file: KI, from: 'inhalt: bereinigeStreng(user)', to: 'inhalt: user', test: KI_TEST },
+  // Strict allowlist (decision Daniel 2026-12-12): the strict cleaning, not the loose one, and each payload promise
+  'ki-streng': { file: KI, from: "import { bereinigeStreng } from '../hub/ki-bereinigung.mjs';", to: "import { bereinigeText as bereinigeStreng } from '../hub/ki-bereinigung.mjs';", test: KI_TEST },
+  'payload-versionsname': { file: 'src/llm/payload.ts', from: '({ version: t.versionId, changes: t.changes.length })', to: '({ version: t.versionId, name: t.name, changes: t.changes.length })', test: KI_TEST },
+  'payload-stand-name': { file: 'src/llm/payload.ts', from: 'from: diff.plan.base.scope,', to: 'from: diff.plan.base.label,', test: KI_TEST },
+  'payload-werte': { file: 'src/llm/payload.ts', from: 'return value === undefined ? undefined : wertOderForm(field, value);', to: 'return value;', test: KI_TEST },
+  'payload-befund': { file: 'src/llm/payload.ts', from: 'return befundText(text);', to: 'return text;', test: KI_TEST },
+  'dubletten-zaehlen': { file: 'src/preview/dubletten.ts', from: 'anzahl.set(id, (anzahl.get(id) ?? 0) + 1);', to: 'anzahl.set(id, 1);', test: KI_TEST },
+  'dubletten-datenlayer': { file: 'src/preview/dubletten.ts', from: "const m = ID_IM_DATENLAYER.exec(d.dataLayer ?? '');", to: 'const m = null as RegExpExecArray | null;', test: KI_TEST },
+  'dubletten-anfuehrung': { file: 'src/preview/dubletten.ts', from: `.replace(/^"(.*)"$/, '$1')`, to: '', test: KI_TEST },
+  'dubletten-leer': { file: 'src/preview/dubletten.ts', from: 'if (ID_VARIABLE.test(name) && !KEINE_ID.test(w)) return w;', to: 'if (ID_VARIABLE.test(name)) return w;', test: KI_TEST },
   'ki-aus': { file: KI, from: "if (res.status === 403) throw new Error(t('aiOff'));", to: '', test: KI_TEST },
   'ki-gekoppelt': { file: KI, from: "if (res.status === 401) throw new Error(t('notLinked'));", to: '', test: KI_TEST },
   'ki-limit': { file: KI, from: "if (res.status === 429) throw new Error(t('limit'));", to: '', test: KI_TEST },

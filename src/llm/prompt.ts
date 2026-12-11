@@ -30,6 +30,12 @@ const OUTPUT: Record<Lang, { language: string; summary: string; risks: string; o
   },
 };
 
+/**
+ * How the cleaned values look (strict allowlist of the Hub, src/hub/ki-bereinigung.mjs, since 2026-12-12). Without this
+ * the model would read "[Text, 8 Zeichen]" as a broken value and report it.
+ */
+const SHAPES = `Values in the JSON are replaced by their shape for data protection, except event names, ISO currency codes, consent states (granted/denied), Google Ads and GA4 ids, hosts and GTM variable references ({{...}}). The shapes are: "[Text, n Zeichen]" a text of n characters, "[Zahl]" a number, "[Zahl als Text]" a number sent as a string, "[leer]" an empty or null value, "[Liste]" / "[Objekt]" a list or object. Judge types and presence from the shape (e.g. "[Zahl als Text]" for value means a string, not a number) and never report the shape itself or that a value is hidden.`;
+
 function basePrompt(lang: Lang): string {
   const o = OUTPUT[lang];
   return `You are a senior analytics and tracking specialist at a performance marketing agency.
@@ -43,6 +49,7 @@ Agency standards you know:
 - server-side: GA4 Bridge (Google tag with server_container_url) and Data Tag (Stape) with the deduplication key event_id,
 - naming taxonomy: [SST] Platform - Event, triggers ce - / pv -, variables DLV - / CJS - / COOKIE - / CONST - / URL -.
 You only see the GTM configuration, not the website code.
+${SHAPES}
 
 Write the answer in ${o.language}, in Markdown, using exactly this structure:
 ### ${o.summary}
@@ -82,7 +89,8 @@ Check especially:
 - variables that the fired tags obviously need are undefined or empty,
 - values look like gross vs. net mix-ups only if the data shows both.
 Consent is the client's decision: tags blocked by consent settings are expected before consent and are NOT an error (at most "info"). Paused tags are intentional.
-Variable values were masked (e-mails, phone numbers); do not report the masking.
+${SHAPES}
+The dataLayer comes as lines "key: shape", indented by depth. Order ids are never sent: when an event carries a transaction id, "transaction_id_doppelt" (true/false) says whether the same id was seen in another event of this session and "transaction_id_anzahl" in how many events; true is a duplicate purchase (critical when a conversion tag fired again).
 
 Answer with ONLY a JSON object, no Markdown fences, in this shape:
 {"summary": "one sentence", "items": [{"severity": "critical" | "warning" | "info", "event": "exact event label from the input", "tag": "exact tag name from the input or null", "title": "short problem", "fix": "concrete fix"}]}

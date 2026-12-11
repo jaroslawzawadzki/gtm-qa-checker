@@ -1,22 +1,21 @@
-// Builds the sanitized JSON sent to the AI of the Tracking Hub: metadata and parameter structure only.
-// The cleaning is the Hub's own file (src/hub/ki-bereinigung.mjs, via hub:sync), so the extension and the Hub remove the
-// same things: Custom HTML / Custom JS code, secrets, personal fields, e-mail addresses, phone numbers, URL queries.
+// Builds the JSON sent to the AI of the Tracking Hub: metadata and parameter structure only.
+// The cleaning is the Hub's own file (src/hub/ki-bereinigung.mjs, via hub:sync), strict allowlist since 2026-12-12
+// (decision Daniel): values only where field and format are on the list, every other value as its shape
+// ([Text, n Zeichen], [Zahl], [leer]); no version or workspace names; finding texts keep names and paths, their values
+// become shapes. providers.ts applies the same cleaning to the whole text once more, and the Hub a third time.
 import type { DiffResult, FieldChange } from '../diff/diffEngine';
 import type { LintResult } from '../qa/linter';
 import type { GtmContext } from '../shared/types';
-import { bereinigeText, bereinigeWert } from '../hub/ki-bereinigung.mjs';
+import { befundText, wertOderForm } from '../hub/ki-bereinigung.mjs';
 
-const MAX_VALUE = 160;
 const MAX_DETAILS = 6;
 
 export function sanitizeText(text: string): string {
-  return bereinigeText(text.replace(/Custom JS \([^)]*…\)/g, 'Custom JS')).slice(0, 400);
+  return befundText(text);
 }
 
-function sanitizeValue(field: string, value: string | undefined): string | undefined {
-  if (value === undefined) return undefined;
-  const clean = bereinigeWert(field, value);
-  return clean.length > MAX_VALUE ? `${clean.slice(0, MAX_VALUE)}…` : clean;
+function sanitizeValue(field: string, value: string | undefined) {
+  return value === undefined ? undefined : wertOderForm(field, value);
 }
 
 function sanitizeField(f: FieldChange) {
@@ -27,10 +26,10 @@ export function buildLlmPayload(context: GtmContext, diff: DiffResult | null, li
   return {
     container: context.publicId ?? context.containerId,
     diff: diff && {
-      scope: diff.plan.description,
-      from: diff.plan.base.label,
-      to: diff.plan.target.label,
-      publications: diff.timeline.map((t) => ({ version: t.versionId, name: t.name, changes: t.changes.length })),
+      // The side as its key (version:12, workspace:5), not its label: labels carry workspace and version names.
+      from: diff.plan.base.scope,
+      to: diff.plan.target.scope,
+      publications: diff.timeline.map((t) => ({ version: t.versionId, changes: t.changes.length })),
       changes: diff.entities.map((e) => ({
         kind: e.kind,
         name: e.name,
@@ -42,7 +41,6 @@ export function buildLlmPayload(context: GtmContext, diff: DiffResult | null, li
       revertedOrNetZero: diff.touchedButUnchanged.map((c) => c.name),
     },
     qa: lint && {
-      scope: lint.scopeLabel,
       counts: lint.counts,
       findings: lint.findings
         .filter((f) => f.severity !== 'info')

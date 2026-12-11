@@ -8,7 +8,8 @@
 // Read-only: it only reads what Tag Assistant renders and clicks Tag Assistant's own navigation.
 import { h } from '../content/panel/dom';
 import { FESTE_LISTEN } from '../hub/container-regeln.mjs';
-import { bereinigeText, bereinigeWert } from '../hub/ki-bereinigung.mjs';
+import { bereinigeText, bereinigeWert, datenLayerForm } from '../hub/ki-bereinigung.mjs';
+import { dublettenKennzeichen } from './dubletten';
 import { BRAND_MARK_SVG, installFonts } from '../content/panel/styles';
 import { defineMessages, getLang, isLang, setLang } from '../i18n';
 import type { LlmResponse, RuntimeMsg } from '../shared/messages';
@@ -59,7 +60,7 @@ const t = defineMessages({
     consent: 'Blocked by consent settings (expected until consent is given)',
     noTagsConversion: 'Looks like a conversion event, but no tag fired',
     aiButton: 'Review this event with AI now',
-    aiNote: 'AI receives tag names, relevant variable values (e-mails / phone numbers masked) and the dataLayer.',
+    aiNote: 'AI receives tag and variable names and the dataLayer keys; values only as their shape (text, number, empty), except event names, currency, consent states and Google ids. Order ids stay in the browser, only a duplicate flag is sent.',
     aiBadAnswer: 'The AI answer could not be read.',
     noSw: 'No response from the extension – reload the page.',
     legend: 'red = error · yellow = to fix · blue = info. The audit runs while you do not click in Tag Assistant.',
@@ -102,7 +103,7 @@ const t = defineMessages({
     consent: 'Durch Einwilligungseinstellungen blockiert (bis zur Einwilligung erwartet)',
     noTagsConversion: 'Sieht nach einem Conversion-Ereignis aus, aber kein Tag wurde ausgelöst',
     aiButton: 'Dieses Ereignis jetzt mit KI prüfen',
-    aiNote: 'Die KI erhält Tag-Namen, relevante Variablenwerte (E-Mails / Telefonnummern maskiert) und die Datenschicht.',
+    aiNote: 'Die KI erhält Tag- und Variablennamen und die Schlüssel der Datenschicht; Werte nur als Form (Text, Zahl, leer), außer Ereignisnamen, Währung, Consent-Status und Google-Kennungen. Bestellnummern bleiben im Browser, nur ein Dubletten-Kennzeichen geht mit.',
     aiBadAnswer: 'Die KI-Antwort konnte nicht gelesen werden.',
     noSw: 'Keine Antwort der Erweiterung – Seite neu laden.',
     legend: 'rot = Fehler · gelb = zu beheben · blau = Hinweis. Das Audit läuft, solange Sie nicht in Tag Assistant klicken.',
@@ -145,7 +146,7 @@ const t = defineMessages({
     consent: 'Zablokowany przez ustawienia zgód (oczekiwane do czasu zgody)',
     noTagsConversion: 'Wygląda na zdarzenie konwersji, ale żaden tag nie odpalił',
     aiButton: 'Sprawdź teraz to zdarzenie z AI',
-    aiNote: 'AI dostaje nazwy tagów, istotne wartości zmiennych (e-maile / telefony zamaskowane) i dataLayer.',
+    aiNote: 'AI dostaje nazwy tagów i zmiennych oraz klucze dataLayer; wartości tylko jako ich forma (tekst, liczba, puste), poza nazwami zdarzeń, walutą, stanami zgody i identyfikatorami Google. Numery zamówień zostają w przeglądarce, wysyłana jest tylko flaga duplikatu.',
     aiBadAnswer: 'Nie udało się odczytać odpowiedzi AI.',
     noSw: 'Brak odpowiedzi rozszerzenia – przeładuj stronę.',
     legend: 'czerwony = błąd · żółty = do poprawy · niebieski = info. Audyt działa, gdy nie klikasz w Tag Assistancie.',
@@ -582,10 +583,15 @@ class PreviewAuditor {
       fired: a.data!.fired.map((x) => x.name),
     }));
     const tagNames = new Set(batch.flatMap((a) => [...a.data!.fired.map((x) => x.name), ...a.data!.blockedByConsent, ...a.data!.notFired]));
+    // Duplicate order ids over the whole session, computed here: only the flag and the count go to the AI.
+    const dubletten = dublettenKennzeichen([...this.audits.values()]);
     const payload = {
       container: this.publicId,
       events: batch.map((a) => ({
         ...a.data,
+        // The dataLayer as a tree of keys and shapes (strict allowlist of the Hub); values only where the list allows.
+        dataLayer: a.data!.dataLayer === undefined ? undefined : datenLayerForm(a.data!.dataLayer),
+        ...dubletten.get(a.key),
         staticQa: Object.fromEntries(
           [...a.data!.fired.map((x) => x.name), ...a.data!.blockedByConsent]
             .filter((n) => this.qa?.tags[n])

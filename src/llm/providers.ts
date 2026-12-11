@@ -6,10 +6,11 @@
 //   body {"container": "GTM-…" (optional), "inhalt": <cleaned text>, "anweisung": <system prompt>}
 //   answer {"leer": false, "text": …} or {"leer": true, "grund": …}; 403 AI off, 401 not linked, 429 limit reached.
 //
-// The text is cleaned before it leaves the browser (src/hub/ki-bereinigung.mjs, the Hub's own file via hub:sync); the
-// Hub cleans it again before it forwards it.
+// The text is cleaned before it leaves the browser with the strict allowlist (src/hub/ki-bereinigung.mjs, the Hub's own
+// file via hub:sync, decision Daniel 2026-12-12): field names and structure go, values only where field and format are
+// on the list, every other value as its shape. The Hub cleans it again, the same way, before it forwards it.
 import { defineMessages } from '../i18n';
-import { bereinigeText } from '../hub/ki-bereinigung.mjs';
+import { bereinigeStreng } from '../hub/ki-bereinigung.mjs';
 
 const t = defineMessages({
   en: {
@@ -67,7 +68,7 @@ export async function complete(hub: HubAi | null, art: AiArt, system: string, us
     res = await doFetch(`${hub.url.replace(/\/+$/, '')}/ki/v1/${art}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hub.password}` },
-      body: JSON.stringify({ container: containerOf(user), inhalt: bereinigeText(user), anweisung: system }),
+      body: JSON.stringify({ container: containerOf(user), inhalt: bereinigeStreng(user), anweisung: system }),
     });
   } catch (e) {
     throw new Error(t('noConnection', { reason: e instanceof Error ? e.message : 'fetch' }));

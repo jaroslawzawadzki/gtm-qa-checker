@@ -16,7 +16,9 @@ export { detailRoute, offenesElement, markSeverity, GEMESSENE_TYPEN, vorlagenTyp
 export { regelSchluessel, abdrueckeAus, meldung } from '../src/hub/markierungen.mjs';
 export { setLang } from '../src/i18n';
 export { complete as hubAiComplete } from '../src/llm/providers';
-export { sanitizeText } from '../src/llm/payload';
+export { sanitizeText, buildLlmPayload } from '../src/llm/payload';
+export { bestellKennung, dublettenKennzeichen } from '../src/preview/dubletten';
+export { bereinigeStreng, datenLayerForm } from '../src/hub/ki-bereinigung.mjs';
 export { CONTAINER_REGELN, wendeAn, regelNachSchluessel, regelstand, vorlagenName } from '../src/hub/container-regeln.mjs';
 // Suggestions from the Hub and the write module (2026-12-11)
 export { leseAntwort, feldOrt, feldWert, riegel, altPasst, neuSetzen, nurEinFeld, neuIstDa, protokollWerte, sha256Hex, apiTagAusSnapshot, ARTEN_MIT_JA } from '../src/shared/vorschlaege';
