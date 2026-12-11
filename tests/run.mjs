@@ -4,7 +4,7 @@
 // no longer matches the source.
 import { build } from 'vite';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { MUTATIONEN } from './mutationen.mjs';
 
@@ -40,12 +40,23 @@ await build({
   plugins: mutate ? [{ ...mutate, enforce: 'pre' }] : [],
   build: { outDir, emptyOutDir: true, minify: false, sourcemap: false, target: 'node20', lib: { entry: resolve('tests/entry.ts'), formats: ['es'], fileName: () => 'qa.mjs' } },
 });
+// A mutation of the build settings (build.config.mjs, not part of the bundle): a changed copy next to the bundle, its
+// path for the test in BUILD_CONFIG.
+let buildConfig;
+if (mutation?.file === 'build.config.mjs') {
+  const src = readFileSync(mutation.file, 'utf8').replace(/\r\n/g, '\n');
+  if (src.includes(mutation.from)) {
+    applied = true;
+    buildConfig = resolve(outDir, 'build.config.mjs');
+    writeFileSync(buildConfig, src.replace(mutation.from, mutation.to));
+  }
+}
 if (mutation && !applied) {
   console.error(`mutation ${mutationName}: text not found in ${mutation.file}`);
   process.exit(3);
 }
 const files = mutation ? [mutation.test ?? 'tests/hub-count.test.mjs'] : readdirSync('tests').filter((f) => f.endsWith('.test.mjs')).map((f) => `tests/${f}`);
-const env = mutation ? { ...process.env, QA_BUNDLE: `${outDir}/qa.mjs` } : process.env;
+const env = mutation ? { ...process.env, QA_BUNDLE: `${outDir}/qa.mjs`, ...(buildConfig ? { BUILD_CONFIG: buildConfig } : {}) } : process.env;
 // A counter-check reports in TAP, so tests/gegenproben.mjs can read which test failed.
 const run = spawnSync(process.execPath, ['--test', ...(mutation ? ['--test-reporter=tap'] : []), ...files], { stdio: 'inherit', env });
 process.exit(run.status ?? 1);

@@ -19,6 +19,13 @@ import { CaptureLog } from './captureLog';
 import { GtmLoader, type Progress } from './loader';
 import { Panel } from './panel/panel';
 import { GtmStore } from './store';
+import { reloadTabWithExtension } from './testReload';
+
+/** Set by build.config.mjs: true only in the test build (TESTFASSUNG=1). */
+declare const __TESTFASSUNG__: boolean;
+
+// Test build only: this tab reloads itself after the extension reloaded for a new build. Dropped in other builds.
+if (__TESTFASSUNG__) reloadTabWithExtension();
 
 const t = defineMessages({
   en: {

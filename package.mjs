@@ -1,11 +1,14 @@
 // Production build + ZIP for distribution (Chrome Web Store upload or sharing with the team).
 // Output: release/gtm-qa-checker-<version>.zip
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { STAMP_FILE } from './build.config.mjs';
 
 const { version } = JSON.parse(readFileSync('public/manifest.json', 'utf8'));
-execFileSync(process.execPath, ['build.mjs', '--prod'], { stdio: 'inherit' });
+// Never the test build in a package: TESTFASSUNG is switched off for this build, whatever the shell has set.
+execFileSync(process.execPath, ['build.mjs', '--prod'], { stdio: 'inherit', env: { ...process.env, TESTFASSUNG: '0' } });
+if (existsSync(resolve('dist', STAMP_FILE))) throw new Error(`${STAMP_FILE} in dist: a test build must not be packaged`);
 
 const releaseDir = resolve('release');
 const zip = resolve(releaseDir, `gtm-qa-checker-${version}.zip`);
