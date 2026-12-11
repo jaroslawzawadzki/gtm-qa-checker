@@ -156,6 +156,8 @@ export class Panel {
     this.qaTab = new QaTab(ctl);
     // The one-click report runs its own QA and leaves ctl.lastLint (the Checker's result) as it is.
     this.reportTab = new ReportTab(ctl);
+    // After every completed Check container the report is prepared in the background, so one click copies it.
+    this.qaTab.onChecked = () => this.reportTab.stateChanged();
     this.ctxLine = h('div', { class: 'ctx' });
     this.langSwitch = h('div', { class: 'lang-switch', role: 'group' });
     this.closeBtn = h('button', { class: 'icon-btn', onClick: () => this.toggle(false) }, '×');
@@ -261,6 +263,8 @@ export class Panel {
     ].filter(Boolean);
     this.ctxLine.textContent = parts.length ? parts.join(' · ') : t('ctxNone');
     this.closeBtn.title = t('close');
+    // Context or Checker result may have changed: the report for "Create report" is prepared in the background.
+    this.reportTab.stateChanged();
   }
 
   /**
@@ -312,7 +316,8 @@ export class Panel {
     this.tab = 'checker';
     this.renderNav();
     this.toggle(true);
-    void this.reportTab.quickReport();
+    // Synchronously within the click on the reminder, so the clipboard write keeps the click's user activation.
+    this.reportTab.quickReport();
     setTimeout(() => this.reportTab.element.scrollIntoView({ block: 'end' }), 0);
   }
 

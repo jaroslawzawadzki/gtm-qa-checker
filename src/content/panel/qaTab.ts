@@ -45,6 +45,8 @@ export class QaTab {
   private shownLint: LintResult | null = null;
   /** Element of each finding in the full list, so a click in the short list can open it. */
   private findingEls = new WeakMap<Finding, HTMLDetailsElement>();
+  /** Called after every completed Check container (the panel prepares the report then). */
+  onChecked: () => void = () => undefined;
 
   constructor(private readonly ctl: Controller) {
     this.element.append(this.runBox, this.summaryBox, this.more);
@@ -221,6 +223,7 @@ export class QaTab {
       );
       this.setStatus(t('qaChecked', { tags: result.checked.tag, triggers: result.checked.trigger, variables: result.checked.variable }), true);
       this.renderResult(result);
+      this.onChecked();
     } catch (err) {
       this.setStatus((err as Error).message, false);
       this.ctl.lastLint = null;
