@@ -11,7 +11,7 @@ export { GtmStore } from '../src/content/store';
 export { applyHubMarkings, findingMarks } from '../src/qa/hubMarks';
 export { HubSync, HubError, HubLink, rawTransport, deviceTransport, approvedRules, proposeContainer, parseSetupText, PENDING, befundZaehlung, MAX_COUNTS } from '../src/shared/hubSync';
 export { HubTeamStore, mergeSettings, mergeAiRules } from '../src/shared/hubTeam';
-export { topFindings, fixLine, elementLine, settingsFieldPlan, copyReport, createReport, reportButtonAfter, copyNow, TEAM_FIELDS, TOP_N } from '../src/content/panel/compact';
+export { topFindings, fixLine, elementLine, settingsFieldPlan, withAiSummary, prepareReport, reportKey, changeSet, ReportPreparer, copyOnClick, reportButtonAfter, copyNow, TEAM_FIELDS, TOP_N } from '../src/content/panel/compact';
 export { detailRoute, markSeverity, GEMESSENE_TYPEN, vorlagenTyp, feldKlasse, istSichtbar, feldZiel, detailBefunde, eigenerFix, schlimmste, eintragText } from '../src/content/detailView';
 export { regelSchluessel, abdrueckeAus, meldung } from '../src/hub/markierungen.mjs';
 export { setLang } from '../src/i18n';

@@ -19,6 +19,13 @@ import { CaptureLog } from './captureLog';
 import { GtmLoader, type Progress } from './loader';
 import { Panel } from './panel/panel';
 import { GtmStore } from './store';
+import { reloadTabWithExtension } from './testReload';
+
+/** Set by build.config.mjs: true only in the test build (TESTFASSUNG=1). */
+declare const __TESTFASSUNG__: boolean;
+
+// Test build only: this tab reloads itself after the extension reloaded for a new build. Dropped in other builds.
+if (__TESTFASSUNG__) reloadTabWithExtension();
 
 const t = defineMessages({
   en: {
@@ -50,6 +57,8 @@ export interface Controller {
   runQa(req: LintRequest, onProgress: (p: Progress) => void): Promise<LintResult>;
   /** QA for "Create report" only: returns the result, never replaces lastLint (the Checker's result). */
   checkForReport(req: LintRequest, onProgress: (p: Progress) => void): Promise<LintResult>;
+  /** Diff for "Create report" only (prepared in the background): returns the result, never replaces lastDiff. */
+  diffForReport(req: DiffRequest, onProgress: (p: Progress) => void): Promise<DiffResult>;
   /** Most recent QA result of the Checker (Check container). */
   lastLint: LintResult | null;
   /** Re-applies stored exceptions to lastLint (after adding/removing one). */
@@ -116,6 +125,7 @@ const controller: Controller = {
     return result;
   },
   checkForReport: (req, onProgress) => store.batch(() => runQa(req, store, loader, onProgress)),
+  diffForReport: (req, onProgress) => store.batch(() => runDiff(req, store, loader, onProgress)),
   async setLanguage(lang) {
     setLang(lang);
     await saveSettings({ language: lang });

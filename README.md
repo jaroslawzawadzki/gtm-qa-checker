@@ -9,7 +9,10 @@ npm install
 npm run build      # jednorazowy build do dist/
 npm run dev        # build + watch
 npm run typecheck
+TESTFASSUNG=1 npm run build   # wersja testowa: przeładowuje się sama po każdym nowym buildzie
 ```
+
+Wersja testowa (`TESTFASSUNG=1`, także z `npm run dev`): service worker co 2 s czyta `build-stamp.txt` z własnego folderu i po zmianie wywołuje `chrome.runtime.reload()`; otwarte karty GTM przeładowują się same. Wymaga trybu dewelopera w `chrome://extensions`. Zwykły build i `npm run package` nie zawierają tego kodu (sprawdza `tests/testfassung.test.mjs`).
 
 Chrome → `chrome://extensions` → włącz **Tryb dewelopera** → **Załaduj rozpakowane** → wskaż folder `dist/`.
 
