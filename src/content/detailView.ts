@@ -4,6 +4,8 @@
 // What is known about GTM (measured once in real GTM on 2026-12-11: one web container, English UI, one GA4 event tag
 // and one Data Layer variable, read only):
 //  - The element page address: .../workspaces/<n>/tags|triggers|variables/<id> (also the list row links, overlay.ts).
+//  - Opened from a list (Cowork test in real GTM, 2026-12-11): the address stays on the list, the view lies over it as
+//    .gtm-sheet. Then the element is found by the name in the sheet (.gtm-veditor_entity-name), see offenesElement().
 //  - The open view sits in .gtm-sheet. Every template field is its own vt-* element with the class
 //    <template type>--<parameter key> (e.g. gaawe--eventName, v--name), independent of the UI language.
 //  - Not measured: other template types, the trigger view, how the read-only view shows table rows. Those findings stay
@@ -19,6 +21,37 @@ const ROUTE_KIND: Record<string, EntityKind> = { tags: 'tag', triggers: 'trigger
 export function detailRoute(hash: string): { kind: EntityKind; id: string } | null {
   const m = /\/workspaces\/\d+\/(tags|triggers|variables)\/(\d+)(?:[/?]|$)/.exec(hash);
   return m ? { kind: ROUTE_KIND[m[1]], id: m[2] } : null;
+}
+
+const KIND_LISTE: Record<EntityKind, 'tags' | 'triggers' | 'variables'> = { tag: 'tags', trigger: 'triggers', variable: 'variables' };
+const nameNorm = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+/**
+ * The element whose view is open. The address first; when it names no element (opened from a list, the address stays
+ * on the list) or names another element than the one in the open view: the element with exactly the name shown in the
+ * view. A list address (.../tags) narrows the kind. No name, an unknown name or a name that fits more than one element
+ * = null: nothing is shown rather than findings of a wrong element.
+ */
+export function offenesElement(
+  hash: string,
+  sichtbarerName: string | null,
+  snap: Pick<Snapshot, 'tags' | 'triggers' | 'variables'> | null,
+): { kind: EntityKind; id: string } | null {
+  const route = detailRoute(hash);
+  const name = sichtbarerName ? nameNorm(sichtbarerName) : '';
+  if (!name || !snap) return route;
+  if (route) {
+    const bekannt = snap[KIND_LISTE[route.kind]][route.id]?.name;
+    if (bekannt === undefined || nameNorm(bekannt) === name) return route;
+  }
+  const liste = /\/workspaces\/\d+\/(tags|triggers|variables)\b/.exec(hash)?.[1];
+  const arten = (Object.keys(KIND_LISTE) as EntityKind[]).filter((k) => !liste || KIND_LISTE[k] === liste);
+  const treffer = arten.flatMap((kind) =>
+    Object.values(snap[KIND_LISTE[kind]])
+      .filter((e) => nameNorm(e.name) === name)
+      .map((e) => ({ kind, id: e.id })),
+  );
+  return treffer.length === 1 ? treffer[0] : null;
 }
 
 /**

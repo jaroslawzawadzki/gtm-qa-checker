@@ -10,8 +10,8 @@ import type { Finding, Severity } from '../qa/rules';
 import type { EntityKind, Snapshot } from '../shared/types';
 import {
   detailBefunde,
-  detailRoute,
   eintragText,
+  offenesElement,
   feldZiel,
   schlimmste,
   SEVERITIES,
@@ -89,7 +89,8 @@ export class DetailMarks {
 
   /** Called after GTM changed its page (batched by the overlay). */
   scan(): void {
-    const route = detailRoute(location.hash);
+    const nameEl = feldZiel([...document.querySelectorAll<HTMLElement>('.gtm-sheet .gtm-veditor_entity-name')]);
+    const route = offenesElement(location.hash, nameEl?.textContent ?? null, this.snapshot);
     const typ = route ? vorlagenTyp(this.snapshot, route.kind, route.id) : '';
     const b = route ? detailBefunde(this.findings, route.kind, route.id, this.includeNaming, typ) : null;
     if (!route || !b) return this.clear();
