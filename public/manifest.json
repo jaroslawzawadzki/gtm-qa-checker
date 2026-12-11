@@ -1,16 +1,24 @@
 {
   "manifest_version": 3,
   "name": "GTM QA Checker",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "QA linter, version diff, Preview checks and Markdown report generator for Google Tag Manager.",
   "permissions": [
-    "storage"
+    "storage",
+    "identity"
   ],
   "host_permissions": [
     "https://tagmanager.google.com/*",
     "https://tagassistant.google.com/*",
-    "https://hub-db.smarketer.de/*"
+    "https://hub-db.smarketer.de/*",
+    "https://tagmanager.googleapis.com/*"
   ],
+  "oauth2": {
+    "client_id": "OAUTH_CLIENT_ID_FEHLT_BITTE_EINTRAGEN.apps.googleusercontent.com",
+    "scopes": [
+      "https://www.googleapis.com/auth/tagmanager.edit.containers"
+    ]
+  },
   "background": {
     "service_worker": "background.js"
   },

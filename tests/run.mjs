@@ -40,12 +40,21 @@ await build({
   plugins: mutate ? [{ ...mutate, enforce: 'pre' }] : [],
   build: { outDir, emptyOutDir: true, minify: false, sourcemap: false, target: 'node20', lib: { entry: resolve('tests/entry.ts'), formats: ['es'], fileName: () => 'qa.mjs' } },
 });
+// The service worker as the extension ships it (with the write module), for the probe in tests/schreiben-bundle.test.mjs:
+// it must not contain a path for container versions, their release, a quick preview or a submit.
+await build({
+  configFile: false,
+  logLevel: 'warn',
+  publicDir: false,
+  plugins: mutate ? [{ ...mutate, enforce: 'pre' }] : [],
+  build: { outDir: `${outDir}/sw`, emptyOutDir: true, minify: false, sourcemap: false, target: 'chrome114', lib: { entry: resolve('src/background/serviceWorker.ts'), formats: ['iife'], name: 'sw', fileName: () => 'background.js' } },
+});
 if (mutation && !applied) {
   console.error(`mutation ${mutationName}: text not found in ${mutation.file}`);
   process.exit(3);
 }
 const files = mutation ? [mutation.test ?? 'tests/hub-count.test.mjs'] : readdirSync('tests').filter((f) => f.endsWith('.test.mjs')).map((f) => `tests/${f}`);
-const env = mutation ? { ...process.env, QA_BUNDLE: `${outDir}/qa.mjs` } : process.env;
+const env = mutation ? { ...process.env, QA_BUNDLE: `${outDir}/qa.mjs`, SW_BUNDLE: `${outDir}/sw/background.js` } : process.env;
 // A counter-check reports in TAP, so tests/gegenproben.mjs can read which test failed.
 const run = spawnSync(process.execPath, ['--test', ...(mutation ? ['--test-reporter=tap'] : []), ...files], { stdio: 'inherit', env });
 process.exit(run.status ?? 1);

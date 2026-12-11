@@ -17,6 +17,7 @@
 import { abdrueckeAus, markierungsKennung, meldung, regelSchluessel, type HubMarkierung, type HubMeldung } from '../hub/markierungen.mjs';
 import type { LintResult } from '../qa/linter';
 import type { EntityRef, Finding } from '../qa/rules';
+import { leseAntwort, LEERE_ANTWORT, type VorschlaegeAntwort } from './vorschlaege';
 
 export interface HubTransport {
   rpc(name: string, args: Record<string, unknown>): Promise<unknown>;
@@ -54,16 +55,38 @@ export interface HubZaehlung {
  */
 export type OutboxEntry =
   | { art?: 'markierung'; meldung: HubMeldung; createdAt: number; lastError?: string }
-  | { art: 'zaehlung'; zaehlung: HubZaehlung; createdAt: number; lastError?: string };
+  | { art: 'zaehlung'; zaehlung: HubZaehlung; createdAt: number; lastError?: string }
+  | { art: 'entscheidung'; entscheidung: HubEntscheidung; createdAt: number; lastError?: string };
 type MarkEntry = Extract<OutboxEntry, { meldung: HubMeldung }>;
+type DecisionEntry = Extract<OutboxEntry, { art: 'entscheidung' }>;
 const isCount = (e: OutboxEntry): e is Extract<OutboxEntry, { art: 'zaehlung' }> => e.art === 'zaehlung';
+const isDecision = (e: OutboxEntry): e is DecisionEntry => e.art === 'entscheidung' && !!(e as DecisionEntry).entscheidung;
 const isMark = (e: OutboxEntry): e is MarkEntry => !isCount(e) && !!(e as MarkEntry).meldung;
+
+/** Arguments of agenten_vorschlag_entscheiden (the device transport adds p_kennwort). Idempotent by p_kennung. */
+export interface HubEntscheidung {
+  p_vorschlag: number;
+  p_entscheidung: 'ja' | 'nein';
+  p_grund: string;
+  p_kennung: string;
+}
+
+/** Fixed reasons for No (plus free text). kein_fehler also becomes the marking "widerlegt" in the Hub. */
+export const NEIN_GRUENDE = ['kein_fehler', 'vorschlag_falsch', 'kunde_entscheidet', 'spaeter', 'anderer_grund'] as const;
+export type NeinGrund = (typeof NEIN_GRUENDE)[number];
+
+/** p_grund of a No: the fixed reason first, free text after ": ". A Yes has an empty reason. */
+export function grundText(grund: NeinGrund, frei: string): string {
+  const f = frei.replace(/\s+/g, ' ').trim().slice(0, 500);
+  return f ? `${grund}: ${f}` : grund;
+}
 
 /** "wer" of a marking that is still in the outbox (the Hub has not named the person yet). */
 export const PENDING = '(not sent yet)';
 const OUTBOX = 'hubOutbox';
 const REJECTED = 'hubRejected';
 const marksKey = (container: string) => `hubMarks:${container}`;
+const vorschlaegeKey = (container: string) => `hubVorschlaege:${container}`;
 /** At most this many counts wait in the outbox; the oldest drop out. Markings are never dropped. */
 export const MAX_COUNTS = 50;
 /** The Hub takes at most this many rules per count and numbers from 0 to 100000. */
@@ -93,7 +116,8 @@ export function befundZaehlung(findings: readonly Finding[]): ZaehlungEintrag[] 
 
 /** The Hub's answer when counting is switched off there (setting extension_zaehlung, or markings off). */
 const isCountOff = (e: unknown): boolean => e instanceof HubError && e.code === '55000';
-const entryId = (e: OutboxEntry): string => (isCount(e) ? `z:${e.zaehlung.p_lauf_id}` : `m:${e.meldung.p_markierung_id}`);
+const entryId = (e: OutboxEntry): string =>
+  isCount(e) ? `z:${e.zaehlung.p_lauf_id}` : isDecision(e) ? `e:${e.entscheidung.p_kennung}` : `m:${(e as MarkEntry).meldung.p_markierung_id}`;
 
 /** Keeps the newest MAX_COUNTS counts; markings and the order of the outbox stay as they are. */
 function limitCounts(entries: OutboxEntry[]): OutboxEntry[] {
@@ -219,6 +243,50 @@ export class HubSync {
     return { queued: true, sent: this.delivered.has(entryId(entry)), why: r.lastError };
   }
 
+  /**
+   * Yes or No on one suggestion of the Hub, through the outbox like a marking: one id per decision (idempotent in the
+   * Hub), so a decision made without a connection is handed in later and never twice. Never throws.
+   */
+  async entscheiden(input: { vorschlag: number; entscheidung: 'ja' | 'nein'; grund: string }): Promise<{ queued: boolean; sent: boolean; why?: string }> {
+    if (!(await this.o.enabled())) return { queued: false, sent: false, why: 'off' };
+    if (!Number.isInteger(input.vorschlag) || input.vorschlag <= 0) return { queued: false, sent: false, why: 'no suggestion id' };
+    if (input.entscheidung === 'nein' && !input.grund.trim()) return { queued: false, sent: false, why: 'no reason' };
+    const entry: OutboxEntry = {
+      art: 'entscheidung',
+      entscheidung: { p_vorschlag: input.vorschlag, p_entscheidung: input.entscheidung, p_grund: input.grund, p_kennung: this.uuid() },
+      createdAt: this.now(),
+    };
+    await this.o.store.set(OUTBOX, [...(await this.outbox()), entry]);
+    const r = await this.flush();
+    return { queued: true, sent: this.delivered.has(entryId(entry)), why: r.lastError };
+  }
+
+  /**
+   * The Hub's suggestions for a container (with the markings, read first then show). With a connection fresh from the
+   * Hub and remembered; without, the last known answer with fresh = false (then there is no Yes button anywhere).
+   * Decisions still in the outbox count already: such a suggestion is no longer "offen" here.
+   */
+  async vorschlaege(container: string | undefined): Promise<{ antwort: VorschlaegeAntwort; fresh: boolean }> {
+    if (!container || !(await this.o.enabled())) return { antwort: LEERE_ANTWORT, fresh: false };
+    let antwort: VorschlaegeAntwort;
+    let fresh = true;
+    try {
+      antwort = leseAntwort(await this.o.transport.rpc('agenten_vorschlaege_lesen', { p_container: container }));
+      await this.o.store.set(vorschlaegeKey(container), antwort);
+    } catch {
+      antwort = leseAntwort(await this.o.store.get(vorschlaegeKey(container)));
+      fresh = false;
+    }
+    const waiting = new Map((await this.outbox()).filter(isDecision).map((e) => [e.entscheidung.p_vorschlag, e.entscheidung.p_entscheidung]));
+    if (waiting.size) {
+      antwort = {
+        ...antwort,
+        faelle: antwort.faelle.map((f) => ({ ...f, vorschlaege: f.vorschlaege.map((v) => (waiting.has(v.vorschlag_id) ? { ...v, zustand: waiting.get(v.vorschlag_id)! } : v)) })),
+      };
+    }
+    return { antwort, fresh };
+  }
+
   /** On every refresh: counting may be on again in the Hub, and whatever waits is handed in. */
   async refresh(): Promise<{ sent: number; left: number; refused: number; lastError?: string }> {
     this.countOff = false;
@@ -244,9 +312,10 @@ export class HubSync {
         left.push(entry);
         continue;
       }
-      if (!isCount(entry) && !isMark(entry)) continue; // unreadable entry: nothing to send
+      if (!isCount(entry) && !isMark(entry) && !isDecision(entry)) continue; // unreadable entry: nothing to send
       try {
         if (isCount(entry)) await this.o.transport.rpc('agenten_befunde_zaehlen', entry.zaehlung as unknown as Record<string, unknown>);
+        else if (isDecision(entry)) await this.o.transport.rpc('agenten_vorschlag_entscheiden', entry.entscheidung as unknown as Record<string, unknown>);
         else await this.o.transport.rpc('agenten_markierung_melden', entry.meldung as unknown as Record<string, unknown>);
         sent++;
         this.delivered.add(entryId(entry));
@@ -363,7 +432,54 @@ const DEVICE_FUNCTION: Record<string, string> = {
   agenten_container_vorschlagen: 'agenten_geraet_container_vorschlagen',
   // After a full QA run: per rule only the number of findings (HubSync.zaehlen).
   agenten_befunde_zaehlen: 'agenten_geraet_befunde_zaehlen',
+  // Suggestions from the Hub (contract vertrag-vorschlaege.md, 2026-12-11).
+  agenten_vorschlaege_lesen: 'agenten_geraet_vorschlaege_lesen',
+  agenten_vorschlag_entscheiden: 'agenten_geraet_vorschlag_entscheiden',
+  agenten_aenderung_protokollieren: 'agenten_geraet_aenderung_protokollieren',
+  agenten_website_melden: 'agenten_geraet_website_melden',
+  agenten_einzeltest_anfordern: 'agenten_geraet_einzeltest_anfordern',
+  agenten_einzeltest_lesen: 'agenten_geraet_einzeltest_lesen',
 };
+
+/** Fresh read of the suggestions, no cache (the write module decides only on a fresh answer). */
+export async function vorschlaegeFrisch(device: HubTransport, container: string): Promise<VorschlaegeAntwort> {
+  return leseAntwort(await device.rpc('agenten_vorschlaege_lesen', { p_container: container }));
+}
+
+/** Normalised host as the Hub stores it: lower case, no scheme, no path, no port. null for anything else. */
+export function normHost(input: string): string | null {
+  const s = input.trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/[/?#].*$/, '').replace(/:\d+$/, '').replace(/\.$/, '');
+  return /^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(s) ? s : null;
+}
+
+/** Stage 3 (proposal from the container, confirmed with one click) or 4 (typed). Stage 2 is not built. */
+export async function websiteMelden(device: HubTransport, container: string, host: string, stufe: 3 | 4, quelle: string): Promise<unknown> {
+  const h = normHost(host);
+  if (!h) throw new HubError('not a host name', 0);
+  if (!/^GTM-[A-Z0-9]+$/.test(container)) throw new HubError('no container id', 0);
+  return device.rpc('agenten_website_melden', { p_container: container, p_host: h, p_stufe: stufe, p_quelle: quelle });
+}
+
+export interface EinzeltestStand {
+  status: 'offen' | 'laeuft' | 'fertig' | 'abgelehnt' | 'keiner';
+  ergebnis: Record<string, unknown> | null;
+  grund: string | null;
+}
+
+export function leseEinzeltest(raw: unknown): EinzeltestStand {
+  const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const status = ['offen', 'laeuft', 'fertig', 'abgelehnt'].includes(o.status as string) ? (o.status as EinzeltestStand['status']) : 'keiner';
+  const ergebnis = o.ergebnis && typeof o.ergebnis === 'object' && !Array.isArray(o.ergebnis) ? (o.ergebnis as Record<string, unknown>) : null;
+  return { status, ergebnis, grund: typeof o.grund === 'string' && o.grund ? o.grund : null };
+}
+
+export async function einzeltestAnfordern(device: HubTransport, container: string): Promise<EinzeltestStand> {
+  return leseEinzeltest(await device.rpc('agenten_einzeltest_anfordern', { p_container: container }));
+}
+
+export async function einzeltestLesen(device: HubTransport, container: string): Promise<EinzeltestStand> {
+  return leseEinzeltest(await device.rpc('agenten_einzeltest_lesen', { p_container: container }));
+}
 
 /**
  * Proposes a container the Hub does not know for the Hub's inventory, as the linked person. Only what is openly on

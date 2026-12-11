@@ -14,7 +14,63 @@ const KOMPAKT_TEST = 'tests/kompakt.test.mjs';
 const DETAIL = 'src/content/detailView.ts';
 const DETAIL_TEST = 'tests/detailansicht.test.mjs';
 
+const SCHREIBEN = 'src/background/gtmSchreiben.ts';
+const SCHREIBEN_TEST = 'tests/schreiben.test.mjs';
+const BUNDLE_TEST = 'tests/schreiben-bundle.test.mjs';
+const VORSCHLAG = 'src/shared/vorschlaege.ts';
+const ANZEIGE = 'src/content/vorschlagAnzeige.ts';
+const ANZEIGE_TEST = 'tests/vorschlaege.test.mjs';
+const AKTIONEN = 'src/content/vorschlagAktionen.ts';
+const JA_TEST = 'tests/vorschlag-ja.test.mjs';
+
 export const MUTATIONEN = {
+  // Yes on a card: only an explicit ok: true counts as written (mockup: nothing shown as accepted on a write error)
+  'ja-ok-locker': { file: AKTIONEN, from: 'if (r.ok !== true) return', to: 'if (r.ok === false) return', test: JA_TEST },
+  'ja-grund-undefined': { file: AKTIONEN, from: "typeof r.grund === 'string' && r.grund ? grundLabel(r.grund) : g('keine_antwort')", to: 'grundLabel(r.grund)', test: JA_TEST },
+  'ja-vor-schreiben': { file: AKTIONEN, from: "      if (!r || typeof r !== 'object') return", to: "      merkeStand(k.vorschlag.vorschlag_id, 'ja');\n      if (!r || typeof r !== 'object') return", test: JA_TEST },
+  // Write module (2026-12-11, contract vertrag-vorschlaege.md): every hard bolt
+  'schreiben-ohne-schalter': { file: SCHREIBEN, from: "if (antwort.schreiben_an !== true) return nein('schalter_aus');", to: '', test: SCHREIBEN_TEST },
+  'schreiben-ohne-ja-erlaubt': { file: SCHREIBEN, from: "if (v.ja_erlaubt !== true) return nein('kein_ja', v.grund_kein_ja ?? undefined);", to: '', test: SCHREIBEN_TEST },
+  'schreiben-platzhalter': { file: SCHREIBEN, from: 'if (!clientId || clientId.includes(CLIENT_ID_PLATZHALTER))', to: 'if (!clientId)', test: SCHREIBEN_TEST },
+  'schreiben-protokoll-egal': { file: SCHREIBEN, from: "await d.protokoll(zeile('beabsichtigt', ''));", to: "await d.protokoll(zeile('beabsichtigt', '')).catch(() => undefined);", test: SCHREIBEN_TEST },
+  'schreiben-alt-ungeprueft': { file: SCHREIBEN, from: 'if (!(await altPasst(v, tag))) return', to: 'if (false) return', test: SCHREIBEN_TEST },
+  'schreiben-ohne-fingerprint': { file: SCHREIBEN, from: '`${url}?fingerprint=${encodeURIComponent(tag.fingerprint)}`', to: 'url', test: SCHREIBEN_TEST },
+  'schreiben-ohne-kontrolle': { file: SCHREIBEN, from: '!neuIstDa(v, nachher.body)', to: 'false', test: SCHREIBEN_TEST },
+  'schreiben-element-ungeprueft': { file: SCHREIBEN, from: 'const r2 = riegel(v, tag);', to: 'const r2 = null;', test: SCHREIBEN_TEST },
+  'schreiben-t1-wert-ins-protokoll': { file: SCHREIBEN, from: "if (tag.type !== v.element.typ) return ende('fehler', 'anderes_element', 'typ');", to: "if (tag.type !== v.element.typ) return ende('fehler', 'anderes_element', 'typ'); (werte as { alt: unknown }).alt = tag.parameter;", test: SCHREIBEN_TEST },
+  'schreiben-pfad-versions': { file: SCHREIBEN, from: 'containers/${a.containerId}/workspaces/${a.workspaceId}/tags/${tagId}', to: 'containers/${a.containerId}/versions/${a.workspaceId}/tags/${tagId}', test: BUNDLE_TEST },
+  'schreiben-pfad-publish': { file: SCHREIBEN, from: 'if (put.status !== 200)', to: "if (put.status !== 200 || url.endsWith(':publish'))", test: BUNDLE_TEST },
+  'schreiben-pfad-quick-preview': { file: SCHREIBEN, from: 'if (put.status !== 200)', to: "if (put.status !== 200 || url.endsWith(':quick_preview'))", test: BUNDLE_TEST },
+  'riegel-art-t4': { file: VORSCHLAG, from: "new Set(['T1', 'T2', 'T3'])", to: "new Set(['T1', 'T2', 'T3', 'T4'])", test: SCHREIBEN_TEST },
+  'riegel-html-tag': { file: VORSCHLAG, from: 'const CODE_TYP = /^(html|jsm)$/i;', to: 'const CODE_TYP = /^(jsm)$/i;', test: SCHREIBEN_TEST },
+  'riegel-code-feld': { file: VORSCHLAG, from: 'const CODE_FELD = /^(html|javascript)$/i;', to: 'const CODE_FELD = /^$/;', test: SCHREIBEN_TEST },
+  'riegel-variable': { file: VORSCHLAG, from: "if (v.element.art !== 'tag') return 'nur_tags';", to: '', test: SCHREIBEN_TEST },
+  'riegel-ein-feld': { file: VORSCHLAG, from: '    if (k !== key) return false;\n    anders++;', to: '    anders++;', test: SCHREIBEN_TEST },
+  'riegel-consent-nebenbei': { file: VORSCHLAG, from: 'anders === 1 && !consentAnders;', to: 'anders === 1;', test: SCHREIBEN_TEST },
+  'riegel-t3-nur-variable': { file: VORSCHLAG, from: "typeof neu.wert !== 'string' || !VARIABLE.test(neu.wert)", to: "typeof neu.wert !== 'string'", test: SCHREIBEN_TEST },
+  'riegel-t1-sha': { file: VORSCHLAG, from: '(await sha256Hex(ist.wert)) === alt.abdruck.toLowerCase()', to: 'true', test: SCHREIBEN_TEST },
+  // Display next to the workspace check (plan section 3) and the Yes button
+  'vorschlag-nur-hub-ja': { file: ANZEIGE, from: "              : lage !== 'beide'\n", to: '              : false\n', test: ANZEIGE_TEST },
+  'vorschlag-wert-ungeprueft': { file: ANZEIGE, from: "else lage = (await altPasst(v, tag)) ? 'beide' : 'wert_geaendert';", to: "else lage = 'beide';", test: ANZEIGE_TEST },
+  'vorschlag-cache-ja': { file: ANZEIGE, from: 'const keinJa: KeinJa = !fresh', to: 'const keinJa: KeinJa = false', test: ANZEIGE_TEST },
+  'vorschlag-schalter': { file: ANZEIGE, from: '        : !antwort.schreiben_an\n', to: '        : false\n', test: ANZEIGE_TEST },
+  'vorschlag-ja-erlaubt': { file: ANZEIGE, from: '            : !v.ja_erlaubt\n', to: '            : false\n', test: ANZEIGE_TEST },
+  'vorschlag-dedup-regel': { file: ANZEIGE, from: 'f.rule === HUB + fall.regel_schluessel && ', to: '', test: ANZEIGE_TEST },
+  'vorschlag-wert-bei-nur-hub': { file: ANZEIGE, from: "altLokal: tag && (lage === 'beide' || lage === 'wert_geaendert') ? altText(v, tag) : null,", to: 'altLokal: tag ? altText(v, tag) : null,', test: ANZEIGE_TEST },
+  'vorschlag-ohne-parameter': { file: ANZEIGE, from: 'if (!workspace || (lokal && !lokal.paramsComplete))', to: 'if (!workspace)', test: ANZEIGE_TEST },
+  'beleg-datum-allein': { file: ANZEIGE, from: "if (out.length && beleg.datum) out.push('datum');", to: "if (beleg.datum) out.push('datum');", test: ANZEIGE_TEST },
+  'etikett-immer-vorschlag': { file: ANZEIGE, from: "return k.ja ? 'vorschlag' : 'hinweis';", to: "return 'vorschlag';", test: ANZEIGE_TEST },
+  'beleg-text-gelesen': { file: VORSCHLAG, from: 'skeptiker: b.skeptiker === true, onsite: b.onsite === true', to: 'skeptiker: !!b.skeptiker, onsite: !!b.onsite', test: ANZEIGE_TEST },
+  // Decisions through the outbox
+  'entscheidung-kennung-fest': { file: HUB_SYNC, from: 'p_grund: input.grund, p_kennung: this.uuid() }', to: "p_grund: input.grund, p_kennung: 'fest' }", test: ANZEIGE_TEST },
+  'entscheidung-ausgang-zaehlt-nicht': { file: HUB_SYNC, from: 'const waiting = new Map((await this.outbox()).filter(isDecision)', to: 'const waiting = new Map(([] as OutboxEntry[]).filter(isDecision)', test: ANZEIGE_TEST },
+  'entscheidung-ohne-grund': { file: HUB_SYNC, from: "if (input.entscheidung === 'nein' && !input.grund.trim()) return", to: 'if (false) return', test: ANZEIGE_TEST },
+  'entscheidung-funktion': { file: HUB_SYNC, from: "else if (isDecision(entry)) await this.o.transport.rpc('agenten_vorschlag_entscheiden'", to: "else if (isDecision(entry)) await this.o.transport.rpc('agenten_markierung_melden'", test: ANZEIGE_TEST },
+  'entscheidung-grund-code': { file: HUB_SYNC, from: 'return f ? `${grund}: ${f}` : grund;', to: 'return f || grund;', test: ANZEIGE_TEST },
+  // Website and single test
+  'website-negiert': { file: 'src/content/website.ts', from: 'if (c.negate || !OPS.has(c.op)', to: 'if (!OPS.has(c.op)', test: ANZEIGE_TEST },
+  'website-google': { file: 'src/content/website.ts', from: 'return h && !FREMD.test(h) ? h : null;', to: 'return h;', test: ANZEIGE_TEST },
+  'einzeltest-ohne-website': { file: 'src/content/panel/websiteZeile.ts', from: "if (!hatWebsite) return tw('nichtMessbar');", to: '', test: ANZEIGE_TEST },
   // Detail view of one element (2026-12-11): no guessed dot, no invented fix, nothing from other elements
   'detail-mehrdeutig': { file: DETAIL, from: 'return treffer.length === 1 && istSichtbar', to: 'return treffer.length >= 1 && istSichtbar', test: DETAIL_TEST },
   'detail-unsichtbar': { file: DETAIL, from: 'return el.offsetParent !== null && !el.closest', to: 'return !el.closest', test: DETAIL_TEST },

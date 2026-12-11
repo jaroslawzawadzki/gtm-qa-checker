@@ -70,6 +70,10 @@ export function isChannelMsg<T extends ToContentMsg | ToInjectedMsg>(
 // chrome.runtime messages
 export type RuntimeMsg = { type: 'panel:toggle' } | { type: 'ping' } | { type: 'llm:summarize'; input: string }
   /** Review of one Tag Assistant (Preview) event; the answer is JSON (see buildPreviewPrompt). */
-  | { type: 'llm:preview'; input: string };
+  | { type: 'llm:preview'; input: string }
+  /** Yes on a Hub suggestion: one field at one tag in the workspace (src/background/gtmSchreiben.ts). */
+  | { type: 'vorschlag:schreiben'; auftrag: SchreibAuftrag };
+
+import type { SchreibAuftrag } from '../background/gtmSchreiben';
 
 export type LlmResponse = { ok: true; text: string; model: string } | { ok: false; error: string };
