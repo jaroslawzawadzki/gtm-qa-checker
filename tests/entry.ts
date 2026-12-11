@@ -11,6 +11,7 @@ export { GtmStore } from '../src/content/store';
 export { applyHubMarkings, findingMarks } from '../src/qa/hubMarks';
 export { HubSync, HubError, HubLink, rawTransport, deviceTransport, approvedRules, proposeContainer, parseSetupText, PENDING, befundZaehlung, MAX_COUNTS } from '../src/shared/hubSync';
 export { HubTeamStore, mergeSettings, mergeAiRules } from '../src/shared/hubTeam';
+export { topFindings, fixLine, settingsFieldPlan, copyReport, TEAM_FIELDS, TOP_N } from '../src/content/panel/compact';
 export { regelSchluessel, abdrueckeAus, meldung } from '../src/hub/markierungen.mjs';
 export { setLang } from '../src/i18n';
 export { complete as hubAiComplete } from '../src/llm/providers';

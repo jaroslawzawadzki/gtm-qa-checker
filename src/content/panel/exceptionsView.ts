@@ -7,7 +7,7 @@ import { fmtTime, h } from './dom';
 import { t } from './i18n';
 
 export function exceptionsSection(ctl: Controller): HTMLElement {
-  const box = h('section', {});
+  const box = h('div', { class: 'exceptions' });
   const status = h('div', { class: 'status' });
 
   const setStatus = (text: string, ok: boolean) => {
@@ -49,13 +49,11 @@ export function exceptionsSection(ctl: Controller): HTMLElement {
     };
 
     box.replaceChildren(
-      h('h3', {}, t('excTitle')),
-      h('p', { class: 'small muted' }, t('excNote')),
       h(
         'div',
         { class: 'row' },
-        h('button', { class: 'btn', onClick: download }, t('excExport', { n: list.aiRules.length + list.suppressions.length + (list.feedback?.length ?? 0) })),
-        h('button', { class: 'btn', onClick: () => fileInput.click() }, t('excImport')),
+        h('button', { class: 'btn small', onClick: download }, t('excExport', { n: list.aiRules.length + list.suppressions.length + (list.feedback?.length ?? 0) })),
+        h('button', { class: 'btn small', title: t('excNote'), onClick: () => fileInput.click() }, t('excImport')),
         fileInput,
       ),
       status,
