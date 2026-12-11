@@ -12,7 +12,11 @@ import { SettingsGuide } from '../settingsGuide';
 import { DiffTab } from './diffTab';
 import { settingsFieldPlan, type TeamField } from './compact';
 import { exceptionsSection } from './exceptionsView';
-import { QaTab } from './qaTab';
+import { fussText, QaTab } from './qaTab';
+import { WebsiteZeile } from './websiteZeile';
+import { ordneVorschlaege, type VorschlagKarte } from '../vorschlagAnzeige';
+import { KARTE_CSS, type KartenAktionen } from '../vorschlagKarte';
+import { kartenAktionen } from '../vorschlagAktionen';
 import { ReportTab } from './reportTab';
 import { fmtBytes, fmtTime, h, type Child } from './dom';
 import { t } from './i18n';
@@ -134,6 +138,11 @@ export class Panel {
   private readonly debugBox = h('div', { class: 'live' });
   private advancedOpen = false;
   private readonly openSubs = new Set<SubId>();
+  /** Hub suggestions for the result shown, and the website line (mockup 2026-12-11). */
+  private karten: VorschlagKarte[] = [];
+  private kartenAktionen: KartenAktionen | null = null;
+  private readonly website = new WebsiteZeile();
+  private readonly fuss = h('p', { class: 'small muted fuss', hidden: true }, fussText());
 
   constructor(private readonly ctl: Controller) {
     installFonts();
@@ -181,7 +190,20 @@ export class Panel {
     const launcher = h('button', { class: 'launcher', title: 'GTM QA Checker', onClick: () => this.toggle() }, brandMark(), h('span', {}, 'QA'), this.launcherDot);
     this.hint = h('div', { class: 'launcher-hint', role: 'status', hidden: true });
     const style = h('style', {}, styles);
-    this.root.append(style, h('div', { class: 'root' }, this.hint, launcher, this.panel));
+    // Suggestion cards and rows (mockup 2026-12-11): own stylesheet, the panel's styles stay as they are.
+    const vorschlagStil = h('style', {}, `${KARTE_CSS}
+.website-zeile:empty { display: none; }
+.website-zeile { margin-top: 8px; }
+.website-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--text-2); }
+.website-line b { color: var(--text); }
+.website-vorschlag { display: inline-flex; align-items: center; gap: 4px; }
+.website-eingabe { font: inherit; font-size: 12px; padding: 3px 8px; border: 1px solid var(--border-strong); border-radius: 6px; min-width: 0; flex: 1 1 120px; }
+.top-item.vk-reihe { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.top-item.vk-reihe .top-el { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ol.top .vk.kompakt { width: 100%; }
+.fuss { text-align: center; margin: 10px 0 4px; }
+.fuss[hidden] { display: none; }`);
+    this.root.append(style, vorschlagStil, h('div', { class: 'root' }, this.hint, launcher, this.panel));
     document.documentElement.append(host);
 
     ctl.store.subscribe(() => this.queueRender('store'));
@@ -243,6 +265,7 @@ export class Panel {
     if (currentLint !== this.overlayLint) {
       this.overlayLint = currentLint;
       this.overlay.update(currentLint, currentLint ? this.ctl.store.snapshots.get(currentLint.scope) ?? null : null);
+      void this.vorschlaegeZeigen(currentLint);
       // Same result for the Tag Assistant (Preview) tab of this container.
       const publicId = this.ctl.store.context.publicId;
       if (currentLint && publicId) {
@@ -337,6 +360,46 @@ export class Panel {
     );
   }
 
+  /**
+   * Suggestions of the Hub for the result shown (read together with the markings, see hubMarksService.ts): next to
+   * the workspace check without duplicates (vorschlagAnzeige.ts), as cards in the detail view and rows in the panel,
+   * and the website line. Without the Hub switch there is nothing to show.
+   */
+  private async vorschlaegeZeigen(lint: Controller['lastLint']): Promise<void> {
+    const v = lint?.vorschlaege ?? null;
+    const snap = lint ? this.ctl.store.snapshots.get(lint.scope) ?? null : null;
+    const karten = lint && v ? await ordneVorschlaege(v.antwort, v.fresh, lint.allFindings, snap) : [];
+    if (lint !== this.overlayLint) return; // a newer result came in meanwhile
+    const ws = lint?.scope.startsWith('workspace:') ? lint.scope.slice('workspace:'.length) : null;
+    const aktionen = karten.length
+      ? kartenAktionen(this.ctl.store.context, ws, {
+          amFeldZeigen: (k) => this.amFeldZeigen(k, ws),
+          nachEntscheidung: () => this.vorschlaegeNeu(),
+        })
+      : null;
+    this.karten = karten;
+    this.kartenAktionen = aktionen;
+    this.overlay.setVorschlaege(karten, aktionen);
+    this.qaTab.setVorschlaege(karten, aktionen);
+    this.fuss.hidden = !karten.length;
+    this.website.update(v?.antwort ?? null, this.ctl.store.context.publicId, snap ? Object.values(snap.triggers) : []);
+    this.qaTab.setWebsite(v ? this.website.element : null);
+  }
+
+  /** After Yes or No: labels and cards show the new state. */
+  private vorschlaegeNeu(): void {
+    this.overlay.setVorschlaege(this.karten, this.kartenAktionen);
+    this.qaTab.setVorschlaege(this.karten, this.kartenAktionen);
+  }
+
+  /** "am Feld zeigen": open the tag in the workspace; its card opens at the field. */
+  private amFeldZeigen(k: VorschlagKarte, ws: string | null): void {
+    const { accountId, containerId } = this.ctl.store.context;
+    if (!accountId || !containerId || !ws || !/^\d+$/.test(k.vorschlag.element.id)) return;
+    this.overlay.zeigeVorschlag(k.vorschlag.vorschlag_id);
+    location.hash = `#/container/accounts/${accountId}/containers/${containerId}/workspaces/${ws}/tags/${k.vorschlag.element.id}`;
+  }
+
   /** Marker clicked in GTM's list: open the Checker with the full list expanded and filtered to that entity. */
   private openEntity(kind: EntityKind, name: string, related: string[]): void {
     this.qaTab.focusEntity(kind, name, related);
@@ -375,6 +438,8 @@ export class Panel {
     await this.ctl.setLanguage(lang);
     // Stored notices are in the previous language.
     this.notices.clear();
+    this.fuss.textContent = fussText();
+    this.overlay.setVorschlaege(this.karten, this.kartenAktionen);
     this.diffTab.refresh();
     this.qaTab.refresh();
     this.reportTab.refresh();
@@ -410,7 +475,7 @@ export class Panel {
     if (this.tab === 'checker') {
       this.qaTab.show();
       this.reportTab.show();
-      this.main.replaceChildren(this.qaTab.element, this.reportTab.element);
+      this.main.replaceChildren(this.qaTab.element, this.reportTab.element, this.fuss);
     } else {
       this.main.replaceChildren(h('p', { class: 'muted' }, t('loading')));
       void this.renderSettings().then((nodes) => {

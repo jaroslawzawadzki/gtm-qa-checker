@@ -23,6 +23,8 @@ const hub = extensionHub(
 
 export const hubSync = hub.sync;
 export const hubLink = hub.link;
+/** Calls as the linked person (device password added). Suggestions, protocol, website, single test. */
+export const hubDevice = hub.device;
 /** Team settings and team AI rules from the Hub (same switch as the markings: hubSync, default off). */
 export const hubTeam = new HubTeamStore({ enabled: async () => (await loadSettings()).hubSync === true, transport: hub.device, store: hub.store });
 

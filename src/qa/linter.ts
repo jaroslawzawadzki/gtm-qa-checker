@@ -13,6 +13,7 @@ import { fieldUses, tagEvents } from './semantics';
 import { analyzeSst, type SstInventory } from './sst';
 import type { HiddenFinding } from './suppress';
 import type { Suppression } from '../shared/exceptions';
+import type { VorschlaegeAntwort } from '../shared/vorschlaege';
 
 export interface LintOptions {
   /** "kind:id" keys; when set, only findings touching one of these entities are kept. */
@@ -47,6 +48,8 @@ export interface LintResult {
   /** Set when results were limited to changed entities. */
   limitedTo?: number;
   warnings: string[];
+  /** Suggestions of the Tracking Hub for this container, read together with the markings (only with the Hub switch on). */
+  vorschlaege?: { antwort: VorschlaegeAntwort; fresh: boolean } | null;
 }
 
 const SEVERITY_ORDER: Record<Severity, number> = { critical: 0, warning: 1, info: 2 };

@@ -6,6 +6,8 @@ import { buildPreviewPrompt, buildSystemPrompt } from '../llm/prompt';
 import { effectiveAiRules, hubAiAccess } from '../shared/hubSyncInstance';
 import type { LlmResponse, RuntimeMsg } from '../shared/messages';
 import { loadSettings, purgeLegacyAiSettings } from '../shared/storage';
+import type { SchreibErgebnis } from './gtmSchreiben';
+import { erlaubterAbsender, schreibenAusfuehren } from './schreibenChrome';
 
 // AI runs through the Hub since 0.6: a provider key stored by an earlier version is deleted once (install and update).
 chrome.runtime.onInstalled.addListener(() => {
@@ -19,10 +21,20 @@ chrome.action.onClicked.addListener((tab) => {
   });
 });
 
-chrome.runtime.onMessage.addListener((msg: RuntimeMsg, _sender, sendResponse: (r: LlmResponse | { ok: true }) => void) => {
+chrome.runtime.onMessage.addListener((msg: RuntimeMsg, sender, sendResponse: (r: LlmResponse | { ok: true } | SchreibErgebnis) => void) => {
   if (msg.type === 'ping') {
     sendResponse({ ok: true });
     return false;
+  }
+  if (msg.type === 'vorschlag:schreiben') {
+    if (!erlaubterAbsender(sender)) {
+      sendResponse({ ok: false, grund: 'absender', geschrieben: false });
+      return false;
+    }
+    schreibenAusfuehren(msg.auftrag)
+      .then(sendResponse)
+      .catch((e: unknown) => sendResponse({ ok: false, grund: 'fehler', detail: e instanceof Error ? e.message : String(e), geschrieben: false }));
+    return true; // async response
   }
   if (msg.type === 'llm:summarize' || msg.type === 'llm:preview') {
     // AI rules: the team's from the Hub (last known answer, only with the Hub switch on), then the person's own.

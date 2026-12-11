@@ -10,9 +10,21 @@ import { entityIdKey, entityKey } from '../../qa/suppress';
 import { addFeedback, addSuppression, feldteilungBestaetigen, feldteilungGesehen, removeException } from '../../shared/exceptions';
 import type { EntityKind, ScopeKey } from '../../shared/types';
 import type { Controller } from '../content';
-import { elementLine, fixLine, topFindings } from './compact';
+import { elementLine, fixLine, TOP_N, topFindings } from './compact';
 import { h } from './dom';
 import { t } from './i18n';
+import { etikett, fundDesFalls, kartenReihenfolge, type VorschlagKarte } from '../vorschlagAnzeige';
+import { etikettElement, vorschlagKarte, type KartenAktionen } from '../vorschlagKarte';
+import { lokalerStand } from '../vorschlagStand';
+import { defineMessages } from '../../i18n';
+
+const tq = defineMessages({
+  en: { alle: 'All {n} findings', fuss: 'You publish in GTM yourself.' },
+  de: { alle: 'Alle {n} Befunde', fuss: 'Veröffentlichen machst du selbst im GTM.' },
+  pl: { alle: 'Wszystkie wyniki: {n}', fuss: 'Publikujesz sam w GTM.' },
+});
+/** Footer under "Create report" while suggestions are shown (mockup 2026-12-11). */
+export const fussText = (): string => tq('fuss');
 
 // Labels are resolved at render time (the language can change at runtime).
 const severityLabel = (sev: Severity) => t(({ critical: 'sevCritical', warning: 'sevWarning', info: 'sevInfo' } as const)[sev]);
@@ -46,8 +58,53 @@ export class QaTab {
   /** Element of each finding in the full list, so a click in the short list can open it. */
   private findingEls = new WeakMap<Finding, HTMLDetailsElement>();
 
+  /** Suggestions of the Hub for this result (cards) and what Yes / No do. */
+  private karten: VorschlagKarte[] = [];
+  private aktionen: KartenAktionen | null = null;
+  /** The suggestion whose row is open in the short list (default: the first). */
+  private offeneKarte: number | null = null;
+  /** "Website: host · source" under Check container (filled by the panel). */
+  private readonly websiteBox = h('div', { class: 'website-zeile' });
+
   constructor(private readonly ctl: Controller) {
     this.element.append(this.runBox, this.summaryBox, this.more);
+  }
+
+  /** New suggestion cards (or none). The short list shows them first, after the mockup of 2026-12-11. */
+  setVorschlaege(karten: VorschlagKarte[], aktionen: KartenAktionen | null): void {
+    this.karten = karten;
+    this.aktionen = aktionen;
+    if (!karten.some((k) => k.vorschlag.vorschlag_id === this.offeneKarte)) this.offeneKarte = null;
+    if (this.shownLint) this.renderSummary(this.shownLint);
+  }
+
+  setWebsite(node: Node | null): void {
+    this.websiteBox.replaceChildren(...(node ? [node] : []));
+  }
+
+  /**
+   * Short list with suggestions: one row per card (element and state label), the open one as a compact card with
+   * old -> new, Ja / Nein and "am Feld zeigen"; then findings without a card, at most TOP_N rows together.
+   */
+  private kartenZeilen(r: LintResult): { zeilen: Node[]; ohneKarte: Finding[] } {
+    const sortiert = kartenReihenfolge(this.karten, lokalerStand).slice(0, TOP_N);
+    const offen = this.offeneKarte ?? sortiert[0]?.vorschlag.vorschlag_id ?? null;
+    const zeilen: Node[] = sortiert.map((k) => {
+      if (k.vorschlag.vorschlag_id === offen && this.aktionen) return h('li', {}, vorschlagKarte(k, this.aktionen, 'kompakt'));
+      return h(
+        'li',
+        {},
+        h(
+          'button',
+          { class: `top-item ${k.stufe} vk-reihe`, title: k.vorschlag.titel || k.vorschlag.text, onClick: () => ((this.offeneKarte = k.vorschlag.vorschlag_id), this.renderSummary(r)) },
+          h('span', { class: 'top-el' }, k.vorschlag.element.name || k.vorschlag.element.id),
+          etikettElement(etikett(k, lokalerStand(k.vorschlag.vorschlag_id))),
+        ),
+      );
+    });
+    const mitKarte = new Set(this.karten.map((k) => fundDesFalls(k.fall, r.findings)).filter((f): f is Finding => !!f));
+    const ohneKarte = topFindings(r.findings.filter((f) => !mitKarte.has(f))).top.slice(0, Math.max(0, TOP_N - zeilen.length));
+    return { zeilen, ohneKarte };
   }
 
   /** Opened from a marker in GTM's Tags/Triggers/Variables list: full list open, filtered to the element. */
@@ -99,16 +156,20 @@ export class QaTab {
       this.summaryBox.replaceChildren(h('p', { class: 'small muted empty-line' }, t('notCheckedYet')));
       return;
     }
-    const { top, rest } = topFindings(r.findings);
-    this.moreLabel.textContent = rest > 0 ? `${t('showMore')} (+${rest})` : t('showMore');
+    const { top: topAlle, rest } = topFindings(r.findings);
+    const mitKarten = this.karten.length ? this.kartenZeilen(r) : null;
+    const top = mitKarten ? mitKarten.ohneKarte : topAlle;
+    // With suggestions the mockup of 2026-12-11 names the full list "All n findings".
+    this.moreLabel.textContent = mitKarten ? tq('alle', { n: r.findings.length }) : rest > 0 ? `${t('showMore')} (+${rest})` : t('showMore');
     const number = (sev: Severity) =>
       h('div', { class: `num-tile ${sev}`, title: severityLabel(sev) }, h('span', { class: 'count' }, r.counts[sev]), h('span', { class: 'label' }, severityLabel(sev)));
     this.summaryBox.replaceChildren(
       h('div', { class: 'numbers', title: t('qaResult', { scope: r.scopeLabel }) }, number('critical'), number('warning'), number('info')),
-      r.findings.length
+      r.findings.length || mitKarten?.zeilen.length
         ? h(
             'ol',
             { class: 'top' },
+            ...(mitKarten?.zeilen ?? []),
             ...top.map((f) => {
               const fix = fixLine(f);
               const el = elementLine(f);
@@ -186,6 +247,8 @@ export class QaTab {
       h('button', { class: `btn wide${this.ctl.lastLint ? '' : ' primary'}`, disabled: this.running || !scopes.length, title: scopes.length ? this.scopeLabel(scopes) : t('qaNoScope'), onClick: () => void this.run() }, t('qaRun')),
       ...(scopes.length ? [] : [h('p', { class: 'small muted', style: 'margin:6px 0 0' }, t('qaNoScope'))]),
       this.status,
+      // Website of the container (Hub), under Check container like the mockup.
+      this.websiteBox,
     );
     this.formBox.replaceChildren(
       h('label', {}, t('qaScope')),

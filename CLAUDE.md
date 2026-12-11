@@ -12,8 +12,33 @@ Read this first. It replaces the chat history that stayed on the old laptop.
   `gh release create v<ver> release/gtm-qa-checker-<ver>.zip`.
 - Never commit client data: no container dumps, captures, reports, API keys. Scan staged diffs for `GTM-XXXX`,
   `accounts/<digits>`, `AIza…`, `sk-…` before committing.
-- GTM access is **read-only**: only GET requests, never save/publish in client containers. The user's account has
-  full access to many client containers – be careful.
+- GTM access is read-only **except the write module below** (since 0.8.0, decision Daniel 2026-12-11): the GTM page
+  session is only ever used for GET requests; never save, submit or publish through it. The user's account has full
+  access to many client containers, so be careful.
+
+## 11.12.2026, Entscheidung Daniel: "GTM access is read-only" no longer holds for the extension
+
+Since 0.8.0 (branch `claude/vorschlaege-schreiben`) the extension can change a client container, under these
+conditions only (contract `vertrag-vorschlaege.md` in the store folder, Hub functions `agenten_geraet_vorschlaege_*`):
+- Writes go **only into the workspace**, through the official Tag Manager API v2 (`tagmanager.googleapis.com`, OAuth
+  scope `tagmanager.edit.containers`, token of the Chrome profile via `chrome.identity`). Never a version, never a
+  submit, never a publish: publishing stays with the human in GTM.
+- **Only the change kinds T1, T2, T3** (remove a test id, remove the extra consent on FAST, order id on the Ads purchase
+  tag). Everything else is text only. T4 (consent setting) is not built.
+- **Only after a human Yes** on one suggestion card: one click, one change, no "accept all".
+- **Behind the Hub switch** `extension_schreiben` (default off; on only with Daniel's Go). Switch off: no Yes button
+  and no write call at all.
+
+Hard bolts in `src/background/gtmSchreiben.ts` and `src/shared/vorschlaege.ts`, each with a test
+(`tests/schreiben.test.mjs`, `tests/schreiben-bundle.test.mjs`) and a counter-check (`schreiben-*`, `riegel-*` in
+`tests/mutationen.mjs`):
+- the service worker bundle contains no `versions`, `create_version`, `publish`, `quick_preview`, `submit`;
+- exactly one field at exactly one tag; only T1 to T3; never a Custom HTML tag, never a parameter `html` or
+  `javascript`, never a variable (so never Custom JavaScript);
+- flow: Hub protocol `beabsichtigt` first (if it fails, nothing is written), GET the tag in the workspace, old value
+  against the workspace (T1 by sha256; the value of a test id never goes to the Hub), PUT with the tag fingerprint, GET
+  to check, protocol `geschrieben` / `abgelehnt_alt_passt_nicht` / `fehler`, then the GTM view reloads;
+- OAuth client id still the placeholder `OAUTH_CLIENT_ID_FEHLT_BITTE_EINTRAGEN`: the write path refuses visibly.
 - Never read or print the user's LLM API key (only check presence).
 
 ## Working together with the Tracking Hub: four fixed sentences
@@ -96,6 +121,10 @@ On **tagassistant.google.com** (GTM Preview, `src/preview/preview.ts`):
 - 0.4.0 (2026-10-15): ongoing Preview audit with AI, coloured tiles, feedback 👍/👎, AI cache.
 - 0.5.0 (2026-12-02, branch `claude/hub-regeln`, PR #1, no release yet): Hub rules, markings to and from the Hub, linking
   a profile to a person, team settings and AI rules from the Hub, team install guide (`docs/INSTALL-TEAM.*.md`).
+- 0.8.0 (2026-12-11, branch `claude/vorschlaege-schreiben`, draft PR, no release): suggestions from the Hub at the field
+  in GTM's detail view and in the panel (mockup of Daniel), Yes / No with reason, write module (see the dated entry
+  above), website line and single onsite test. New permissions: `identity`, `oauth2` block, host
+  `https://tagmanager.googleapis.com/*`.
 
 ## Open ideas (not started)
 - Shared team database for exceptions / feedback / AI rules (one page, AI learns from everyone).

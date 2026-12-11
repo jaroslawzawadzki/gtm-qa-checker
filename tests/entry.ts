@@ -18,3 +18,13 @@ export { setLang } from '../src/i18n';
 export { complete as hubAiComplete } from '../src/llm/providers';
 export { sanitizeText } from '../src/llm/payload';
 export { CONTAINER_REGELN, wendeAn, regelNachSchluessel, regelstand, vorlagenName } from '../src/hub/container-regeln.mjs';
+// Suggestions from the Hub and the write module (2026-12-11)
+export { leseAntwort, feldOrt, feldWert, riegel, altPasst, neuSetzen, nurEinFeld, neuIstDa, protokollWerte, sha256Hex, apiTagAusSnapshot, ARTEN_MIT_JA } from '../src/shared/vorschlaege';
+export { schreibeVorschlag, tagPfad, CLIENT_ID_PLATZHALTER } from '../src/background/gtmSchreiben';
+export { ordneVorschlaege, fallImWorkspace, kartenOrt, etikett, kartenReihenfolge, belegTeile } from '../src/content/vorschlagAnzeige';
+export { belegText, keinJaText, neuText, altText as vorschlagAltText } from '../src/content/vorschlagKarte';
+export { websiteVorschlaege } from '../src/content/website';
+export { grundText, NEIN_GRUENDE, normHost, leseEinzeltest, vorschlaegeFrisch } from '../src/shared/hubSync';
+export { schreibenEingerichtet, kartenAktionen } from '../src/content/vorschlagAktionen';
+export { lokalerStand } from '../src/content/vorschlagStand';
+export { quelleLabel, einzeltestText } from '../src/content/panel/websiteZeile';

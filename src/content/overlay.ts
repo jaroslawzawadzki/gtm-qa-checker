@@ -17,6 +17,8 @@ import type { EntityKind, GtmTag, Snapshot } from '../shared/types';
 import { DetailMarks } from './detailMarks';
 import { markSeverity } from './detailView';
 import { markerDot } from './markerDot';
+import type { VorschlagKarte } from './vorschlagAnzeige';
+import type { KartenAktionen } from './vorschlagKarte';
 
 export interface MarkerTexts {
   /** Row tooltip header, e.g. "2 critical · 1 warning · 0 info – click for details". */
@@ -85,6 +87,18 @@ export class GtmOverlay {
     this.lint = lint;
     this.snapshot = snapshot;
     void loadSettings().then((s) => this.build(!s.markersHideNaming));
+  }
+
+  /** Suggestions of the Hub for the open container: cards in the detail view (at the field or at the top). */
+  setVorschlaege(karten: readonly VorschlagKarte[], aktionen: KartenAktionen | null): void {
+    this.detail.setVorschlaege(karten, aktionen);
+    this.schedule();
+  }
+
+  /** Panel "am Feld zeigen": the card of this suggestion opens once its field is in the detail view. */
+  zeigeVorschlag(id: number): void {
+    this.detail.zeigeVorschlag(id);
+    this.schedule();
   }
 
   /** Re-applies settings (e.g. naming findings on/off) to the current result. */
