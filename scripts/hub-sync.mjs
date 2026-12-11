@@ -19,6 +19,8 @@ const DATEIEN = {
   'pruefset-gemeinsam.json': 'backend-n8n/agenten/fixtures/pruefset-gemeinsam.json',
   // Markings ("not an error", thumbs) as verdicts in the Hub: the logic both sides must agree on.
   'markierungen.mjs': 'backend-n8n/agenten/markierungen.mjs',
+  // Cleaning before any AI call: the extension cleans before sending, the Hub again before forwarding (plan "KI ein Weg").
+  'ki-bereinigung.mjs': 'backend-n8n/agenten/ki-bereinigung.mjs',
 };
 const ZIEL = resolve('src/hub');
 const sha = (pfad) => createHash('sha256').update(readFileSync(pfad)).digest('hex');

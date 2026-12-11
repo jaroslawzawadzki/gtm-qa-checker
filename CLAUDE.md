@@ -53,8 +53,10 @@ On **tagmanager.google.com** (`src/content/`):
 - Google tag settings best practices (`settingsGuide.ts`, content in `src/guide/googleTagGuide.ts` from the user's Word doc
   `docs/Google Tag Best Practices - Dokument Konfiguracyjny.docx`): badges on Container → Settings rows, card when a setting opens
   (route `/activities/<id>`), overview + "Combine Google tags?".
-- LLM calls only in the service worker (`src/background/serviceWorker.ts`, `src/llm/`): Anthropic SDK (default `claude-opus-5-5`),
-  OpenAI and Gemini via REST with retry. Sanitized payload (no Custom HTML/JS, no e-mails/secrets). Prompts in English, answer in UI language;
+- AI calls only in the service worker (`src/background/serviceWorker.ts`, `src/llm/`), and only through the Tracking Hub
+  (`POST <hubUrl>/ki/v1/zusammenfassung|vorschau` with the device password of the link; provider, model, key and daily
+  limit live in the Hub, switch `hub_ki`). No API key in the extension; an old stored key is deleted on update.
+  Payload cleaned with the Hub's `src/hub/ki-bereinigung.mjs` (hub:sync). Prompts in English, answer in UI language;
   agency AI rules appended.
 
 On **tagassistant.google.com** (GTM Preview, `src/preview/preview.ts`):

@@ -48,7 +48,10 @@ Warto wiedzieć:
 
 ## Co rozszerzenie zapisuje i wysyła
 
-- Ustawienia, wyjątki i klucz API do AI zostają lokalnie w profilu Chrome (chrome.storage.local).
+- Ustawienia i wyjątki zostają lokalnie w profilu Chrome (chrome.storage.local). We wtyczce nie ma już klucza API do
+  AI: AI (podsumowanie, sprawdzanie w Podglądzie) działa przez Tracking Hub z hasłem urządzenia z połączenia. Zanim
+  dane tam trafią, usuwane są e-maile, numery telefonów, kod, pola z sekretami i danymi osobowymi oraz parametry adresów
+  URL. Hub decyduje, czy AI jest włączone i ile zapytań dziennie ma jedna osoba.
 - Hasło urządzenia z połączenia z Hubem zostaje zapisane w profilu na stałe, aż połączenie zostanie odłączone w Hubie (strona "Extension koppeln", lista "Meine Kopplungen"). Dlatego każdy profil łączy się tylko raz.
 - Do Huba idzie coś tylko przy włączonym przełączniku Tracking Hub:
   - oznaczenia "To nie błąd" i kciuki, z powodem,

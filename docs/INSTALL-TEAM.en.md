@@ -48,7 +48,10 @@ Good to know:
 
 ## What the extension stores and sends
 
-- Settings, exceptions and the AI API key stay locally in the Chrome profile (chrome.storage.local).
+- Settings and exceptions stay locally in the Chrome profile (chrome.storage.local). There is no AI API key in the
+  extension any more: AI (summary, Preview review) runs through the Tracking Hub with the device password of the link.
+  Before it goes there, e-mails, phone numbers, code, secret and personal fields and URL queries are removed. The Hub
+  decides whether AI is on and how many requests a person has per day.
 - The device password from the link to the Hub stays stored in the profile for good, until the link is disconnected in the Hub (page "Link the extension", list "My links"). That is why each profile is linked only once.
 - Something goes to the Hub only with the Tracking Hub switch on:
   - "Not an error" and thumb markings, with the reason,

@@ -8,10 +8,11 @@
 // Read-only: it only reads what Tag Assistant renders and clicks Tag Assistant's own navigation.
 import { h } from '../content/panel/dom';
 import { FESTE_LISTEN } from '../hub/container-regeln.mjs';
+import { bereinigeText, bereinigeWert } from '../hub/ki-bereinigung.mjs';
 import { BRAND_MARK_SVG, installFonts } from '../content/panel/styles';
 import { defineMessages, getLang, isLang, setLang } from '../i18n';
 import type { LlmResponse, RuntimeMsg } from '../shared/messages';
-import { hubSync, teachAi } from '../shared/hubSyncInstance';
+import { hubLink, hubSync, teachAi } from '../shared/hubSyncInstance';
 import { addFeedback, loadExceptions } from '../shared/exceptions';
 import { loadPreviewQa, previewQaKey, type MarkCounts, type PreviewQa } from '../shared/previewQa';
 import { loadSettings } from '../shared/storage';
@@ -42,11 +43,11 @@ const t = defineMessages({
     qaFrom: 'Container QA ({scope}, {time}): {c} critical · {w} warnings · {i} info',
     auditStatus: 'Live audit: {done}/{total} events checked · AI: {ai} reviewed',
     auditRunning: 'Checking event {name}…',
-    aiRunning: 'AI ({provider}) is reviewing {n} event(s)…',
+    aiRunning: 'AI (Tracking Hub) is reviewing {n} event(s)…',
     aiOff: 'Automatic AI review is off (Settings).',
     aiLimit: 'Automatic AI review paused after {n} requests.',
     aiResume: 'Continue',
-    aiNoKey: 'No API key in the extension settings – AI review is skipped.',
+    aiNoKey: 'AI runs through the Tracking Hub – link this profile in the extension settings (Hub sync on). AI review is skipped until then.',
     issuesTitle: 'To check',
     noIssues: 'No problems found so far.',
     qaTagsTitle: 'Container QA – tags in this view',
@@ -85,11 +86,11 @@ const t = defineMessages({
     qaFrom: 'Container-QA ({scope}, {time}): {c} kritisch · {w} Warnungen · {i} Hinweise',
     auditStatus: 'Live-Audit: {done}/{total} Ereignisse geprüft · KI: {ai} geprüft',
     auditRunning: 'Prüfe Ereignis {name}…',
-    aiRunning: 'KI ({provider}) prüft {n} Ereignis(se)…',
+    aiRunning: 'KI (Tracking Hub) prüft {n} Ereignis(se)…',
     aiOff: 'Automatische KI-Prüfung ist aus (Einstellungen).',
     aiLimit: 'Automatische KI-Prüfung nach {n} Anfragen pausiert.',
     aiResume: 'Fortsetzen',
-    aiNoKey: 'Kein API-Schlüssel in den Einstellungen – KI-Prüfung wird übersprungen.',
+    aiNoKey: 'Die KI läuft über den Tracking Hub – bitte dieses Profil in den Einstellungen koppeln (Hub-Abgleich an). Bis dahin keine KI-Prüfung.',
     issuesTitle: 'Zu prüfen',
     noIssues: 'Bisher keine Probleme gefunden.',
     qaTagsTitle: 'Container-QA – Tags in dieser Ansicht',
@@ -128,11 +129,11 @@ const t = defineMessages({
     qaFrom: 'QA kontenera ({scope}, {time}): {c} krytyczne · {w} ostrzeżenia · {i} info',
     auditStatus: 'Audyt na żywo: {done}/{total} zdarzeń sprawdzonych · AI: {ai} przejrzanych',
     auditRunning: 'Sprawdzam zdarzenie {name}…',
-    aiRunning: 'AI ({provider}) sprawdza {n} zdarzenie(a)…',
+    aiRunning: 'AI (Tracking Hub) sprawdza {n} zdarzenie(a)…',
     aiOff: 'Automatyczne sprawdzanie przez AI jest wyłączone (Ustawienia).',
     aiLimit: 'Automatyczne AI wstrzymane po {n} zapytaniach.',
     aiResume: 'Kontynuuj',
-    aiNoKey: 'Brak klucza API w ustawieniach rozszerzenia – sprawdzanie przez AI pominięte.',
+    aiNoKey: 'AI działa przez Tracking Hub – połącz ten profil w ustawieniach wtyczki (synchronizacja z Hubem włączona). Do tego czasu bez sprawdzania przez AI.',
     issuesTitle: 'Do sprawdzenia',
     noIssues: 'Na razie nie znaleziono problemów.',
     qaTagsTitle: 'QA kontenera – tagi w tym widoku',
@@ -244,14 +245,11 @@ const eventName = (key: string) => key.replace(/^\d+\s+/, '');
 const worstOf = (notes: { severity: Severity }[]) => SEVERITIES.find((s) => notes.some((n) => n.severity === s));
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// --- masking for the AI payload -------------------------------------------------------------------
-const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
-const PHONE = /(\+\d[\d\s\-()/]{6,}\d)|(\b0\d{2,5}[\s\-/]\d[\d\s\-/]{4,}\d)/g;
-const PERSONAL = /e-?mail|phone|telefon|\btel\b|mobile|handy|first.?name|last.?name|vorname|nachname|address|adresse|street|stra(ss|ß)e|\bzip\b|\bplz\b|postal|city|stadt|birth|geburt/i;
-const mask = (s: string, max = 200) => {
-  const clean = s.replace(EMAIL, '[email]').replace(PHONE, '[phone]');
-  return clean.length > max ? `${clean.slice(0, max)}…` : clean;
-};
+// --- masking for the AI payload: the Hub's own cleaning (src/hub/ki-bereinigung.mjs, via hub:sync) -------------
+const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
+const mask = (s: string, max = 200) => cut(bereinigeText(s), max);
+/** A variable value: personal, secret and code fields by name (keeps GTM variable references), then the text. */
+const maskVariable = (name: string, raw: string) => (raw && raw !== '""' ? cut(bereinigeWert(name, raw), 200) : raw);
 
 class PreviewAuditor {
   private readonly host = document.createElement('div');
@@ -260,7 +258,7 @@ class PreviewAuditor {
   private qa: PreviewQa | null = null;
   private readonly audits = new Map<string, Audit>();
   private open = sessionStorage.getItem('gtmqa-preview-open') !== '0';
-  private provider = '';
+  /** Linked with the Hub (Hub switch on, address set, profile linked): only then is AI asked at all. */
   private hasKey = false;
   private autoAi = true;
   private aiRequests = 0;
@@ -294,7 +292,8 @@ class PreviewAuditor {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
       if (this.publicId && changes[previewQaKey(this.publicId)]) void this.loadQa();
-      if (changes.settings) void this.loadSettings();
+      // Linking or unlinking the profile switches AI on or off here too.
+      if (changes.settings || changes.hubLink) void this.loadSettings();
       if (changes.exceptions) void this.loadFeedback();
     });
     chrome.runtime.onMessage.addListener((msg: RuntimeMsg) => {
@@ -308,8 +307,8 @@ class PreviewAuditor {
   private async loadSettings(): Promise<void> {
     const s = await loadSettings();
     if (isLang(s.language)) setLang(s.language);
-    this.provider = `${s.llmProvider} · ${s.llmModel}`;
-    this.hasKey = !!s.apiKey;
+    // AI runs through the Hub: it needs the Hub switch and a linked profile (the Hub decides on and off).
+    this.hasKey = s.hubSync && !!s.hubUrl && (await hubLink.linkedAs()) !== null;
     this.autoAi = s.previewAutoAi;
     this.refresh();
   }
@@ -545,7 +544,7 @@ class PreviewAuditor {
         if (RELEVANT_VAR.test(name)) undefinedVariables.push(name);
         continue;
       }
-      const value = PERSONAL.test(name) && raw && raw !== '""' ? '[masked]' : mask(raw);
+      const value = maskVariable(name, raw);
       // Only what changed since the previous event or matters for conversions – keeps the payload small.
       if (RELEVANT_VAR.test(name) || this.previousVariables[name] !== value) variables[name] = value;
       this.previousVariables[name] = value;
@@ -862,7 +861,7 @@ class PreviewAuditor {
         ),
         h('p', { class: 'small status' }, t('auditStatus', { done: checked, total, ai: aiDone })),
         this.auditing ? h('p', { class: 'small busy' }, t('auditRunning', { name: this.auditing })) : null,
-        this.aiRunning ? h('p', { class: 'small busy' }, t('aiRunning', { n: this.aiRunning, provider: this.provider })) : null,
+        this.aiRunning ? h('p', { class: 'small busy' }, t('aiRunning', { n: this.aiRunning })) : null,
         !this.hasKey ? h('p', { class: 'small muted' }, t('aiNoKey')) : !this.autoAi ? h('p', { class: 'small muted' }, t('aiOff')) : null,
         this.aiRequests >= AI_MAX_REQUESTS
           ? h(

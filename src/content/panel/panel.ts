@@ -2,7 +2,7 @@
 // All user/container-provided strings are rendered as text nodes (never innerHTML).
 import { getLang, isLang, LANGS, type Lang } from '../../i18n';
 import { savePreviewQa, toPreviewQa } from '../../shared/previewQa';
-import { DEFAULT_MODELS, loadSettings, saveSettings, type LlmProvider } from '../../shared/storage';
+import { loadSettings, saveSettings } from '../../shared/storage';
 import type { DetectedCounts, EntityChange, EntityKind, GtmEntity, GtmParameter, ScopeKey, Snapshot } from '../../shared/types';
 import { hasEntities } from '../captureLog';
 import type { Controller } from '../content';
@@ -788,15 +788,6 @@ export class Panel {
     ].filter((x): x is string => !!x);
     const teamNote = teamFields.length ? h('p', { class: 'small muted' }, t('teamSettingsNote', { version: team?.version ?? '?', fields: teamFields.join(', ') })) : null;
 
-    const provider = h(
-      'select',
-      {},
-      ...(['anthropic', 'openai', 'gemini'] as LlmProvider[]).map((p) =>
-        h('option', { value: p, selected: p === s.llmProvider }, { anthropic: 'Anthropic (Claude)', openai: 'OpenAI', gemini: 'Google Gemini' }[p]),
-      ),
-    ) as HTMLSelectElement;
-    const model = h('input', { type: 'text', value: s.llmModel }) as HTMLInputElement;
-    const apiKey = h('input', { type: 'password', value: s.apiKey, autocomplete: 'off', placeholder: 'sk-…' }) as HTMLInputElement;
     const naming = h('input', { type: 'text', value: s.namingPattern }) as HTMLInputElement;
     const sgtmUrl = h('input', { type: 'url', value: s.expectedServerContainerUrl, placeholder: 'https://sgtm.example.com' }) as HTMLInputElement;
     const taxonomy = h('input', { type: 'checkbox', checked: s.namingTaxonomy }) as HTMLInputElement;
@@ -861,10 +852,6 @@ export class Panel {
       if (isLang(language.value)) void this.changeLanguage(language.value);
     });
 
-    provider.addEventListener('change', () => {
-      model.value = DEFAULT_MODELS[provider.value as LlmProvider];
-    });
-
     const save = async () => {
       try {
         new RegExp(naming.value);
@@ -880,9 +867,6 @@ export class Panel {
         return;
       }
       await saveSettings({
-        llmProvider: provider.value as LlmProvider,
-        llmModel: model.value.trim(),
-        apiKey: apiKey.value.trim(),
         namingPattern: naming.value,
         expectedServerContainerUrl: sgtmUrl.value.trim(),
         namingTaxonomy: taxonomy.checked,
@@ -913,16 +897,7 @@ export class Panel {
         'section',
         {},
         h('h3', {}, t('llmModel')),
-        h('label', {}, t('provider')), provider,
-        h('label', {}, t('model')), model,
-        h('label', {}, t('apiKey')), apiKey,
-        h(
-          'div',
-          { class: 'note' },
-          t('apiKeyNote'),
-          h('br'),
-          h('span', { class: 'muted' }, t('apiKeyWarning')),
-        ),
+        h('div', { class: 'note' }, t('aiViaHub')),
       ),
       h(
         'section',

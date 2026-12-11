@@ -59,7 +59,7 @@
           "trigger": [], "variable": [] }, "server": null } },
         { "art": "fehlalarm", "soll": "kein_fehler", "hinweis": "Das pausierte Tag ist FAST Script. Entscheidung Daniel, 02.12.2026: nicht fest ausnehmen und nie ein Fehler. Aus dem Container ist nicht entscheidbar, ob FAST ueber den Seitencode laeuft. Hub und Extension zeigen denselben festen Hinweis: nicht pruefbar, live nachsehen (hinweis_soll).",
           "hinweis_soll": ["fast_script_pausiert"],
-          "abweichung": { "auditor": { "ist": "fehler", "grund": "Check 1.3 zaehlt jedes pausierte Tag, auch FAST Script. Gemessen am 01.12.2026. Behoben wird das in einem eigenen PR am Auditor; danach faellt dieser Eintrag weg." } },
+          "abweichung": { "auditor": { "ist": "nicht_pruefbar", "grund": "Seit PR #249 ist ein pausiertes FAST Script in Check 1.3 kein Fehler mehr. Der Check ist dann nicht bewertet (not_evaluated) und sagt: nicht pruefbar, live nachsehen. Das ist derselbe Hinweis wie in Hub und Extension, nur als Zustand des Checks statt als eigener Hinweis. Gemessen am 04.12.2026." } },
           "eingabe": { "web": { "tag": [
             { "tagId": "1", "name": "Skript Basis", "type": "cvt_FFFFF", "paused": true, "firingTriggerId": ["2147479553"], "parameter": [] },
             { "tagId": "2", "name": "Bestellung melden", "type": "cvt_123456789_7", "firingTriggerId": ["2147479553"], "parameter": [] } ],
@@ -91,7 +91,7 @@
           "trigger": [ { "triggerId": "10", "name": "ce - a", "type": "customEvent", "customEventFilter": [ { "type": "equals", "parameter": [ { "type": "template", "key": "arg0", "value": "{{_event}}" }, { "type": "template", "key": "arg1", "value": "purchase" } ] } ] } ],
           "variable": [ { "variableId": "1", "name": "dlv - wert", "type": "v", "parameter": [ { "type": "template", "key": "name", "value": "ecommerce.value" }, { "type": "integer", "key": "dataLayerVersion", "value": "2" } ] } ] }, "server": null } },
         { "art": "fehlalarm", "soll": "kein_fehler", "hinweis": "Kauf steht nur im Namen des Tags. Das Tag haengt an einer Newsletter-Anmeldung, dort gibt es keine Bestellnummer.",
-          "abweichung": { "auditor": { "ist": "fehler", "grund": "Findet der Auditor am Ausloeser kein Kauf-Ereignis, ordnet er das Tag nach seinem Namen zu (theme4.mjs, NAME_PATTERNS). Kauf im Namen reicht, Check 4.6 verlangt dann eine Bestellnummer. Gemessen am 01.12.2026." } },
+          "abweichung": { "auditor": { "ist": "nicht_pruefbar", "grund": "Seit PR #249 verlangt Check 4.6 nur noch dort eine Bestellnummer, wo der Kauf am Ausloeser erkannt ist. Ein Tag, das nur ueber seinen Namen als Kauf einsortiert ist, ist kein Fehler mehr; der Check sagt dann nicht pruefbar statt bestanden. Gemessen am 04.12.2026." } },
           "eingabe": { "web": { "tag": [
             { "tagId": "1", "name": "Ads - Newsletter nach Kauf", "type": "awct", "firingTriggerId": ["10"], "parameter": [ { "type": "template", "key": "conversionId", "value": "123456789" }, { "type": "template", "key": "conversionLabel", "value": "KlMnOpQrSt" },
               { "type": "template", "key": "conversionValue", "value": "1" }, { "type": "template", "key": "currencyCode", "value": "EUR" } ] } ],
