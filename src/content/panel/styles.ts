@@ -115,14 +115,14 @@ header .ctx { color: rgba(255, 255, 255, .78); font-size: 12px; margin-top: 1px;
 header .grow { flex: 1; min-width: 0; }
 .icon-btn {
   border: none; background: transparent; cursor: pointer; font-size: 20px; line-height: 1;
-  color: rgba(255, 255, 255, .85); padding: 4px 8px; border-radius: var(--radius-sm);
+  color: rgba(255, 255, 255, .92); padding: 4px 8px; border-radius: var(--radius-sm);
 }
 .icon-btn:hover { background: rgba(255, 255, 255, .16); color: #fff; }
 
 .lang-switch { display: flex; gap: 2px; padding: 2px; background: rgba(255, 255, 255, .14); border-radius: 999px; }
 .lang-switch button {
-  border: none; background: transparent; color: rgba(255, 255, 255, .85); cursor: pointer;
-  font-family: inherit; font-size: 11px; font-weight: 600; line-height: 1; padding: 5px 9px; border-radius: 999px;
+  border: none; background: transparent; color: rgba(255, 255, 255, .92); cursor: pointer;
+  font-family: inherit; font-size: 11px; font-weight: 600; line-height: 1; padding: 7px 9px; border-radius: 999px;
 }
 .lang-switch button:hover { background: rgba(255, 255, 255, .14); color: #fff; }
 .lang-switch button.active { background: #fff; color: var(--primary); }
@@ -219,7 +219,7 @@ input[type=text], input[type=password], input[type=url], select, textarea {
   width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
   background: var(--bg); color: var(--text); transition: border-color .12s ease, box-shadow .12s ease;
 }
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(52, 2, 84, .28); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(52, 2, 84, .4); }
 input[type=checkbox] { accent-color: var(--primary); width: 15px; height: 15px; }
 input[type=checkbox]:focus { box-shadow: none; }
 input[type=checkbox]:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
@@ -255,10 +255,8 @@ details.plain summary .type { margin-left: auto; }
 
 /* --- diff tab ---------------------------------------------------------------------- */
 
-details.diff-entity { padding: 8px 12px; border-left: 3px solid var(--border-strong); }
-details.diff-entity:has(.badge.ok) { border-left-color: var(--ok-line); }
-details.diff-entity:has(.badge.warn) { border-left-color: var(--warn-line); }
-details.diff-entity:has(.badge.crit) { border-left-color: var(--crit-line); }
+/* No severity stripe here: the status badge in the summary already says added / changed / deleted in words. */
+details.diff-entity { padding: 8px 12px; }
 details.diff-entity summary { font-weight: 500; display: flex; gap: 8px; align-items: baseline; }
 details.diff-entity summary .name { overflow-wrap: anywhere; }
 details.diff-entity summary .type { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; font-weight: 400; }
@@ -288,14 +286,12 @@ pre.val.after { background: var(--ok-soft); color: #064e3b; }
 .tile.info { background: var(--info-soft); border-color: #bfdbfe; color: var(--info); }
 .tile.off { background: var(--bg); border-style: dashed; border-color: var(--border-strong); color: var(--muted); }
 
+/* The full list names the severity in its badge; the left accent stays on the short list only (mockup 2026-12-11). */
 details.finding {
-  border-left-width: 4px; border-radius: var(--radius-sm); padding: 10px 12px;
+  border-radius: var(--radius-sm); padding: 10px 12px;
   box-shadow: var(--shadow-sm);
 }
 details.finding + details.finding { margin-top: 8px; }
-details.finding.critical { border-left-color: var(--crit-line); }
-details.finding.warning { border-left-color: var(--warn-line); }
-details.finding.info { border-left-color: var(--info-line); }
 details.finding summary { font-weight: 500; display: flex; gap: 8px; align-items: baseline; }
 details.finding p { margin: 6px 0; color: var(--text-2); }
 details.finding > button.btn.small { margin-top: 6px; }
@@ -340,7 +336,7 @@ button.btn.wide { width: 100%; padding: 9px 14px; }
 .summary { margin-top: 10px; }
 .numbers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .num-tile {
-  display: flex; align-items: baseline; gap: 6px; padding: 6px 10px; border-radius: var(--radius-sm);
+  display: flex; align-items: baseline; gap: 5px; padding: 6px 8px; border-radius: var(--radius-sm);
   border: 1px solid var(--border); background: var(--bg); min-width: 0;
 }
 .num-tile .count { font-size: 20px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
@@ -355,7 +351,7 @@ ol.top li + li { margin-top: 4px; }
 .top-item {
   display: block; width: 100%; text-align: left; cursor: pointer; font: inherit; color: var(--text);
   background: var(--bg); border: 1px solid var(--border); border-left: 3px solid var(--border-strong);
-  border-radius: var(--radius-sm); padding: 6px 10px; transition: background .12s ease, border-color .12s ease;
+  border-radius: var(--radius-sm); padding: 7px 10px; transition: background .12s ease, border-color .12s ease;
 }
 .top-item:hover { background: var(--primary-softer); }
 .top-item.critical { border-left-color: var(--crit-line); }
@@ -430,8 +426,23 @@ section.report-bar details.sub { margin-top: 8px; }
 .team-line { margin: 2px 0 6px; padding: 6px 8px; background: var(--primary-softer); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
 .report-options label.inline { margin: 4px 0 0; }
 
-summary:focus-visible, .top-item:focus-visible, .link-btn:focus-visible, .tile:focus-within, .stelle-link:focus-visible {
+summary:focus-visible, .top-item:focus-visible, .link-btn:focus-visible, .stelle-link:focus-visible, .launcher-hint .hint-close:focus-visible {
   outline: 2px solid var(--primary); outline-offset: 2px; border-radius: var(--radius-sm);
+}
+/* the tile keeps its own radius when its hidden checkbox has focus */
+.tile:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+/* a card or row that takes focus after a redraw (tabindex -1): no ring for the programmatic focus */
+.vk:focus { outline: none; }
+
+/* text for screen readers only (severity of a row, said in words next to the colour) */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launcher, .launcher:hover, .tile:hover { transform: none; }
+  .launcher-hint { animation: none; }
 }
 
 /* thin scrollbars inside the panel */

@@ -285,6 +285,8 @@ ol.top .vk.kompakt { width: 100%; }
       versionId && t('ctxVersion', { id: versionId }),
     ].filter(Boolean);
     this.ctxLine.textContent = parts.length ? parts.join(' · ') : t('ctxNone');
+    // The line is cut with an ellipsis when the language switch needs the room: the full context on hover.
+    this.ctxLine.title = this.ctxLine.textContent;
     this.closeBtn.title = t('close');
     // Context or Checker result may have changed: the report for "Create report" is prepared in the background.
     this.reportTab.stateChanged();
@@ -424,6 +426,7 @@ ol.top .vk.kompakt { width: 100%; }
   /** EN / DE / PL toggle in the header; the active language is highlighted. */
   private renderLangSwitch(): void {
     const current = getLang();
+    const hadFocus = !!this.root.activeElement && this.langSwitch.contains(this.root.activeElement);
     this.langSwitch.title = t('language');
     this.langSwitch.setAttribute('aria-label', t('language'));
     this.langSwitch.replaceChildren(
@@ -435,6 +438,7 @@ ol.top .vk.kompakt { width: 100%; }
         ),
       ),
     );
+    if (hadFocus) this.langSwitch.querySelector<HTMLElement>('button.active')?.focus();
   }
 
   /** Saves the language, re-computes diff/QA in it and re-renders the whole panel. */
@@ -456,23 +460,34 @@ ol.top .vk.kompakt { width: 100%; }
   }
 
   private renderNav(): void {
+    // The buttons are rebuilt: a tab that had the focus gives it to the selected tab, not to the page body.
+    const hadFocus = !!this.root.activeElement && this.nav.contains(this.root.activeElement);
+    const select = (id: TabId) => {
+      this.tab = id;
+      this.renderNav();
+      this.renderTab();
+    };
     this.nav.replaceChildren(
-      ...TABS.map((tab) =>
+      ...TABS.map((tab, i) =>
         h(
           'button',
           {
             role: 'tab',
             'aria-selected': String(tab.id === this.tab),
-            onClick: () => {
-              this.tab = tab.id;
-              this.renderNav();
-              this.renderTab();
+            // One tab stop for the tab list; Left / Right switch the tab (WAI-ARIA tabs pattern).
+            tabindex: tab.id === this.tab ? '0' : '-1',
+            onClick: () => select(tab.id),
+            onKeydown: (e: KeyboardEvent) => {
+              if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+              e.preventDefault();
+              select(TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length].id);
             },
           },
           t(tab.label),
         ),
       ),
     );
+    if (hadFocus) this.nav.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
   }
 
   private renderTab(): void {

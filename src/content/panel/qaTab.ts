@@ -98,7 +98,17 @@ export class QaTab {
         {},
         h(
           'button',
-          { class: `top-item ${k.stufe} vk-reihe`, title: k.vorschlag.titel || k.vorschlag.text, onClick: () => ((this.offeneKarte = k.vorschlag.vorschlag_id), this.renderSummary(r)) },
+          {
+            class: `top-item ${k.stufe} vk-reihe`,
+            title: [k.vorschlag.element.name, k.vorschlag.titel || k.vorschlag.text].filter(Boolean).join('\n'),
+            onClick: () => {
+              this.offeneKarte = k.vorschlag.vorschlag_id;
+              this.renderSummary(r);
+              // The row was replaced by its open card: the focus moves to that card, not to the page body.
+              this.summaryBox.querySelector<HTMLElement>(`.vk.kompakt[data-vorschlag="${k.vorschlag.vorschlag_id}"]`)?.focus();
+            },
+          },
+          h('span', { class: 'sr-only' }, `${severityBadge(k.stufe)}: `),
           h('span', { class: 'top-el' }, k.vorschlag.element.name || k.vorschlag.element.id),
           etikettElement(etikett(k, lokalerStand(k.vorschlag.vorschlag_id))),
         ),
@@ -186,13 +196,20 @@ export class QaTab {
                     ? h(
                         'span',
                         { class: 'top-what' },
-                        h('span', { class: `sev-dot ${f.severity}`, 'aria-label': severityBadge(f.severity) }),
+                        h('span', { class: `sev-dot ${f.severity}`, 'aria-hidden': 'true' }),
+                        h('span', { class: 'sr-only' }, `${severityBadge(f.severity)}: `),
                         h('span', { class: 'top-el' }, el.name, el.more ? h('span', { class: 'muted' }, ` +${el.more}`) : null),
                       )
                     : null,
                   el
                     ? h('span', { class: 'top-title sub' }, f.title)
-                    : h('span', { class: 'top-what' }, h('span', { class: `sev-dot ${f.severity}`, 'aria-label': severityBadge(f.severity) }), h('span', { class: 'top-title' }, f.title)),
+                    : h(
+                        'span',
+                        { class: 'top-what' },
+                        h('span', { class: `sev-dot ${f.severity}`, 'aria-hidden': 'true' }),
+                        h('span', { class: 'sr-only' }, `${severityBadge(f.severity)}: `),
+                        h('span', { class: 'top-title' }, f.title),
+                      ),
                   fix
                     ? h('span', { class: 'top-fix', title: fix.text }, h('span', { class: 'top-fix-label' }, `${t('fixTitle')}: `), fix.text, fix.more ? h('span', { class: 'muted' }, ` (+${fix.more})`) : null)
                     : null,

@@ -96,7 +96,10 @@ const STYLE = /* css */ `
 .pop .fix-label { color: #340254; font-weight: 600; }
 .pop .fix-new { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
 .pop .more { margin-top: 6px; color: #6b7280; }
-.kpop { position: fixed; z-index: 2147483647; display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 16px); overflow: auto; }
+/* Padding gives the card shadow room inside the scroll box (overflow clipped it); the negative margin keeps the card
+   itself where positionKarten() puts the box. */
+.kpop { position: fixed; z-index: 2147483647; display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 16px); overflow: auto;
+  padding: 6px 18px 30px; margin: -6px 0 0 -18px; }
 .kpop[hidden] { display: none; }
 ${KARTE_CSS}
 `;
@@ -128,6 +131,8 @@ export class DetailMarks {
   private kSchliessen: ReturnType<typeof setTimeout> | null = null;
   /** "am Feld zeigen" from the panel: open this suggestion's card once its dot is there. */
   private oeffneVorschlag: number | null = null;
+  /** Focus goes back to a dot after Escape: its focus handler must not open the card again. */
+  private fokusOhneKarte = false;
 
   constructor(
     private readonly texts: DetailTexts,
@@ -223,6 +228,19 @@ export class DetailMarks {
     // Capture: the card itself stops the events from bubbling out to GTM.
     this.kpop.addEventListener('mousedown', () => this.kOffen && (this.kOffen.gepinnt = true), true);
     this.kpop.addEventListener('focusin', () => this.kOffen && (this.kOffen.gepinnt = true), true);
+    // Escape inside the card (the card keeps its keys from GTM, so the document never hears it): close, focus to the dot.
+    this.kpop.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Escape' || !this.kOffen) return;
+        const dot = this.kOffen.dot;
+        this.schliesseKarten();
+        this.fokusOhneKarte = true;
+        dot.focus();
+        this.fokusOhneKarte = false;
+      },
+      true,
+    );
     this.root.append(this.pop, this.kpop);
     return this.root;
   }
@@ -374,24 +392,34 @@ export class DetailMarks {
       // Suggestion: the card opens on hover and stays open on click.
       const karten = p.karten;
       dot.addEventListener('mouseenter', () => this.oeffneKarten(dot, ziel, karten, false));
-      dot.addEventListener('focus', () => this.oeffneKarten(dot, ziel, karten, false));
+      dot.addEventListener('focus', () => !this.fokusOhneKarte && this.oeffneKarten(dot, ziel, karten, false));
       dot.addEventListener('mouseleave', () => this.spaeterSchliessen());
       const pin = (e: Event) => {
         e.preventDefault();
         e.stopPropagation();
         this.oeffneKarten(dot, ziel, karten, true);
       };
+      dot.setAttribute('aria-expanded', 'false');
       dot.addEventListener('click', pin);
-      dot.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && pin(e));
+      dot.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        pin(e);
+        // The card sits at the end of the page, outside the tab order after the dot: the keyboard goes into the card,
+        // onto the card itself (not onto Yes, so a second Enter never writes by accident). Tab then reaches Yes / No.
+        this.kpop?.querySelector<HTMLElement>('.vk')?.focus();
+      });
       return dot;
     }
-    this.hover(dot, () => this.popContent(p.eintraege));
-    // Our own dot: the click opens the panel and never reaches GTM.
-    dot.addEventListener('click', (e) => {
+    // Finding entries: the popover sits under the whole field, so it never covers the value it explains.
+    this.hover(dot, () => this.popContent(p.eintraege), ziel);
+    // Our own dot: the click (or Enter / Space) opens the panel and never reaches GTM.
+    const oeffnen = (e: Event) => {
       e.preventDefault();
       e.stopPropagation();
       this.onOpen(kind, name);
-    });
+    };
+    dot.addEventListener('click', oeffnen);
+    dot.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && oeffnen(e));
     return dot;
   }
 
@@ -402,6 +430,8 @@ export class DetailMarks {
     this.ensureRoot();
     const same = this.kOffen?.dot === dot && !this.kpop!.hidden;
     if (!same) this.kpop!.replaceChildren(...karten.map((k) => vorschlagKarte(k, this.aktionen!)));
+    if (this.kOffen && this.kOffen.dot !== dot) this.kOffen.dot.setAttribute('aria-expanded', 'false');
+    dot.setAttribute('aria-expanded', 'true');
     this.kOffen = { dot, ziel, gepinnt: pin || (same && this.kOffen!.gepinnt) };
     this.kpop!.hidden = false;
     this.positionKarten();
@@ -432,6 +462,7 @@ export class DetailMarks {
 
   private schliesseKarten(): void {
     this.abbrechenSchliessen();
+    this.kOffen?.dot.setAttribute('aria-expanded', 'false');
     this.kOffen = null;
     if (this.kpop) {
       this.kpop.hidden = true;
@@ -439,8 +470,9 @@ export class DetailMarks {
     }
   }
 
-  private hover(anchor: HTMLElement, content: () => Node[]): void {
-    const show = () => this.showPop(anchor, content());
+  /** `unter`: the popover opens under this element instead of under the anchor (a field dot: under the whole field). */
+  private hover(anchor: HTMLElement, content: () => Node[], unter?: HTMLElement): void {
+    const show = () => this.showPop(unter ?? anchor, content());
     anchor.addEventListener('mouseenter', show);
     anchor.addEventListener('focus', show);
     anchor.addEventListener('mouseleave', () => this.hidePop());

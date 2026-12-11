@@ -200,17 +200,23 @@ export const KARTE_CSS = /* css */ `
 .vk .vk-pfeil { color: #374151; }
 .vk .vk-neu { color: #047857; font-weight: 500; overflow-wrap: anywhere; }
 .vk.grau .vk-alt, .vk.grau .vk-neu { color: #4b5563; }
+.vk.grau .vk-wechsel { background: #ebedf0; }
+/* a description instead of a value ((empty), "18 characters ..."): not struck through, not a value colour */
+.vk .vk-alt.beschreibung, .vk .vk-neu.beschreibung { color: #4b5563; font-style: italic; font-weight: 400; text-decoration: none; }
 .vk .vk-beleg { margin-top: 8px; font-size: 12px; color: #6b7280; }
 .vk .vk-hinweis { margin-top: 8px; font-size: 12px; color: #4b5563; }
 .vk .vk-hinweis.warn { color: #92400e; }
 .vk .vk-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
-.vk button { font: 600 13px/1.2 inherit; font-family: inherit; padding: 9px 18px; border-radius: 999px; cursor: pointer;
+.vk button { font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1.2; padding: 9px 18px; border-radius: 999px; cursor: pointer;
   border: 1px solid #d1d5db; background: #fff; color: #111827; }
 .vk button.vk-ja { background: #340254; border-color: #340254; color: #fff; }
 .vk button.vk-ja:hover { background: #4a0d75; }
-.vk button.vk-nein:hover { border-color: #ae93d6; }
+.vk button.vk-nein:hover { border-color: #ae93d6; background: #faf7fd; }
 .vk button:disabled { opacity: .5; cursor: default; }
-.vk button.vk-link { border: 0; background: none; padding: 4px 2px; color: #1d4ed8; font-weight: 500; }
+.vk button.vk-link { border: 0; background: none; padding: 6px 4px; color: #1d4ed8; font-weight: 500; }
+.vk button.vk-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.vk:focus { outline: none; }
+.vk .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .vk button:focus-visible, .vk select:focus-visible, .vk input:focus-visible { outline: 2px solid #340254; outline-offset: 2px; }
 .vk .vk-form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
 .vk .vk-form[hidden] { display: none; }
@@ -220,13 +226,15 @@ export const KARTE_CSS = /* css */ `
 .vk .vk-status:empty { display: none; }
 .vk .vk-status.ok { color: #047857; }
 .vk .vk-status.err { color: #b91c1c; }
-.vk.kompakt { width: auto; padding: 10px 12px; box-shadow: none; border: 1px solid #e4dcef; border-left: 3px solid #f59e0b; border-radius: 8px; background: #faf7fd; }
+/* Open row of the panel's short list: same edge, radius, padding and name type as the closed rows next to it. */
+.vk.kompakt { width: auto; padding: 9px 10px 10px; box-shadow: none; border: 1px solid #e4dcef; border-left: 3px solid #f59e0b; border-radius: 6px; background: #faf7fd; font-size: 12.5px; }
 .vk.kompakt.critical { border-left-color: #ef4444; }
 .vk.kompakt.info { border-left-color: #46b5fc; }
-.vk.kompakt .vk-zeile { display: flex; align-items: center; gap: 7px; }
-.vk.kompakt .vk-el { font-weight: 700; overflow-wrap: anywhere; }
-.vk.kompakt .vk-titel { font-size: 13px; font-weight: 400; color: #374151; }
-.vk.kompakt .vk-wechsel { background: none; padding: 0; margin-top: 2px; font-size: 12px; }
+.vk.kompakt .vk-zeile { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.vk.kompakt .vk-el { font-size: 12.5px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.vk.kompakt .vk-titel { margin-top: 3px; font-size: 12.5px; font-weight: 400; color: #374151; }
+.vk.kompakt .vk-wechsel { background: none; padding: 0; margin-top: 3px; font-size: 12px; }
+.vk.kompakt .vk-knoepfe { margin-top: 10px; gap: 6px; }
 .vk.kompakt button { padding: 6px 14px; font-size: 12.5px; }
 .vk .sev { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; }
 .vk .sev.critical { background: #ef4444; }
@@ -264,6 +272,20 @@ export function altText(k: Pick<VorschlagKarte, 'vorschlag' | 'altLokal'>): stri
   }
   if (v.art === 'T3') return alt.wert === '' ? tk('leer') : tk('unbekannt');
   return tk('unbekannt');
+}
+
+/**
+ * Whether altText() is a description and not a value: (empty), the length of a test id that only the workspace knows,
+ * or [?]. Descriptions are not struck through (only a real old value is). Follows the branches of altText().
+ */
+export function altIstBeschreibung(k: Pick<VorschlagKarte, 'vorschlag' | 'altLokal'>): boolean {
+  if (k.altLokal !== null) return k.altLokal === '';
+  return k.vorschlag.art !== 'T2';
+}
+
+/** Whether neuText() is a description ((empty), (row removed), [?]) and not a value. Follows the branches of neuText(). */
+export function neuIstBeschreibung(k: Pick<VorschlagKarte, 'vorschlag'>, text: string): boolean {
+  return k.vorschlag.art === 'T1' || text === tk('unbekannt');
 }
 
 /** The line that says why there is no Yes (or nothing). */
@@ -313,8 +335,14 @@ export const artLabel = (art: string): string => (art === 'T1' || art === 'T2' |
 
 /** One card. Clicks and keys inside never reach GTM. */
 export function vorschlagKarte(k: VorschlagKarte, a: KartenAktionen, variante: 'voll' | 'kompakt' = 'voll'): HTMLElement {
-  const card = h('div', { class: `vk ${variante === 'kompakt' ? `kompakt ${k.stufe}` : ''}${k.lage === 'nur_hub' ? ' grau' : ''}`, 'data-vorschlag': String(k.vorschlag.vorschlag_id) });
-  const zeichne = (meldung?: { ok: boolean; text: string }, busy = false) => card.replaceChildren(...inhalt(k, a, variante, zeichne, meldung, busy));
+  // tabindex -1: after a redraw (Yes, No, Send) the focus goes back to the card instead of the page body.
+  const card = h('div', { class: `vk ${variante === 'kompakt' ? `kompakt ${k.stufe}` : ''}${k.lage === 'nur_hub' ? ' grau' : ''}`, 'data-vorschlag': String(k.vorschlag.vorschlag_id), tabindex: '-1' });
+  const zeichne = (meldung?: { ok: boolean; text: string }, busy = false) => {
+    const root = card.getRootNode() as Document | ShadowRoot;
+    const hatteFokus = !!root.activeElement && card.contains(root.activeElement);
+    card.replaceChildren(...inhalt(k, a, variante, zeichne, meldung, busy));
+    if (hatteFokus) card.focus();
+  };
   zeichne();
   // Our own card inside GTM's page: GTM must not see its clicks and keys (shortcuts, its own handlers).
   for (const ev of ['click', 'mousedown', 'pointerdown', 'keydown', 'keyup', 'keypress', 'input']) card.addEventListener(ev, (e) => e.stopPropagation());
@@ -338,14 +366,25 @@ function inhalt(
   const nodes: Node[] = [];
 
   if (kompakt) {
-    nodes.push(h('div', { class: 'vk-zeile' }, h('span', { class: `sev ${k.stufe}` }), h('span', { class: 'vk-el' }, v.element.name || v.element.id), etikettElement(e)));
+    // The colour of the dot and the edge says the severity; the hidden word says it to a screen reader.
+    nodes.push(h('div', { class: 'vk-zeile' }, h('span', { class: `sev ${k.stufe}`, 'aria-hidden': 'true' }), h('span', { class: 'sr-only' }, `${tk(k.stufe)}: `), h('span', { class: 'vk-el' }, v.element.name || v.element.id), etikettElement(e)));
     nodes.push(h('div', { class: 'vk-titel' }, titel));
   } else {
     nodes.push(h('div', { class: `vk-kopf ${k.stufe}` }, tk('kopf', { stufe: tk(k.stufe), n: k.fall.fall_id })));
     nodes.push(h('div', { class: 'vk-titel' }, titel));
     if (v.text) nodes.push(h('div', { class: 'vk-text' }, v.text));
   }
-  nodes.push(h('div', { class: 'vk-wechsel' }, h('span', { class: 'vk-alt' }, altText(k)), h('span', { class: 'vk-pfeil', 'aria-hidden': 'true' }, '→'), h('span', { class: 'vk-neu' }, neuText(k))));
+  const alt = altText(k);
+  const neu = neuText(k);
+  nodes.push(
+    h(
+      'div',
+      { class: 'vk-wechsel' },
+      h('span', { class: `vk-alt${altIstBeschreibung(k) ? ' beschreibung' : ''}` }, alt),
+      h('span', { class: 'vk-pfeil', 'aria-hidden': 'true' }, '→'),
+      h('span', { class: `vk-neu${neuIstBeschreibung(k, neu) ? ' beschreibung' : ''}` }, neu),
+    ),
+  );
   if (!kompakt) {
     const beleg = belegText(k);
     if (beleg) nodes.push(h('div', { class: 'vk-beleg' }, beleg));
@@ -385,6 +424,9 @@ function inhalt(
         class: 'vk-ja',
         type: 'button',
         disabled: busy,
+        // The short "Yes" of the panel row writes the same change: its full meaning on hover and for screen readers.
+        title: kompakt ? tk('ja') : null,
+        'aria-label': kompakt ? tk('ja') : null,
         onClick: async () => {
           neuZeichnen({ ok: true, text: tk('laeuft') }, true);
           const r = await a.ja(k);
@@ -395,7 +437,7 @@ function inhalt(
     );
   }
   if (neinMoeglich) {
-    knoepfe.push(h('button', { class: 'vk-nein', type: 'button', disabled: busy, 'aria-expanded': 'false', onClick: (ev: Event) => {
+    knoepfe.push(h('button', { class: 'vk-nein', type: 'button', disabled: busy, 'aria-expanded': 'false', title: kompakt ? tk('nein') : null, 'aria-label': kompakt ? tk('nein') : null, onClick: (ev: Event) => {
       form.hidden = !form.hidden;
       (ev.currentTarget as HTMLElement).setAttribute('aria-expanded', String(!form.hidden));
       if (!form.hidden) grundWahl.focus();
