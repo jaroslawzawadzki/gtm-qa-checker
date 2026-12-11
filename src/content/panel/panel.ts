@@ -143,6 +143,7 @@ export class Panel {
         navSummary: (critical, warning, info) => t('navSummary', { critical, warning, info }),
         uses: (names) => t('markerUses', { names }),
         rename: (name) => t('markerRename', { name }),
+        fixTitle: () => t('fixTitle'),
       },
       (kind, name, related) => this.openEntity(kind, name, related),
     );
@@ -153,10 +154,8 @@ export class Panel {
 
     this.diffTab = new DiffTab(ctl);
     this.qaTab = new QaTab(ctl);
-    // The one-click report replaces ctl.lastLint: the Checker shows that result.
-    this.reportTab = new ReportTab(ctl, () => {
-      if (this.tab === 'checker' && !this.panel.hidden) this.qaTab.show();
-    });
+    // The one-click report runs its own QA and leaves ctl.lastLint (the Checker's result) as it is.
+    this.reportTab = new ReportTab(ctl);
     this.ctxLine = h('div', { class: 'ctx' });
     this.langSwitch = h('div', { class: 'lang-switch', role: 'group' });
     this.closeBtn = h('button', { class: 'icon-btn', onClick: () => this.toggle(false) }, '×');

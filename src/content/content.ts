@@ -48,7 +48,9 @@ export interface Controller {
   /** Most recent diff, reused by the QA and report tabs. */
   lastDiff: DiffResult | null;
   runQa(req: LintRequest, onProgress: (p: Progress) => void): Promise<LintResult>;
-  /** Most recent QA result, reused by the report tab. */
+  /** QA for "Create report" only: returns the result, never replaces lastLint (the Checker's result). */
+  checkForReport(req: LintRequest, onProgress: (p: Progress) => void): Promise<LintResult>;
+  /** Most recent QA result of the Checker (Check container). */
   lastLint: LintResult | null;
   /** Re-applies stored exceptions to lastLint (after adding/removing one). */
   reapplyExceptions(): Promise<void>;
@@ -113,6 +115,7 @@ const controller: Controller = {
     if (!req.onlyChangedIn) void countToHub(store.context.publicId, result, HUB_REGELSTAND);
     return result;
   },
+  checkForReport: (req, onProgress) => store.batch(() => runQa(req, store, loader, onProgress)),
   async setLanguage(lang) {
     setLang(lang);
     await saveSettings({ language: lang });

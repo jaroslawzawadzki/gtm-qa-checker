@@ -11,13 +11,35 @@ const KI_TEST = 'tests/hub-ki.test.mjs';
 const KOMPAKT = 'src/content/panel/compact.ts';
 const KOMPAKT_TEST = 'tests/kompakt.test.mjs';
 
+const DETAIL = 'src/content/detailView.ts';
+const DETAIL_TEST = 'tests/detailansicht.test.mjs';
+
 export const MUTATIONEN = {
+  // Detail view of one element (2026-12-11): no guessed dot, no invented fix, nothing from other elements
+  'detail-mehrdeutig': { file: DETAIL, from: 'return treffer.length === 1 && istSichtbar', to: 'return treffer.length >= 1 && istSichtbar', test: DETAIL_TEST },
+  'detail-unsichtbar': { file: DETAIL, from: 'return el.offsetParent !== null && !el.closest', to: 'return !el.closest', test: DETAIL_TEST },
+  'detail-ng-hide': { file: DETAIL, from: " && !el.closest('.ng-hide');", to: ';', test: DETAIL_TEST },
+  'detail-typ-unbekannt': { file: DETAIL, from: 'if (!GEMESSENE_TYPEN.has(typ) || !/^\\w+$/.test(feld)) return null;', to: 'if (!/^\\w+$/.test(feld)) return null;', test: DETAIL_TEST },
+  'detail-tabellenzeile': { file: DETAIL, from: 'if (!GEMESSENE_TYPEN.has(typ) || !/^\\w+$/.test(feld)) return null;', to: 'if (!GEMESSENE_TYPEN.has(typ)) return null;', test: DETAIL_TEST },
+  'detail-trigger-typ': { file: DETAIL, from: "kind === 'variable' ? snap.variables[id]?.type : undefined", to: "kind === 'variable' ? snap.variables[id]?.type : 'gaawe'", test: DETAIL_TEST },
+  'detail-ohne-stelle': { file: DETAIL, from: 's.entity.id !== id || !s.feld) continue;', to: 's.entity.id !== id) continue;', test: DETAIL_TEST },
+  'detail-fremde-stelle': { file: DETAIL, from: 'if (s.entity.kind !== kind || s.entity.id !== id || !s.feld) continue;', to: 'if (!s.feld) continue;', test: DETAIL_TEST },
+  'detail-fix-erfunden': { file: DETAIL, from: 'fix: e.fix ? e.fix.suggestion : null', to: 'fix: e.fix ? e.fix.suggestion : e.finding.message', test: DETAIL_TEST },
+  'detail-fix-fremd': { file: DETAIL, from: 'x.entity.kind === kind && x.entity.id === id && ', to: '', test: DETAIL_TEST },
+  'detail-naming-farbe': { file: DETAIL, from: "return naming ? 'info' : f.severity;", to: 'return f.severity;', test: DETAIL_TEST },
+  'detail-liste-als-element': { file: DETAIL, from: String.raw`(tags|triggers|variables)\/(\d+)(?:[/?]|$)/`, to: String.raw`(tags|triggers|variables)\/?(\d*)/`, test: DETAIL_TEST },
   // Compact panel (2026-12-11): top five, fix line, team fields, Copy report with and without AI
   'kompakt-reihenfolge': { file: KOMPAKT, from: 'ORDER[a.f.severity] - ORDER[b.f.severity] || a.i - b.i', to: 'a.i - b.i', test: KOMPAKT_TEST },
   'kompakt-fix-fremd': { file: KOMPAKT, from: 'x.suggestion.trim() && f.entities.some(', to: 'x.suggestion.trim() || f.entities.some(', test: KOMPAKT_TEST },
   'kompakt-teamfeld-eigen': { file: KOMPAKT, from: "origin[k] === 'team' || origin[k] === 'team+mine'", to: 'false', test: KOMPAKT_TEST },
   'kompakt-ki-fehlt': { file: KOMPAKT, from: 'const text = await steps.build(summary);', to: "const text = await steps.build('');", test: KOMPAKT_TEST },
   'kompakt-fehler-ohne-kopie': { file: KOMPAKT, from: "ai = { state: 'failed', why: e instanceof Error ? e.message : String(e) };", to: 'throw e;', test: KOMPAKT_TEST },
+  // Daniel's test of 0.6.0 (2026-12-11): report keeps the Checker result, button copies on the second click, element first
+  'bericht-ueberschreibt-pruefung': { file: KOMPAKT, from: 'const lint = await ctl.checkForReport(', to: 'const lint = await (ctl as any).runQa(', test: KOMPAKT_TEST },
+  'bericht-knopf-bleibt': { file: KOMPAKT, from: "(copied ? 'create' : 'copy')", to: "('create' as ReportButtonMode)", test: KOMPAKT_TEST },
+  'kopie-nach-warten': { file: KOMPAKT, from: 'pending = clipboard.writeText(text);', to: 'pending = Promise.resolve().then(() => clipboard.writeText(text));', test: KOMPAKT_TEST },
+  'kopie-ohne-ersatz': { file: KOMPAKT, from: '() => fallback(text),\n  );', to: '() => false,\n  );', test: KOMPAKT_TEST },
+  'element-zeile-fehlt': { file: KOMPAKT, from: 'return f.entities.length ? { name: f.entities[0].name, more: f.entities.length - 1 } : null;', to: 'return null;', test: KOMPAKT_TEST },
   'kompakt-ohne-hub': { file: KOMPAKT, from: 'if (await steps.aiAvailable().catch(() => false)) {', to: 'if (true) {', test: KOMPAKT_TEST },
   // AI through the Hub (2026-12-11): form of the call, cleaning, the three messages
   'ki-kennwort': { file: KI, from: 'Authorization: `Bearer ${hub.password}`', to: 'Authorization: `Bearer`', test: KI_TEST },

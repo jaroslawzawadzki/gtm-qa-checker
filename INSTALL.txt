@@ -34,7 +34,7 @@ EN – First steps
 ----------------
 - QA button → Settings: choose the language (EN / DE / PL). AI summaries run through the Tracking Hub:
   no own API key, the profile only needs to be linked with the Hub (see docs/INSTALL-TEAM.en.md).
-- Open a container → QA → "Run QA". Afterwards GTM's lists show red / yellow / blue markers.
+- Open a container → QA → "Check container". Afterwards GTM's lists show red / yellow / blue markers.
 - When you are done: Report → "Create report from my changes" (copied to the clipboard).
 - Container → Settings: smarketer best practices for the Google tag settings.
 - Preview (Tag Assistant): the "smarketer QA · Preview" card audits every event automatically
@@ -78,7 +78,7 @@ DE – Erste Schritte
 -------------------
 - QA-Button → Einstellungen: Sprache (EN / DE / PL). KI-Zusammenfassungen laufen über den Tracking Hub:
   kein eigener API-Schlüssel, das Profil muss nur mit dem Hub gekoppelt sein (siehe docs/INSTALL-TEAM.en.md).
-- Container öffnen → QA → „QA starten“. Danach zeigen die GTM-Listen rote / gelbe / blaue Markierungen.
+- Container öffnen → QA → „Container prüfen“. Danach zeigen die GTM-Listen rote / gelbe / blaue Markierungen.
 - Wenn die Arbeit fertig ist: Bericht → „Bericht zu meinen Änderungen erstellen“ (in die Zwischenablage kopiert).
 - Container → Einstellungen: smarketer Best Practices für die Google-Tag-Einstellungen.
 - Vorschau (Tag Assistant): die Karte „smarketer QA · Vorschau“ prüft jedes Ereignis automatisch
@@ -122,7 +122,7 @@ PL – Pierwsze kroki
 -------------------
 - Przycisk QA → Ustawienia: wybierz język (EN / DE / PL). Podsumowania AI działają przez Tracking Hub:
   bez własnego klucza API, profil musi być tylko połączony z Hubem (zob. docs/INSTALL-TEAM.pl.md).
-- Otwórz kontener → QA → „Uruchom QA”. Potem listy w GTM pokazują czerwone / żółte / niebieskie kółka.
+- Otwórz kontener → QA → „Sprawdź kontener”. Potem listy w GTM pokazują czerwone / żółte / niebieskie kółka.
 - Po skończonej pracy: Raport → „Utwórz raport z moich zmian” (kopiuje się do schowka).
 - Kontener → Settings: best practices smarketer dla ustawień Google tag.
 - Preview (Tag Assistant): karta „smarketer QA · Preview” sama sprawdza każde zdarzenie
