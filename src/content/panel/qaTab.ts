@@ -23,7 +23,7 @@ const kindLabel = (kind: Finding['entities'][number]['kind']) =>
 const MAX_DETAILS = 60;
 
 /**
- * Tab "Checker": Run QA, the three numbers, the five most important findings with one fix line each, and behind
+ * Tab "Checker": Check container, the three numbers, the five most important findings with one fix line each, and behind
  * "Show more" the full QA list with all its interactions (scope, filters, exceptions, element links, hidden findings).
  */
 export class QaTab {
@@ -182,7 +182,7 @@ export class QaTab {
     onlyDiff.addEventListener('change', () => (this.onlyDiff = onlyDiff.checked));
 
     this.runBox.replaceChildren(
-      // Primary until there is a result; then "Copy report" is the next step and carries the emphasis.
+      // Primary until there is a result; then "Create report" is the next step and carries the emphasis.
       h('button', { class: `btn wide${this.ctl.lastLint ? '' : ' primary'}`, disabled: this.running || !scopes.length, title: scopes.length ? this.scopeLabel(scopes) : t('qaNoScope'), onClick: () => void this.run() }, t('qaRun')),
       ...(scopes.length ? [] : [h('p', { class: 'small muted', style: 'margin:6px 0 0' }, t('qaNoScope'))]),
       this.status,

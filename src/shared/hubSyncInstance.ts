@@ -74,7 +74,7 @@ export async function refreshHub(): Promise<void> {
 }
 
 /**
- * After a full QA run ("Run QA" without "only changed"): per rule the number of findings goes to the Hub, with the
+ * After a full QA run ("Check container" without "only changed"): per rule the number of findings goes to the Hub, with the
  * container id, the rule state the check ran with and the extension version. Only with the switch on and a linked
  * profile (HubSync.zaehlen checks both). Never throws.
  */

@@ -21,7 +21,7 @@ import { effectiveSettings, hubLink, hubTeam } from '../../shared/hubSyncInstanc
 import { BRAND_MARK_SVG, installFonts, styles } from './styles';
 
 /**
- * Two tabs. Checker: Run QA, numbers, top five, "Show more" (full QA list), "Copy report". Settings: language and the
+ * Two tabs. Checker: Check container, numbers, top five, "Show more" (full QA list), "Create report". Settings: language and the
  * Hub link; everything else (checks, report options, Diff, Data, Debug, agency exceptions) under one "Advanced".
  */
 type TabId = 'checker' | 'settings';
@@ -265,7 +265,7 @@ export class Panel {
 
   /**
    * Reminder bubble above the launcher: shown ~2 s after a container opens if it has not been
-   * checked in this tab yet. "Run QA" opens the QA tab and starts the scan; × hides it for this
+   * checked in this tab yet. "Check container" opens the QA tab and starts the scan; × hides it for this
    * container for the rest of the browser session.
    */
   private renderHint(): void {

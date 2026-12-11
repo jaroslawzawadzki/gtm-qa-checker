@@ -1,4 +1,4 @@
-// Compact panel (2026-12-11): the short list of the Checker, team settings without an own field, and "Copy report"
+// Compact panel (2026-12-11): the short list of the Checker, team settings without an own field, and "Create report"
 // with and without the Hub AI. Pure logic from src/content/panel/compact.ts. Run with `npm test`.
 //
 // Counter-checks: `node tests/run.mjs --mutation-<name>` with the kompakt-* mutations in tests/mutationen.mjs.
@@ -59,7 +59,7 @@ test('a setting the Hub delivers is no own field; a setting without a team value
   assert.ok(empty.own.includes('namingPattern'));
 });
 
-/** Stand-in for the steps of "Copy report"; records what happened. */
+/** Stand-in for the steps of "Create report"; records what happened. */
 function steps({ available = true, summarize } = {}) {
   const log = { copied: null, asked: 0 };
   return {
@@ -76,7 +76,7 @@ function steps({ available = true, summarize } = {}) {
   };
 }
 
-test('Copy report with the Hub AI: the summary is part of the copied report', async () => {
+test('Create reportwith the Hub AI: the summary is part of the copied report', async () => {
   const s = steps({ summarize: () => ' Short summary. ' });
   const r = await qa.copyReport(s.steps);
   assert.deepEqual(r.ai, { state: 'with' });
@@ -84,7 +84,7 @@ test('Copy report with the Hub AI: the summary is part of the copied report', as
   assert.equal(r.copied, true);
 });
 
-test('Copy report when the AI call fails: copied without AI, the short reason comes back', async () => {
+test('Create reportwhen the AI call fails: copied without AI, the short reason comes back', async () => {
   for (const why of ['AI is switched off in the Tracking Hub.', 'Not linked with the Tracking Hub', 'daily AI limit', 'No connection to the Tracking Hub (fetch)']) {
     const s = steps({ summarize: () => { throw new Error(why); } });
     const r = await qa.copyReport(s.steps);
@@ -93,7 +93,7 @@ test('Copy report when the AI call fails: copied without AI, the short reason co
   }
 });
 
-test('Copy report without the Hub path: no AI call, the report is copied as before', async () => {
+test('Create reportwithout the Hub path: no AI call, the report is copied as before', async () => {
   const s = steps({ available: false, summarize: () => 'never' });
   const r = await qa.copyReport(s.steps);
   assert.equal(s.log.asked, 0);

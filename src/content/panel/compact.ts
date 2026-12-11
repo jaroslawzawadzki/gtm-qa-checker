@@ -57,7 +57,7 @@ export function settingsFieldPlan(origin: MergedSettings['origin']): { own: Team
 
 export type AiOutcome = { state: 'with' } | { state: 'without' } | { state: 'failed'; why: string };
 
-/** The steps of "Copy report" after the one-click report has its diff and QA result. */
+/** The steps of "Create report" after the one-click report has its diff and QA result. */
 export interface CopyReportSteps {
   /** Hub sync on and this profile linked: only then the AI summary is requested. */
   aiAvailable(): Promise<boolean>;
@@ -70,7 +70,7 @@ export interface CopyReportSteps {
 }
 
 /**
- * "Copy report": requests the AI summary when the Hub path is available and puts it into the report. When the AI
+ * "Create report": requests the AI summary when the Hub path is available and puts it into the report. When the AI
  * call fails the report is still built and copied, without AI, and the reason comes back for the status line.
  */
 export async function copyReport(steps: CopyReportSteps): Promise<{ text: string; copied: boolean; ai: AiOutcome }> {
