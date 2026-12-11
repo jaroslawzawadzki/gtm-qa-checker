@@ -39,7 +39,7 @@ const AI_MAX_REQUESTS = 15;
 const t = defineMessages({
   en: {
     title: 'smarketer QA · Preview',
-    qaNone: 'No QA result for {id} yet – open the container in GTM and click "Run QA" to add the container findings.',
+    qaNone: 'No QA result for {id} yet. Open the container in GTM and click "Check container" to add the container findings.',
     qaFrom: 'Container QA ({scope}, {time}): {c} critical · {w} warnings · {i} info',
     auditStatus: 'Live audit: {done}/{total} events checked · AI: {ai} reviewed',
     auditRunning: 'Checking event {name}…',
@@ -82,7 +82,7 @@ const t = defineMessages({
   },
   de: {
     title: 'smarketer QA · Vorschau',
-    qaNone: 'Noch kein QA-Ergebnis für {id} – Container in GTM öffnen und „QA starten“ klicken, um die Container-Befunde zu ergänzen.',
+    qaNone: 'Noch kein QA-Ergebnis für {id}. Container in GTM öffnen und „Container prüfen“ klicken, um die Container-Befunde zu ergänzen.',
     qaFrom: 'Container-QA ({scope}, {time}): {c} kritisch · {w} Warnungen · {i} Hinweise',
     auditStatus: 'Live-Audit: {done}/{total} Ereignisse geprüft · KI: {ai} geprüft',
     auditRunning: 'Prüfe Ereignis {name}…',
@@ -125,7 +125,7 @@ const t = defineMessages({
   },
   pl: {
     title: 'smarketer QA · Preview',
-    qaNone: 'Brak wyniku QA dla {id} – otwórz kontener w GTM i kliknij „Uruchom QA”, aby dodać uwagi z kontenera.',
+    qaNone: 'Brak wyniku QA dla {id}. Otwórz kontener w GTM i kliknij „Sprawdź kontener”, aby dodać uwagi z kontenera.',
     qaFrom: 'QA kontenera ({scope}, {time}): {c} krytyczne · {w} ostrzeżenia · {i} info',
     auditStatus: 'Audyt na żywo: {done}/{total} zdarzeń sprawdzonych · AI: {ai} przejrzanych',
     auditRunning: 'Sprawdzam zdarzenie {name}…',

@@ -10,7 +10,7 @@ import { entityIdKey, entityKey } from '../../qa/suppress';
 import { addFeedback, addSuppression, feldteilungBestaetigen, feldteilungGesehen, removeException } from '../../shared/exceptions';
 import type { EntityKind, ScopeKey } from '../../shared/types';
 import type { Controller } from '../content';
-import { fixLine, topFindings } from './compact';
+import { elementLine, fixLine, topFindings } from './compact';
 import { h } from './dom';
 import { t } from './i18n';
 
@@ -111,13 +111,25 @@ export class QaTab {
             { class: 'top' },
             ...top.map((f) => {
               const fix = fixLine(f);
+              const el = elementLine(f);
               return h(
                 'li',
                 {},
                 h(
                   'button',
-                  { class: `top-item ${f.severity}`, title: f.message, onClick: () => this.openFinding(f) },
-                  h('span', { class: 'top-what' }, h('span', { class: `sev-dot ${f.severity}`, 'aria-label': severityBadge(f.severity) }), h('span', { class: 'top-title' }, f.title)),
+                  { class: `top-item ${f.severity}`, title: `${f.title}\n${f.message}`, onClick: () => this.openFinding(f) },
+                  // The element first and whole, the rule title below it cut with an ellipsis (Daniel 2026-12-11).
+                  el
+                    ? h(
+                        'span',
+                        { class: 'top-what' },
+                        h('span', { class: `sev-dot ${f.severity}`, 'aria-label': severityBadge(f.severity) }),
+                        h('span', { class: 'top-el' }, el.name, el.more ? h('span', { class: 'muted' }, ` +${el.more}`) : null),
+                      )
+                    : null,
+                  el
+                    ? h('span', { class: 'top-title sub' }, f.title)
+                    : h('span', { class: 'top-what' }, h('span', { class: `sev-dot ${f.severity}`, 'aria-label': severityBadge(f.severity) }), h('span', { class: 'top-title' }, f.title)),
                   fix
                     ? h('span', { class: 'top-fix', title: fix.text }, h('span', { class: 'top-fix-label' }, `${t('fixTitle')}: `), fix.text, fix.more ? h('span', { class: 'muted' }, ` (+${fix.more})`) : null)
                     : null,

@@ -34,6 +34,12 @@ export const MUTATIONEN = {
   'kompakt-teamfeld-eigen': { file: KOMPAKT, from: "origin[k] === 'team' || origin[k] === 'team+mine'", to: 'false', test: KOMPAKT_TEST },
   'kompakt-ki-fehlt': { file: KOMPAKT, from: 'const text = await steps.build(summary);', to: "const text = await steps.build('');", test: KOMPAKT_TEST },
   'kompakt-fehler-ohne-kopie': { file: KOMPAKT, from: "ai = { state: 'failed', why: e instanceof Error ? e.message : String(e) };", to: 'throw e;', test: KOMPAKT_TEST },
+  // Daniel's test of 0.6.0 (2026-12-11): report keeps the Checker result, button copies on the second click, element first
+  'bericht-ueberschreibt-pruefung': { file: KOMPAKT, from: 'const lint = await ctl.checkForReport(', to: 'const lint = await (ctl as any).runQa(', test: KOMPAKT_TEST },
+  'bericht-knopf-bleibt': { file: KOMPAKT, from: "(copied ? 'create' : 'copy')", to: "('create' as ReportButtonMode)", test: KOMPAKT_TEST },
+  'kopie-nach-warten': { file: KOMPAKT, from: 'pending = clipboard.writeText(text);', to: 'pending = Promise.resolve().then(() => clipboard.writeText(text));', test: KOMPAKT_TEST },
+  'kopie-ohne-ersatz': { file: KOMPAKT, from: '() => fallback(text),\n  );', to: '() => false,\n  );', test: KOMPAKT_TEST },
+  'element-zeile-fehlt': { file: KOMPAKT, from: 'return f.entities.length ? { name: f.entities[0].name, more: f.entities.length - 1 } : null;', to: 'return null;', test: KOMPAKT_TEST },
   'kompakt-ohne-hub': { file: KOMPAKT, from: 'if (await steps.aiAvailable().catch(() => false)) {', to: 'if (true) {', test: KOMPAKT_TEST },
   // AI through the Hub (2026-12-11): form of the call, cleaning, the three messages
   'ki-kennwort': { file: KI, from: 'Authorization: `Bearer ${hub.password}`', to: 'Authorization: `Bearer`', test: KI_TEST },

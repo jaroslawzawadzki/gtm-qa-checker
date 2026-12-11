@@ -100,3 +100,78 @@ test('Copy report without the Hub path: no AI call, the report is copied as befo
   assert.equal(s.log.copied, 'REPORT');
   assert.deepEqual(r.ai, { state: 'without' });
 });
+
+// --- 2026-12-11, Daniel's test of 0.6.0 in GTM ---------------------------------------------------------------------
+
+/** Stand-in for the controller: runQa stores its result as the Checker's (as in content.ts), checkForReport does not. */
+function fakeCtl() {
+  const checker = { scope: 'workspace:5', counts: { critical: 0, warning: 16, info: 7 }, findings: [] };
+  const reportLint = (req) => ({ scope: req.scope, counts: { critical: 0, warning: 0, info: 0 }, findings: [] });
+  return {
+    checker,
+    lastLint: checker,
+    asked: [],
+    async runQa(req) {
+      this.lastLint = reportLint(req);
+      return this.lastLint;
+    },
+    async checkForReport(req) {
+      this.asked.push(req);
+      return reportLint(req);
+    },
+  };
+}
+const createSteps = (diff, copied = true) => ({
+  diff: async () => diff,
+  onProgress: () => undefined,
+  nothing: 'nothing to report',
+  aiAvailable: async () => false,
+  summarize: async () => '',
+  build: async (_ai, lint) => `REPORT ${lint.counts.critical}/${lint.counts.warning}/${lint.counts.info}`,
+  copy: async () => copied,
+});
+const DIFF = { plan: { target: { scope: 'workspace:5' } }, entities: [{ id: 'x' }] };
+
+test('Create report never changes the Checker result: 16 warnings and 7 infos stay, the report has its own QA', async () => {
+  const ctl = fakeCtl();
+  const r = await qa.createReport(ctl, createSteps(DIFF));
+  assert.equal(ctl.lastLint, ctl.checker, 'the Checker result is the same object');
+  assert.deepEqual(ctl.lastLint.counts, { critical: 0, warning: 16, info: 7 });
+  assert.deepEqual(r.lint.counts, { critical: 0, warning: 0, info: 0 });
+  assert.equal(r.text, 'REPORT 0/0/0');
+  // QA on the changed elements of the diff, for the report.
+  assert.equal(ctl.asked.length, 1);
+  assert.equal(ctl.asked[0].scope, 'workspace:5');
+  assert.equal(ctl.asked[0].onlyChangedIn, DIFF);
+  // Nothing to report: an error, and the Checker result still untouched.
+  await assert.rejects(qa.createReport(ctl, createSteps(null)), /nothing to report/);
+  assert.equal(ctl.lastLint, ctl.checker);
+});
+
+test('report button: copied = back to Create report; refused = the same button becomes Copy to clipboard', async () => {
+  assert.equal(qa.reportButtonAfter(true), 'create');
+  assert.equal(qa.reportButtonAfter(false), 'copy');
+  const r = await qa.createReport(fakeCtl(), createSteps(DIFF, false));
+  assert.equal(r.copied, false);
+  assert.equal(qa.reportButtonAfter(r.copied), 'copy');
+});
+
+test('Copy to clipboard: the clipboard is called within the click, before anything is awaited; fallback only on refusal', async () => {
+  let written = null;
+  const pending = qa.copyNow('REPORT', { writeText: (text) => ((written = text), Promise.resolve()) }, () => false);
+  assert.equal(written, 'REPORT', 'called synchronously, while the click still counts as user activation');
+  assert.equal(await pending, true);
+  let fallback = 0;
+  assert.equal(await qa.copyNow('R', { writeText: () => Promise.reject(new Error('NotAllowedError')) }, () => (fallback++, true)), true);
+  assert.equal(await qa.copyNow('R', { writeText: () => { throw new Error('no clipboard'); } }, () => (fallback++, false)), false);
+  assert.equal(fallback, 2);
+  assert.equal(await qa.copyNow('R', { writeText: () => Promise.resolve() }, () => (fallback++, false)), true);
+  assert.equal(fallback, 2, 'no fallback when the clipboard accepted');
+});
+
+test('short list: the element name comes first and whole, with the number of further elements', () => {
+  const long = 'GA4 - purchase - Checkout Step 3 - Payment Provider Redirect (server side, EU) - very long name';
+  assert.deepEqual(qa.elementLine({ entities: [{ kind: 'tag', id: '1', name: long }, { kind: 'tag', id: '2', name: 'B' }] }), { name: long, more: 1 });
+  assert.deepEqual(qa.elementLine({ entities: [{ kind: 'variable', id: '3', name: 'DLV - value' }] }), { name: 'DLV - value', more: 0 });
+  assert.equal(qa.elementLine({ entities: [] }), null);
+});

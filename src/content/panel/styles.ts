@@ -363,6 +363,8 @@ ol.top li + li { margin-top: 4px; }
 .top-item.info { border-left-color: var(--info-line); }
 .top-what { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .top-title { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-el { font-size: 12.5px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.top-title.sub { display: block; padding-left: 15px; font-weight: 400; color: var(--text-2); }
 .top-fix {
   display: block; margin-top: 1px; padding-left: 15px; font-size: 12px; color: var(--text-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
