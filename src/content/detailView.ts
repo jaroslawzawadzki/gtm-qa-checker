@@ -1,16 +1,16 @@
 // Findings in GTM's detail view of one tag, trigger or variable (Daniel, 2026-12-11). Pure logic: no chrome.*, no DOM,
 // so the tests run it as it is. The DOM part is src/content/detailMarks.ts.
 //
-// What is known about GTM and what is not:
-//  - The address of an element page is known: .../workspaces/<n>/tags|triggers|variables/<id>. The list rows link to it
-//    (overlay.ts reads the id from that href) and the panel's element links open it (qaTab.ts elementUrl).
-//  - The DOM of the detail view itself is NOT known: the repo has no selector, fixture or measurement of it
-//    (docs/2026-12-03-dokladne-miejsce.md, "Otwarte": measure first). So no field type is placed in real GTM yet
-//    (GEPRUEFTE_FELDTYPEN is empty) and the element's findings show only in the summary at the top.
+// What is known about GTM (measured once in real GTM on 2026-12-11: one web container, English UI, one GA4 event tag
+// and one Data Layer variable, read only):
+//  - The element page address: .../workspaces/<n>/tags|triggers|variables/<id> (also the list row links, overlay.ts).
+//  - The open view sits in .gtm-sheet. Every template field is its own vt-* element with the class
+//    <template type>--<parameter key> (e.g. gaawe--eventName, v--name), independent of the UI language.
+//  - Not measured: other template types, the trigger view, how the read-only view shows table rows. Those findings stay
+//    in the summary at the top; nothing is guessed.
 import type { Finding, Fix, Severity } from '../qa/rules';
-import { feldName } from '../qa/stellen';
 import { NAMING_RULES, OVERVIEW_RULES } from '../shared/previewQa';
-import type { EntityKind } from '../shared/types';
+import type { EntityKind, Snapshot } from '../shared/types';
 
 export const SEVERITIES: Severity[] = ['critical', 'warning', 'info'];
 const ROUTE_KIND: Record<string, EntityKind> = { tags: 'tag', triggers: 'trigger', variables: 'variable' };
@@ -31,34 +31,39 @@ export function markSeverity(f: Pick<Finding, 'rule' | 'severity'>, includeNamin
   return naming ? 'info' : f.severity;
 }
 
-/**
- * Kind of field, by the path the QA result gives it (Stelle.feld):
- *  - tabellenzeile: a row of a table parameter, e.g. eventSettingsTable[email]; the row name is text the container holds;
- *  - consent / trigger: the consent settings and the trigger lists of an element;
- *  - parameter: any other parameter (event name, conversion id, server address, ...), shown in GTM under a translated label.
- */
-export type Feldtyp = 'tabellenzeile' | 'consent' | 'trigger' | 'parameter';
+/** Template types whose field classes were measured in real GTM: GA4 event tag and Data Layer variable. */
+export const GEMESSENE_TYPEN: ReadonlySet<string> = new Set(['gaawe', 'v']);
 
-export function feldTyp(feld: string): Feldtyp {
-  if (/^[\w.]+\[[^\]]+\]$/.test(feld)) return 'tabellenzeile';
-  if (feld === 'consentSettings') return 'consent';
-  if (/^(firingTriggerId|blockingTriggerId|Client Name)$/.test(feld)) return 'trigger';
-  return 'parameter';
+/** Template type of a tag or variable from the container data; '' when unknown (triggers: their view is not measured). */
+export function vorlagenTyp(snap: Pick<Snapshot, 'tags' | 'variables'> | null, kind: EntityKind, id: string): string {
+  if (!snap) return '';
+  return (kind === 'tag' ? snap.tags[id]?.type : kind === 'variable' ? snap.variables[id]?.type : undefined) ?? '';
 }
 
 /**
- * The text by which a field could be found in the detail view, or null. Only a table row has one: its row name, which
- * the container itself holds. Every other field is shown under a label GTM translates, and those labels are not known.
+ * Class of the field in the detail view (<type>--<key>), or null. Only a plain parameter key of a measured template
+ * type: a table row (eventSettingsTable[x]) or a nested path has no measured element, an unknown type has no class.
  */
-export function suchtext(feld: string): string | null {
-  return feldTyp(feld) === 'tabellenzeile' ? feldName(feld) : null;
+export function feldKlasse(typ: string, feld: string): string | null {
+  if (!GEMESSENE_TYPEN.has(typ) || !/^\w+$/.test(feld)) return null;
+  return `${typ}--${feld}`;
 }
 
-/**
- * Field types whose place in GTM's detail view is checked against real GTM. Empty: there is no evidence of that DOM in
- * the repo. Add a type only after measuring it in real GTM; until then every field shows only in the summary.
- */
-export const GEPRUEFTE_FELDTYPEN: ReadonlySet<Feldtyp> = new Set<Feldtyp>();
+/** The part of a DOM element the visibility rule needs (tests pass plain objects). */
+export interface Sichtbar {
+  readonly offsetParent: unknown;
+  closest(selector: string): unknown;
+}
+
+/** Shown in the page: laid out (offsetParent) and not hidden by AngularJS (ng-hide on it or an ancestor). */
+export function istSichtbar(el: Sichtbar): boolean {
+  return el.offsetParent !== null && !el.closest('.ng-hide');
+}
+
+/** The field element: exactly one match, and visible. 0, more than 1, or hidden = no dot (summary only). */
+export function feldZiel<T extends Sichtbar>(treffer: readonly T[]): T | null {
+  return treffer.length === 1 && istSichtbar(treffer[0]) ? treffer[0] : null;
+}
 
 export interface DetailEintrag {
   finding: Finding;
@@ -69,8 +74,8 @@ export interface DetailEintrag {
 
 export interface FeldMarke {
   feld: string;
-  typ: Feldtyp;
-  suchtext: string | null;
+  /** <type>--<key>, or null: then this field gets no dot. */
+  klasse: string | null;
   eintraege: DetailEintrag[];
 }
 
@@ -88,8 +93,8 @@ export function eigenerFix(f: Pick<Finding, 'fixes'>, kind: EntityKind, id: stri
   return f.fixes?.find((x) => x.entity.kind === kind && x.entity.id === id && x.suggestion.trim() !== '') ?? null;
 }
 
-/** Findings of one element for its detail view; null when it has none. */
-export function detailBefunde(findings: readonly Finding[], kind: EntityKind, id: string, includeNaming: boolean): DetailBefunde | null {
+/** Findings of one element (template type `typ`, '' = unknown) for its detail view; null when it has none. */
+export function detailBefunde(findings: readonly Finding[], kind: EntityKind, id: string, includeNaming: boolean, typ: string): DetailBefunde | null {
   const counts: Record<Severity, number> = { critical: 0, warning: 0, info: 0 };
   const eintraege: DetailEintrag[] = [];
   const felder = new Map<string, FeldMarke>();
@@ -105,7 +110,7 @@ export function detailBefunde(findings: readonly Finding[], kind: EntityKind, id
     // A field only where the finding names one on this element; no place = summary only.
     for (const s of f.stellen ?? []) {
       if (s.entity.kind !== kind || s.entity.id !== id || !s.feld) continue;
-      const m = felder.get(s.feld) ?? { feld: s.feld, typ: feldTyp(s.feld), suchtext: suchtext(s.feld), eintraege: [] };
+      const m = felder.get(s.feld) ?? { feld: s.feld, klasse: feldKlasse(typ, s.feld), eintraege: [] };
       if (!m.eintraege.includes(eintrag)) m.eintraege.push(eintrag);
       felder.set(s.feld, m);
     }
@@ -116,16 +121,6 @@ export function detailBefunde(findings: readonly Finding[], kind: EntityKind, id
 /** Worst severity of a list of entries. */
 export function schlimmste(eintraege: readonly Pick<DetailEintrag, 'severity'>[]): Severity {
   return SEVERITIES.find((s) => eintraege.some((e) => e.severity === s)) ?? 'info';
-}
-
-/**
- * Whether a field gets a dot: its type is checked, it has a search text, and exactly one place in the page matches it.
- * 0 or more than 1 candidates = no dot (never guessed); the finding stays in the summary.
- */
-export function feldZiel<T>(m: Pick<FeldMarke, 'typ' | 'suchtext'>, feldtypen: ReadonlySet<Feldtyp>, kandidaten: () => readonly T[]): T | null {
-  if (!feldtypen.has(m.typ) || !m.suchtext) return null;
-  const c = kandidaten();
-  return c.length === 1 ? c[0] : null;
 }
 
 /** Text of one entry in a popover: what the problem is, and how to fix it only when the rule has a fix for this element. */

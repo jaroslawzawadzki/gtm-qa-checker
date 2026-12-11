@@ -1,5 +1,6 @@
 // Findings in GTM's detail view of one element (2026-12-11): which element is open, its findings and counts, which
-// fields could get a dot, and what a popover says. Pure logic from src/content/detailView.ts. Run with `npm test`.
+// fields get a dot (class <type>--<key>, measured types only, exactly one visible match), and what a popover says.
+// Pure logic from src/content/detailView.ts. Run with `npm test`.
 //
 // Counter-checks: the detail-* mutations in tests/mutationen.mjs (`npm run test:gegenproben`).
 import test from 'node:test';
@@ -18,13 +19,16 @@ const T1 = tag('1', 'GA4 - sign_up');
 const T2 = tag('2', 'GA4 - other');
 const FINDINGS = [
   finding({ rule: 'ga4-pii', severity: 'warning', entities: [T1], stellen: [stelle(T1, 'eventSettingsTable[user_email]')] }),
-  finding({ rule: 'data-type', severity: 'critical', entities: [T1, T2], stellen: [stelle(T1, 'eventSettingsTable[value]'), stelle(T2, 'eventSettingsTable[revenue]')] }),
-  finding({ rule: 'ga4-currency', severity: 'warning', entities: [T1], stellen: [stelle(T1, 'eventSettingsTable[value]'), stelle(T1, 'eventSettingsTable[currency]')] }),
+  finding({ rule: 'data-type', severity: 'critical', entities: [T1, T2], stellen: [stelle(T1, 'eventName'), stelle(T2, 'measurementIdOverride')] }),
+  finding({ rule: 'ga4-event-format', severity: 'warning', entities: [T1], stellen: [stelle(T1, 'eventName'), stelle(T1, 'eventSettingsTable[currency]')] }),
   finding({ rule: 'tag-no-trigger', severity: 'warning', entities: [T1] }),
   finding({ rule: 'naming-taxonomy', severity: 'warning', entities: [T1, T2], fixes: [{ entity: T2, suggestion: 'GA4 - other event', reason: 'r2' }, { entity: T1, suggestion: 'GA4 - sign_up event', reason: 'r1' }] }),
   finding({ rule: 'consent-overview', severity: 'info', entities: [T1] }),
-  finding({ rule: 'ga4-event-format', severity: 'warning', entities: [T2], stellen: [stelle(T2, 'eventName')] }),
+  finding({ rule: 'ga4-event-typo', severity: 'warning', entities: [T2], stellen: [stelle(T2, 'eventName')] }),
 ];
+
+/** A stand-in for a DOM element: laid out or not, ng-hide on it or an ancestor or not. */
+const el = (laidOut, ngHide = false) => ({ offsetParent: laidOut ? {} : null, closest: (sel) => (sel === '.ng-hide' && ngHide ? {} : null) });
 
 test('detail route: the element page of a tag, trigger or variable, never a list or another page', () => {
   const base = '#/container/accounts/1/containers/2/workspaces/5';
@@ -39,69 +43,73 @@ test('detail route: the element page of a tag, trigger or variable, never a list
 });
 
 test('summary: only the open element, counted per colour like the list markers (naming blue, overviews out)', () => {
-  const b = qa.detailBefunde(FINDINGS, 'tag', '1', true);
+  const b = qa.detailBefunde(FINDINGS, 'tag', '1', true, 'gaawe');
   assert.equal(b.name, 'GA4 - sign_up');
-  assert.deepEqual(b.eintraege.map((e) => e.finding.rule), ['ga4-pii', 'data-type', 'ga4-currency', 'tag-no-trigger', 'naming-taxonomy']);
+  assert.deepEqual(b.eintraege.map((e) => e.finding.rule), ['ga4-pii', 'data-type', 'ga4-event-format', 'tag-no-trigger', 'naming-taxonomy']);
   assert.deepEqual(b.counts, { critical: 1, warning: 3, info: 1 });
   assert.equal(b.eintraege.find((e) => e.finding.rule === 'naming-taxonomy').severity, 'info');
   // Naming hidden in Settings: gone here too.
-  assert.deepEqual(qa.detailBefunde(FINDINGS, 'tag', '1', false).counts, { critical: 1, warning: 3, info: 0 });
+  assert.deepEqual(qa.detailBefunde(FINDINGS, 'tag', '1', false, 'gaawe').counts, { critical: 1, warning: 3, info: 0 });
   // Same id, other kind: nothing. An element without findings: null (no summary at all).
-  assert.equal(qa.detailBefunde(FINDINGS, 'variable', '1', true), null);
-  assert.equal(qa.detailBefunde(FINDINGS, 'tag', '99', true), null);
+  assert.equal(qa.detailBefunde(FINDINGS, 'variable', '1', true, 'v'), null);
+  assert.equal(qa.detailBefunde(FINDINGS, 'tag', '99', true, 'gaawe'), null);
 });
 
-test('fields: only places on the open element, one mark per field, a finding without a place is summary only', () => {
-  const b = qa.detailBefunde(FINDINGS, 'tag', '1', true);
-  assert.deepEqual(b.felder.map((m) => [m.feld, m.typ, m.suchtext, m.eintraege.map((e) => e.finding.rule).join('+')]), [
-    ['eventSettingsTable[user_email]', 'tabellenzeile', 'user_email', 'ga4-pii'],
-    ['eventSettingsTable[value]', 'tabellenzeile', 'value', 'data-type+ga4-currency'],
-    ['eventSettingsTable[currency]', 'tabellenzeile', 'currency', 'ga4-currency'],
+test('fields: only places on the open element, one mark per field, the class only for a plain key of a measured type', () => {
+  const b = qa.detailBefunde(FINDINGS, 'tag', '1', true, 'gaawe');
+  assert.deepEqual(b.felder.map((m) => [m.feld, m.klasse, m.eintraege.map((e) => e.finding.rule).join('+')]), [
+    ['eventSettingsTable[user_email]', null, 'ga4-pii'],
+    ['eventName', 'gaawe--eventName', 'data-type+ga4-event-format'],
+    ['eventSettingsTable[currency]', null, 'ga4-event-format'],
   ]);
   assert.equal(qa.schlimmste(b.felder[1].eintraege), 'critical');
-  // The other tag's place is not on this element.
-  const other = qa.detailBefunde(FINDINGS, 'tag', '2', true);
-  assert.deepEqual(other.felder.map((m) => m.feld), ['eventSettingsTable[revenue]', 'eventName']);
+  // The other tag's places are not on this element.
+  const other = qa.detailBefunde(FINDINGS, 'tag', '2', true, 'gaawe');
+  assert.deepEqual(other.felder.map((m) => m.klasse), ['gaawe--measurementIdOverride', 'gaawe--eventName']);
+  // Unknown template type: the fields stay, but none has a class (summary only).
+  assert.deepEqual(qa.detailBefunde(FINDINGS, 'tag', '1', true, '').felder.map((m) => m.klasse), [null, null, null]);
   // A place with an empty field (the element as a whole) is no field.
-  const whole = qa.detailBefunde([finding({ rule: 'x', severity: 'warning', entities: [T1], stellen: [stelle(T1, '')] })], 'tag', '1', true);
+  const whole = qa.detailBefunde([finding({ rule: 'x', severity: 'warning', entities: [T1], stellen: [stelle(T1, '')] })], 'tag', '1', true, 'gaawe');
   assert.deepEqual(whole.felder, []);
   assert.equal(whole.counts.warning, 1);
 });
 
-test('field types: only a table row has a search text; everything else has no text to find it by', () => {
-  assert.equal(qa.feldTyp('eventSettingsTable[email]'), 'tabellenzeile');
-  assert.equal(qa.feldTyp('custom_data[value]'), 'tabellenzeile');
-  assert.equal(qa.feldTyp('consentSettings'), 'consent');
-  assert.equal(qa.feldTyp('firingTriggerId'), 'trigger');
-  assert.equal(qa.feldTyp('Client Name'), 'trigger');
-  for (const f of ['eventName', 'conversionId', 'server_container_url', 'measurementIdOverride', 'tagId', 'event_id']) {
-    assert.equal(qa.feldTyp(f), 'parameter', f);
-    assert.equal(qa.suchtext(f), null, f);
-  }
-  assert.equal(qa.suchtext('eventSettingsTable[email]'), 'email');
-  assert.equal(qa.suchtext('consentSettings'), null);
+test('class: measured types gaawe and v only; table rows, nested paths and unknown types get none', () => {
+  assert.deepEqual([...qa.GEMESSENE_TYPEN].sort(), ['gaawe', 'v']);
+  assert.equal(qa.feldKlasse('gaawe', 'eventName'), 'gaawe--eventName');
+  assert.equal(qa.feldKlasse('gaawe', 'measurementIdOverride'), 'gaawe--measurementIdOverride');
+  assert.equal(qa.feldKlasse('v', 'name'), 'v--name');
+  // Table rows: the read view of the rows is not measured, so no dot on a row and none on the table.
+  for (const f of ['eventSettingsTable[email]', 'userProperties[phone]', 'eventParameters[x]', 'custom_data[value]']) assert.equal(qa.feldKlasse('gaawe', f), null, f);
+  assert.equal(qa.feldKlasse('gaawe', 'a.b'), null);
+  assert.equal(qa.feldKlasse('gaawe', 'Client Name'), null);
+  // Template types that were not measured.
+  for (const typ of ['awct', 'googtag', 'html', 'cvt_123_45', 'customEvent', '']) assert.equal(qa.feldKlasse(typ, 'eventName'), null, typ);
 });
 
-test('no field type is placed in real GTM yet: there is no evidence of the detail view DOM', () => {
-  assert.equal(qa.GEPRUEFTE_FELDTYPEN.size, 0);
-  const m = { typ: 'tabellenzeile', suchtext: 'email' };
-  let asked = 0;
-  assert.equal(qa.feldZiel(m, qa.GEPRUEFTE_FELDTYPEN, () => (asked++, ['x'])), null);
-  assert.equal(asked, 0, 'the page is not even searched');
+test('template type from the container data: tags and variables; triggers and unknown elements have none', () => {
+  const snap = { tags: { 1: { type: 'gaawe' } }, variables: { 5: { type: 'v' } } };
+  assert.equal(qa.vorlagenTyp(snap, 'tag', '1'), 'gaawe');
+  assert.equal(qa.vorlagenTyp(snap, 'variable', '5'), 'v');
+  assert.equal(qa.vorlagenTyp(snap, 'tag', '9'), '');
+  assert.equal(qa.vorlagenTyp(snap, 'trigger', '1'), '');
+  assert.equal(qa.vorlagenTyp(null, 'tag', '1'), '');
 });
 
-test('dot: exactly one candidate; none or several = no dot (never guessed); no search text = no dot', () => {
-  const on = new Set(['tabellenzeile']);
-  const m = { typ: 'tabellenzeile', suchtext: 'email' };
-  assert.equal(qa.feldZiel(m, on, () => ['a']), 'a');
-  assert.equal(qa.feldZiel(m, on, () => []), null);
-  assert.equal(qa.feldZiel(m, on, () => ['a', 'b']), null);
-  assert.equal(qa.feldZiel({ typ: 'tabellenzeile', suchtext: null }, on, () => ['a']), null);
-  assert.equal(qa.feldZiel({ typ: 'parameter', suchtext: 'x' }, on, () => ['a']), null);
+test('dot: exactly one visible match; none, two, not laid out or under ng-hide = no dot', () => {
+  const ok = el(true);
+  assert.equal(qa.istSichtbar(ok), true);
+  assert.equal(qa.istSichtbar(el(false)), false);
+  assert.equal(qa.istSichtbar(el(true, true)), false);
+  assert.equal(qa.feldZiel([ok]), ok);
+  assert.equal(qa.feldZiel([]), null);
+  assert.equal(qa.feldZiel([ok, el(true)]), null);
+  assert.equal(qa.feldZiel([el(false)]), null);
+  assert.equal(qa.feldZiel([el(true, true)]), null);
 });
 
 test('popover: what the problem is; How to fix only with the rule\'s own fix for this element, never another one', () => {
-  const b = qa.detailBefunde(FINDINGS, 'tag', '1', true);
+  const b = qa.detailBefunde(FINDINGS, 'tag', '1', true, 'gaawe');
   const pii = qa.eintragText(b.eintraege[0]);
   assert.deepEqual(pii, { problem: 'ga4-pii title', meldung: 'ga4-pii message', fix: null });
   const naming = qa.eintragText(b.eintraege.find((e) => e.finding.rule === 'naming-taxonomy'));
@@ -112,15 +120,19 @@ test('popover: what the problem is; How to fix only with the rule\'s own fix for
   assert.equal(qa.eigenerFix({}, 'tag', '1'), null);
 });
 
-test('real linter: a GA4 personal-data finding lands on its table row, found by the row name', () => {
+test('real linter: the event name finding gets gaawe--eventName, a personal-data table row gets no class', () => {
+  // Template type from the container data, through the real adapter and store.
   const p = (key, value) => ({ type: 'template', key, value });
   const row = (name, value) => ({ type: 'map', map: [p('parameter', name), p('parameterValue', value)] });
   const store = new qa.GtmStore();
   store.ingest(qa.extractEntities({ exportFormatVersion: 2, containerVersion: { containerVersionId: '7', builtInVariable: [], trigger: [], variable: [],
-    tag: [{ tagId: '1', name: 'GA4 lead', type: 'gaawe', firingTriggerId: ['2147479553'], parameter: [p('eventName', 'generate_lead'),
+    tag: [{ tagId: '1', name: 'GA4 lead', type: 'gaawe', firingTriggerId: ['2147479553'], parameter: [p('eventName', 'Generate Lead'),
       { type: 'list', key: 'eventSettingsTable', list: [row('email', 'test@example.com'), row('page_type', 'shop')] }] }] } }), null, 'test');
-  const r = qa.runLint(store.snapshots.get('import:test'), { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false }, { templates: store.templates });
-  const b = qa.detailBefunde(r.findings, 'tag', '1', true);
-  const pii = b.felder.find((m) => m.eintraege.some((e) => e.finding.rule === 'ga4-pii'));
-  assert.deepEqual([pii.feld, pii.typ, pii.suchtext], ['eventSettingsTable[email]', 'tabellenzeile', 'email']);
+  const snap = store.snapshots.get('import:test');
+  const r = qa.runLint(snap, { ...qa.DEFAULT_SETTINGS, namingTaxonomy: false }, { templates: store.templates });
+  const b = qa.detailBefunde(r.findings, 'tag', '1', true, qa.vorlagenTyp(snap, 'tag', '1'));
+  const of = (rule) => b.felder.find((m) => m.eintraege.some((e) => e.finding.rule === rule));
+  assert.deepEqual([of('ga4-pii').feld, of('ga4-pii').klasse], ['eventSettingsTable[email]', null]);
+  // 'Generate Lead' is close to generate_lead: the event name rule reports it as a typo, on the field eventName.
+  assert.deepEqual([of('ga4-event-typo').feld, of('ga4-event-typo').klasse], ['eventName', 'gaawe--eventName']);
 });

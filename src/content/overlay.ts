@@ -97,7 +97,7 @@ export class GtmOverlay {
     this.uses = new Map();
     this.perKind = new Map();
     const byName = new Map<string, Counts>();
-    this.detail.set(this.lint?.findings ?? [], includeNaming);
+    this.detail.set(this.lint?.findings ?? [], includeNaming, this.snapshot);
     for (const f of this.lint?.findings ?? []) {
       // Naming findings usually cover most of the container: always shown as blue (info) so they stay
       // visible without drowning real warnings; can be hidden completely in Settings. Overviews are skipped.

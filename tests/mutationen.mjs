@@ -16,9 +16,12 @@ const DETAIL_TEST = 'tests/detailansicht.test.mjs';
 
 export const MUTATIONEN = {
   // Detail view of one element (2026-12-11): no guessed dot, no invented fix, nothing from other elements
-  'detail-mehrdeutig': { file: DETAIL, from: 'return c.length === 1 ? c[0] : null;', to: 'return c.length >= 1 ? c[0] : null;', test: DETAIL_TEST },
-  'detail-ohne-suchtext': { file: DETAIL, from: 'if (!feldtypen.has(m.typ) || !m.suchtext) return null;', to: 'if (!feldtypen.has(m.typ)) return null;', test: DETAIL_TEST },
-  'detail-ungeprueft': { file: DETAIL, from: 'GEPRUEFTE_FELDTYPEN: ReadonlySet<Feldtyp> = new Set<Feldtyp>();', to: "GEPRUEFTE_FELDTYPEN: ReadonlySet<Feldtyp> = new Set<Feldtyp>(['tabellenzeile']);", test: DETAIL_TEST },
+  'detail-mehrdeutig': { file: DETAIL, from: 'return treffer.length === 1 && istSichtbar', to: 'return treffer.length >= 1 && istSichtbar', test: DETAIL_TEST },
+  'detail-unsichtbar': { file: DETAIL, from: 'return el.offsetParent !== null && !el.closest', to: 'return !el.closest', test: DETAIL_TEST },
+  'detail-ng-hide': { file: DETAIL, from: " && !el.closest('.ng-hide');", to: ';', test: DETAIL_TEST },
+  'detail-typ-unbekannt': { file: DETAIL, from: 'if (!GEMESSENE_TYPEN.has(typ) || !/^\\w+$/.test(feld)) return null;', to: 'if (!/^\\w+$/.test(feld)) return null;', test: DETAIL_TEST },
+  'detail-tabellenzeile': { file: DETAIL, from: 'if (!GEMESSENE_TYPEN.has(typ) || !/^\\w+$/.test(feld)) return null;', to: 'if (!GEMESSENE_TYPEN.has(typ)) return null;', test: DETAIL_TEST },
+  'detail-trigger-typ': { file: DETAIL, from: "kind === 'variable' ? snap.variables[id]?.type : undefined", to: "kind === 'variable' ? snap.variables[id]?.type : 'gaawe'", test: DETAIL_TEST },
   'detail-ohne-stelle': { file: DETAIL, from: 's.entity.id !== id || !s.feld) continue;', to: 's.entity.id !== id) continue;', test: DETAIL_TEST },
   'detail-fremde-stelle': { file: DETAIL, from: 'if (s.entity.kind !== kind || s.entity.id !== id || !s.feld) continue;', to: 'if (!s.feld) continue;', test: DETAIL_TEST },
   'detail-fix-erfunden': { file: DETAIL, from: 'fix: e.fix ? e.fix.suggestion : null', to: 'fix: e.fix ? e.fix.suggestion : e.finding.message', test: DETAIL_TEST },

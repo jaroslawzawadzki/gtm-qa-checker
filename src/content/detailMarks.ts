@@ -1,23 +1,23 @@
 // Findings in GTM's detail view of one tag, trigger or variable (Daniel, 2026-12-11), DOM part. Logic: detailView.ts.
 //  - At the top: the element's name with one number dot per colour; hover (or focus) lists its findings.
 //  - Left of a field: one number dot (worst colour, number of findings); hover shows what the problem is and, only when
-//    the rule has a fix for this element, how to fix it. A dot only where exactly one place in the page matches the
-//    field and the field type is checked against real GTM (GEPRUEFTE_FELDTYPEN, empty for now); otherwise summary only.
+//    the rule has a fix for this element, how to fix it. The field is found by its class <type>--<key> inside the open
+//    sheet (.gtm-sheet), only for measured template types (detailView.ts). Exactly one visible match = dot; none,
+//    several or hidden = summary only.
 // Read only: nothing in GTM is clicked, typed or saved. A click on our own dot or summary opens the panel; the click
 // does not reach GTM.
 import type { Finding, Severity } from '../qa/rules';
-import type { EntityKind } from '../shared/types';
+import type { EntityKind, Snapshot } from '../shared/types';
 import {
   detailBefunde,
   detailRoute,
   eintragText,
   feldZiel,
-  GEPRUEFTE_FELDTYPEN,
   schlimmste,
   SEVERITIES,
+  vorlagenTyp,
   type DetailBefunde,
   type DetailEintrag,
-  type Feldtyp,
   type FeldMarke,
 } from './detailView';
 import { COLORS, markerDot } from './markerDot';
@@ -31,8 +31,6 @@ export interface DetailTexts {
 const HOST_ID = 'gtm-qa-checker-detail';
 /** Our own dots in GTM's DOM carry this attribute (value = signature, so an unchanged dot is not replaced). */
 const DOT_ATTR = 'data-gtmqa-detail';
-/** Our list markers (overlay.ts): never a candidate. */
-const BADGE_ATTR = 'data-gtmqa-badge';
 const MAX_EINTRAEGE = 8;
 
 const STYLE = /* css */ `
@@ -64,28 +62,10 @@ const STYLE = /* css */ `
 .pop .more { margin-top: 6px; color: #6b7280; }
 `;
 
-/** Elements in the page that show exactly this text, as a field value or as their own text, and are rendered. */
-function kandidaten(text: string): HTMLElement[] {
-  const out: HTMLElement[] = [];
-  const ours = (el: Element) => !!el.closest(`[${DOT_ATTR}], [${BADGE_ATTR}], #${HOST_ID}, script, style`);
-  const shown = (el: HTMLElement) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
-  for (const el of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) {
-    if (el.value.trim() === text && !ours(el) && shown(el)) out.push(el);
-  }
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const el = n.parentElement;
-    if (!el || n.nodeValue?.trim() !== text || out.includes(el) || ours(el)) continue;
-    // The element's own text (its direct text nodes), not a longer text that contains the name.
-    const own = [...el.childNodes].filter((c) => c.nodeType === Node.TEXT_NODE).map((c) => c.nodeValue ?? '').join('').trim();
-    if (own === text && shown(el)) out.push(el);
-  }
-  return out;
-}
-
 export class DetailMarks {
   private findings: readonly Finding[] = [];
   private includeNaming = true;
+  private snapshot: Snapshot | null = null;
   private root: ShadowRoot | null = null;
   private chip: HTMLElement | null = null;
   private pop: HTMLElement | null = null;
@@ -95,23 +75,23 @@ export class DetailMarks {
   constructor(
     private readonly texts: DetailTexts,
     private readonly onOpen: (kind: EntityKind, name: string) => void,
-    /** Field types that may get a dot; only types checked against real GTM (see detailView.ts). */
-    private readonly feldtypen: ReadonlySet<Feldtyp> = GEPRUEFTE_FELDTYPEN,
   ) {
     window.addEventListener('scroll', () => this.hidePop(), true);
   }
 
-  /** New QA result (or none) and whether naming findings are shown. */
-  set(findings: readonly Finding[], includeNaming: boolean): void {
+  /** New QA result (or none), whether naming findings are shown, and the container data it ran on (template types). */
+  set(findings: readonly Finding[], includeNaming: boolean, snapshot: Snapshot | null): void {
     this.findings = findings;
     this.includeNaming = includeNaming;
+    this.snapshot = snapshot;
     this.chipSignature = '';
   }
 
   /** Called after GTM changed its page (batched by the overlay). */
   scan(): void {
     const route = detailRoute(location.hash);
-    const b = route ? detailBefunde(this.findings, route.kind, route.id, this.includeNaming) : null;
+    const typ = route ? vorlagenTyp(this.snapshot, route.kind, route.id) : '';
+    const b = route ? detailBefunde(this.findings, route.kind, route.id, this.includeNaming, typ) : null;
     if (!route || !b) return this.clear();
     this.renderChip(route.kind, b);
     this.placeDots(route.kind, b);
@@ -156,12 +136,13 @@ export class DetailMarks {
   private placeDots(kind: EntityKind, b: DetailBefunde): void {
     const keep = new Set<HTMLElement>();
     for (const m of b.felder) {
-      const ziel = feldZiel(m, this.feldtypen, () => kandidaten(m.suchtext!));
+      // Class from the template type and a plain parameter key; both are word characters only (feldKlasse).
+      const ziel = m.klasse ? feldZiel([...document.querySelectorAll<HTMLElement>(`.gtm-sheet [class~="${m.klasse}"]`)]) : null;
       if (!ziel) continue;
       const signature = `${m.feld}|${schlimmste(m.eintraege)}|${m.eintraege.length}`;
-      const before = ziel.previousElementSibling as HTMLElement | null;
-      const dot = before?.getAttribute(DOT_ATTR) === signature ? before : this.fieldDot(m, signature, kind, b.name);
-      if (dot !== before) ziel.before(dot);
+      const first = ziel.firstElementChild as HTMLElement | null;
+      const dot = first?.getAttribute(DOT_ATTR) === signature ? first : this.fieldDot(m, signature, kind, b.name);
+      if (dot !== first) ziel.prepend(dot);
       keep.add(dot);
     }
     for (const d of this.dots) if (!keep.has(d)) d.remove();
@@ -175,8 +156,11 @@ export class DetailMarks {
     dot.tabIndex = 0;
     dot.setAttribute('role', 'button');
     dot.setAttribute('aria-label', m.eintraege.map((e) => e.finding.title).join('; '));
-    dot.style.marginRight = '6px';
-    dot.style.verticalAlign = 'middle';
+    // Left of the field without moving GTM's layout: out of the flow, at the field's top left, shifted to the left.
+    dot.style.position = 'absolute';
+    dot.style.marginLeft = '-26px';
+    dot.style.marginTop = '2px';
+    dot.style.zIndex = '1';
     dot.style.cursor = 'pointer';
     this.hover(dot, () => this.popContent(m.eintraege));
     // Our own dot: the click opens the panel and never reaches GTM.
