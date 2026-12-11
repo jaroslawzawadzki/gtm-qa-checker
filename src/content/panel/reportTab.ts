@@ -1,33 +1,43 @@
-// "Report" tab: Markdown report from the last diff + QA run, editable before copying.
+// Report part of the Checker: "Copy report" (the one-click report, with the Hub AI summary when it is available), the
+// editable report behind a disclosure, and the report options (shown under Settings, Advanced).
 import { buildLlmPayload } from '../../llm/payload';
 import { buildReport, DEFAULT_REPORT_OPTIONS, type ReportOptions } from '../../report/markdown';
-import { effectiveSettings, teachAi } from '../../shared/hubSyncInstance';
+import { effectiveSettings, hubLink, teachAi } from '../../shared/hubSyncInstance';
 import type { LlmResponse, RuntimeMsg } from '../../shared/messages';
+import { loadSettings } from '../../shared/storage';
 import type { DiffResult } from '../../diff/diffEngine';
 import type { Controller } from '../content';
 import type { Progress } from '../loader';
+import { copyReport } from './compact';
 import { h } from './dom';
 import { t } from './i18n';
 
 export class ReportTab {
-  readonly element = h('div');
+  readonly element = h('section', { class: 'report-bar' });
+  /** Report options, rendered into Settings > Advanced. */
+  readonly optionsElement = h('div', { class: 'report-options' });
   private readonly status = h('div', { class: 'status' });
   private readonly editor = h('textarea', { class: 'report', spellcheck: 'false' }) as HTMLTextAreaElement;
   private options: ReportOptions = { ...DEFAULT_REPORT_OPTIONS };
   private aiSummary = '';
   private running = false;
-  private optionsOpen = false;
+  private editOpen = false;
   /** Results produced by the one-click flow (anything else in ctl.lastDiff/lastLint was made by hand). */
   private autoDiff: DiffResult | null = null;
   private autoLint: Controller['lastLint'] = null;
   /** Containers a report was generated for in this tab (the publish reminder skips them). */
   readonly reportedContainers = new Set<string>();
 
-  constructor(private readonly ctl: Controller) {}
+  /** onResult: the one-click flow replaced ctl.lastLint (the Checker shows it). */
+  constructor(
+    private readonly ctl: Controller,
+    private readonly onResult: () => void = () => undefined,
+  ) {}
 
   /**
-   * One-click report: compares the user's changes (unsaved workspace changes, otherwise the latest
-   * publication), runs QA on the changed elements, builds the report and copies it to the clipboard.
+   * One-click report: compares the user's changes (unsaved workspace changes, otherwise the latest publication), runs
+   * QA on the changed elements, asks the Hub AI for a summary when the Hub path is available, builds the report and
+   * copies it to the clipboard. A failed AI call never stops the copy: the report goes out without AI.
    */
   async quickReport(): Promise<void> {
     if (this.running) return;
@@ -53,10 +63,20 @@ export class ReportTab {
       this.setStatus(`${t('qrQa')}…`);
       this.autoDiff = diff;
       this.autoLint = await this.ctl.runQa({ scope, onlyChangedIn: diff.entities.length ? diff : undefined }, progress(t('qrQa')));
-      this.show();
-      await this.generate();
-      const copied = await this.tryCopy();
-      this.setStatus(copied ? t('qrCopied') : t('qrReadyCopy'), copied);
+      this.onResult();
+      const res = await copyReport({
+        aiAvailable: async () => (await loadSettings()).hubSync === true && !!(await hubLink.linkedAs()),
+        summarize: () => (this.setStatus(t('summarizing')), this.requestSummary()),
+        build: async (summary) => {
+          this.aiSummary = summary;
+          await this.generate();
+          return this.editor.value;
+        },
+        copy: () => this.tryCopy(),
+      });
+      if (!res.copied) this.setStatus(t('qrReadyCopy'), false);
+      else if (res.ai.state === 'failed') this.setStatus(t('qrCopiedNoAi', { why: res.ai.why || t('noSwResponse') }), 'warn');
+      else this.setStatus(res.ai.state === 'with' ? t('qrCopiedAi') : t('qrCopied'), true);
     } catch (err) {
       this.setStatus((err as Error).message, false);
     } finally {
@@ -66,7 +86,6 @@ export class ReportTab {
     }
   }
 
-  /** After a language change: the generated report and AI summary are in the old language. */
   /** Container switched: the report and one-click results belong to the previous container. */
   resetForContainer(): void {
     this.aiSummary = '';
@@ -77,6 +96,7 @@ export class ReportTab {
     this.show();
   }
 
+  /** After a language change: the generated report and AI summary are in the old language. */
   refresh(): void {
     const hadReport = !!this.editor.value || !!this.aiSummary;
     this.aiSummary = '';
@@ -88,61 +108,60 @@ export class ReportTab {
 
   show(): void {
     const { lastDiff: diff, lastLint: lint } = this.ctl;
-    const option = (key: 'detailed' | 'includeInfo' | 'includeChangeList', label: string) => {
-      const box = h('input', { type: 'checkbox', checked: this.options[key] }) as HTMLInputElement;
-      // Toggling 'detailed' shows/hides its sub-options.
-      box.addEventListener('change', () => ((this.options[key] = box.checked), key === 'detailed' && this.show()));
-      return h('label', { class: 'inline' }, box, ` ${label}`);
-    };
-
-    // Results the user produced by hand in the Diff / QA tabs (not by the one-click flow).
+    // Results the user produced by hand (Run QA, Diff under Advanced), not by the one-click flow.
     const manual = (!!diff && diff !== this.autoDiff) || (!!lint && lint !== this.autoLint);
     const sources = [
       diff && `${t('reportComparison')}: ${diff.plan.base.label} → ${diff.plan.target.label}`,
       lint && `QA: ${lint.scopeLabel} – ${lint.counts.critical}/${lint.counts.warning}/${lint.counts.info}`,
     ].filter(Boolean) as string[];
 
-    this.element.replaceChildren(
-      // One entry point: the one-click report.
-      h(
-        'section',
-        { class: 'quick-report' },
-        h('h3', {}, t('quickTitle')),
-        h('p', { class: 'small muted' }, t('quickDesc')),
-        h('button', { class: 'btn primary', disabled: this.running, onClick: () => void this.quickReport() }, t('quickButton')),
-        manual
-          ? h('div', { style: 'margin-top:8px' }, h('button', { class: 'link-btn', disabled: this.running, onClick: () => void this.generate() }, t('useCurrent')))
-          : null,
-        this.status,
-        h('details', { class: 'plain options', open: this.optionsOpen, onToggle: (e: Event) => (this.optionsOpen = (e.currentTarget as HTMLDetailsElement).open) }, h('summary', { class: 'small' }, t('reportOptions')), option('detailed', t('optDetailed')), ...(this.options.detailed ? [option('includeChangeList', t('optChangeList')), option('includeInfo', t('optInfo'))] : [])),
-      ),
-      // Report tools appear once there is a report.
-      ...(this.editor.value
-        ? [h(
-            'section',
-            {},
-            h('h3', {}, t('reportOutput')),
-            sources.length ? h('p', { class: 'small muted' }, sources.join(' · ')) : null,
-            h(
-              'div',
-              { class: 'row' },
-              h('button', { class: 'btn primary small', onClick: () => void this.copy() }, t('copy')),
-              h('button', { class: 'btn small', onClick: () => this.download() }, t('downloadMd')),
-              h('button', { class: 'btn small', disabled: !diff && !lint, onClick: (e: Event) => void this.summarize(e.currentTarget as HTMLButtonElement) }, t('aiSummary')),
-              h('button', { class: 'btn small', title: t('selToRuleTitle'), onClick: () => void this.selectionToRule() }, t('selToRule')),
-            ),
-            h('div', { style: 'margin-top:10px' }, this.editor),
-            diff || lint
-              ? h(
-                  'details',
-                  { style: 'margin-top:8px' },
-                  h('summary', { class: 'small' }, t('payloadPreview')),
-                  h('p', { class: 'small muted' }, t('payloadNote')),
-                  h('pre', { class: 'params' }, this.payloadJson()),
-                )
-              : null,
-          )]
-        : []),
+    this.element.replaceChildren(...[
+      h('button', { class: 'btn primary wide', title: t('quickDesc'), disabled: this.running, onClick: () => void this.quickReport() }, t('copyReport')),
+      this.status,
+      this.editor.value || manual
+        ? h(
+            'details',
+            { class: 'sub', open: this.editOpen, onToggle: (e: Event) => (this.editOpen = (e.currentTarget as HTMLDetailsElement).open) },
+            h('summary', {}, t('reportEdit')),
+            manual ? h('div', { class: 'sub-row' }, h('button', { class: 'link-btn', disabled: this.running, onClick: () => void this.generate() }, t('useCurrent'))) : null,
+            ...(this.editor.value
+              ? [
+                  sources.length ? h('p', { class: 'small muted' }, sources.join(' · ')) : null,
+                  h(
+                    'div',
+                    { class: 'row' },
+                    h('button', { class: 'btn small', onClick: () => void this.copy() }, t('copy')),
+                    h('button', { class: 'btn small', onClick: () => this.download() }, t('downloadMd')),
+                    h('button', { class: 'btn small', disabled: !diff && !lint, onClick: (e: Event) => void this.summarize(e.currentTarget as HTMLButtonElement) }, t('aiSummary')),
+                    h('button', { class: 'btn small', title: t('selToRuleTitle'), onClick: () => void this.selectionToRule() }, t('selToRule')),
+                  ),
+                  h('div', { style: 'margin-top:8px' }, this.editor),
+                  diff || lint
+                    ? h(
+                        'details',
+                        { class: 'plain-sub' },
+                        h('summary', { class: 'small', title: t('payloadNote') }, t('payloadPreview')),
+                        h('pre', { class: 'params' }, this.payloadJson()),
+                      )
+                    : null,
+                ]
+              : []),
+          )
+        : null,
+    ].filter((x): x is NonNullable<typeof x> => !!x));
+    this.renderOptions();
+  }
+
+  /** Report options (Settings > Advanced). Toggling 'detailed' shows or hides its sub-options. */
+  renderOptions(): void {
+    const option = (key: 'detailed' | 'includeInfo' | 'includeChangeList', label: string) => {
+      const box = h('input', { type: 'checkbox', checked: this.options[key] }) as HTMLInputElement;
+      box.addEventListener('change', () => ((this.options[key] = box.checked), key === 'detailed' && this.renderOptions()));
+      return h('label', { class: 'inline' }, box, ` ${label}`);
+    };
+    this.optionsElement.replaceChildren(
+      option('detailed', t('optDetailed')),
+      ...(this.options.detailed ? [option('includeChangeList', t('optChangeList')), option('includeInfo', t('optInfo'))] : []),
     );
   }
 
@@ -169,16 +188,21 @@ export class ReportTab {
     return JSON.stringify(buildLlmPayload(store.context, lastDiff, lastLint, store.templates), null, 1);
   }
 
-  /** Asks the AI of the Tracking Hub (via the service worker) for a business summary, then rebuilds the report. */
+  /** The AI summary through the Tracking Hub (via the service worker). Throws with the service worker's short message. */
+  private async requestSummary(): Promise<string> {
+    const response: LlmResponse = await chrome.runtime.sendMessage({ type: 'llm:summarize', input: this.payloadJson() } satisfies RuntimeMsg);
+    if (!response?.ok) throw new Error(response?.error ?? t('noSwResponse'));
+    return response.text;
+  }
+
+  /** Asks the AI of the Tracking Hub for a business summary, then rebuilds the report. */
   private async summarize(button: HTMLButtonElement): Promise<void> {
     button.disabled = true;
     this.setStatus(t('summarizing'));
     try {
-      const response: LlmResponse = await chrome.runtime.sendMessage({ type: 'llm:summarize', input: this.payloadJson() } satisfies RuntimeMsg);
-      if (!response?.ok) throw new Error(response?.error ?? t('noSwResponse'));
-      this.aiSummary = response.text;
+      this.aiSummary = await this.requestSummary();
       await this.generate();
-      this.setStatus(t('summaryAdded', { model: response.model }), true);
+      this.setStatus(t('summaryAdded', { model: 'Tracking Hub' }), true);
     } catch (err) {
       this.setStatus((err as Error).message, false);
     } finally {
@@ -227,8 +251,8 @@ export class ReportTab {
     setTimeout(() => URL.revokeObjectURL(a.href), 120_000);
   }
 
-  private setStatus(text: string, ok?: boolean): void {
+  private setStatus(text: string, ok?: boolean | 'warn'): void {
     this.status.textContent = text;
-    this.status.className = `status${ok === undefined ? '' : ok ? ' ok' : ' err'}`;
+    this.status.className = `status${ok === undefined ? '' : ok === 'warn' ? ' warn' : ok ? ' ok' : ' err'}`;
   }
 }

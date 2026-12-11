@@ -10,6 +10,7 @@ import { entityIdKey, entityKey } from '../../qa/suppress';
 import { addFeedback, addSuppression, feldteilungBestaetigen, feldteilungGesehen, removeException } from '../../shared/exceptions';
 import type { EntityKind, ScopeKey } from '../../shared/types';
 import type { Controller } from '../content';
+import { fixLine, topFindings } from './compact';
 import { h } from './dom';
 import { t } from './i18n';
 
@@ -21,34 +22,55 @@ const kindLabel = (kind: Finding['entities'][number]['kind']) =>
   t(({ tag: 'kindTagLower', trigger: 'kindTriggerLower', variable: 'kindVariableLower' } as const)[kind]);
 const MAX_DETAILS = 60;
 
+/**
+ * Tab "Checker": Run QA, the three numbers, the five most important findings with one fix line each, and behind
+ * "Show more" the full QA list with all its interactions (scope, filters, exceptions, element links, hidden findings).
+ */
 export class QaTab {
-  readonly element = h('div');
-  private readonly formBox = h('section');
+  readonly element = h('div', { class: 'checker' });
+  private readonly runBox = h('section', { class: 'run-bar' });
+  private readonly summaryBox = h('div', { class: 'summary' });
+  private readonly formBox = h('div', { class: 'qa-form' });
   private readonly status = h('div', { class: 'status' });
   private readonly results = h('div');
+  private readonly moreLabel = h('span');
+  private readonly more = h('details', { class: 'more' }, h('summary', {}, this.moreLabel), this.formBox, this.results) as HTMLDetailsElement;
   private scope: ScopeKey | '' = '';
   private onlyDiff = false;
   private visible: Record<Severity, boolean> = { critical: true, warning: true, info: false };
   /** Set when the user clicks a marker in GTM's list: show only that entity's findings. */
   private entityFilter: { kind: EntityKind; name: string; related: string[] } | null = null;
   private running = false;
+  /** The result the Checker shows (ctl.lastLint can be replaced by the one-click report). */
+  private shownLint: LintResult | null = null;
+  /** Element of each finding in the full list, so a click in the short list can open it. */
+  private findingEls = new WeakMap<Finding, HTMLDetailsElement>();
 
   constructor(private readonly ctl: Controller) {
-    this.element.append(this.formBox, this.results);
+    this.element.append(this.runBox, this.summaryBox, this.more);
   }
 
-  /** Opened from a marker in GTM's Tags/Triggers/Variables list. */
+  /** Opened from a marker in GTM's Tags/Triggers/Variables list: full list open, filtered to the element. */
   focusEntity(kind: EntityKind, name: string, related: string[] = []): void {
     this.entityFilter = { kind, name, related };
+    this.more.open = true;
+    this.shownLint = null;
     this.results.replaceChildren();
+  }
+
+  /** Scrolls the full list into view (after a marker click). */
+  revealMore(): void {
+    if (this.more.open) setTimeout(() => this.more.scrollIntoView({ block: 'start' }), 0);
   }
 
   show(): void {
     this.renderForm();
-    if (this.ctl.lastLint && !this.results.childElementCount) this.renderResult(this.ctl.lastLint);
+    const lint = this.ctl.lastLint;
+    if (lint && lint !== this.shownLint) this.renderResult(lint);
+    else if (!lint && this.shownLint) this.clearResult();
+    else if (!lint) this.renderSummary(null);
   }
 
-  /** After a language change: rebuilds the form and the result from ctl.lastLint. */
   /** Container switched: forget the selected scope and entity filter of the previous container. */
   resetForContainer(): void {
     this.scope = '';
@@ -56,11 +78,71 @@ export class QaTab {
     this.refresh();
   }
 
+  /** After a language change: rebuilds the form and the result from ctl.lastLint. */
   refresh(): void {
     this.setStatus('');
     this.renderForm();
     if (this.ctl.lastLint) this.renderResult(this.ctl.lastLint);
-    else this.results.replaceChildren();
+    else this.clearResult();
+  }
+
+  private clearResult(): void {
+    this.shownLint = null;
+    this.results.replaceChildren();
+    this.renderSummary(null);
+  }
+
+  /** The three numbers and the short list (top five). */
+  private renderSummary(r: LintResult | null): void {
+    if (!r) {
+      this.moreLabel.textContent = t('showMore');
+      this.summaryBox.replaceChildren(h('p', { class: 'small muted empty-line' }, t('notCheckedYet')));
+      return;
+    }
+    const { top, rest } = topFindings(r.findings);
+    this.moreLabel.textContent = rest > 0 ? `${t('showMore')} (+${rest})` : t('showMore');
+    const number = (sev: Severity) =>
+      h('div', { class: `num-tile ${sev}`, title: severityLabel(sev) }, h('span', { class: 'count' }, r.counts[sev]), h('span', { class: 'label' }, severityLabel(sev)));
+    this.summaryBox.replaceChildren(
+      h('div', { class: 'numbers', title: t('qaResult', { scope: r.scopeLabel }) }, number('critical'), number('warning'), number('info')),
+      r.findings.length
+        ? h(
+            'ol',
+            { class: 'top' },
+            ...top.map((f) => {
+              const fix = fixLine(f);
+              return h(
+                'li',
+                {},
+                h(
+                  'button',
+                  { class: `top-item ${f.severity}`, title: f.message, onClick: () => this.openFinding(f) },
+                  h('span', { class: 'top-what' }, h('span', { class: `sev-dot ${f.severity}`, 'aria-label': severityBadge(f.severity) }), h('span', { class: 'top-title' }, f.title)),
+                  fix
+                    ? h('span', { class: 'top-fix', title: fix.text }, h('span', { class: 'top-fix-label' }, `${t('fixTitle')}: `), fix.text, fix.more ? h('span', { class: 'muted' }, ` (+${fix.more})`) : null)
+                    : null,
+                ),
+              );
+            }),
+          )
+        : h('p', { class: 'small muted empty-line' }, t('qaNoFindings')),
+    );
+  }
+
+  /** Short list click: opens the full list and that finding in it. */
+  private openFinding(f: Finding): void {
+    this.more.open = true;
+    if (!this.entityFilter && !this.visible[f.severity] && this.shownLint) {
+      this.visible[f.severity] = true;
+      this.renderResult(this.shownLint);
+    }
+    const el = this.findingEls.get(f);
+    if (!el) return;
+    el.open = true;
+    setTimeout(() => {
+      el.scrollIntoView({ block: 'start' });
+      el.querySelector('summary')?.focus();
+    }, 0);
   }
 
   private scopes(): { key: ScopeKey; label: string }[] {
@@ -87,8 +169,14 @@ export class QaTab {
     const onlyDiff = h('input', { type: 'checkbox', checked: this.onlyDiff && diffMatches, disabled: !diffMatches }) as HTMLInputElement;
     onlyDiff.addEventListener('change', () => (this.onlyDiff = onlyDiff.checked));
 
+    this.runBox.replaceChildren(
+      // Primary until there is a result; then "Copy report" is the next step and carries the emphasis.
+      h('button', { class: `btn wide${this.ctl.lastLint ? '' : ' primary'}`, disabled: this.running || !scopes.length, title: scopes.length ? this.scopeLabel(scopes) : t('qaNoScope'), onClick: () => void this.run() }, t('qaRun')),
+      ...(scopes.length ? [] : [h('p', { class: 'small muted', style: 'margin:6px 0 0' }, t('qaNoScope'))]),
+      this.status,
+    );
     this.formBox.replaceChildren(
-      h('h3', {}, t('qaScope')),
+      h('label', {}, t('qaScope')),
       scopes.length ? select : h('p', { class: 'small muted' }, t('qaNoScope')),
       h(
         'label',
@@ -96,9 +184,11 @@ export class QaTab {
         onlyDiff,
         diffMatches ? t('qaOnlyDiff', { n: diff!.entities.filter((e) => e.status !== 'removed').length }) : t('qaOnlyDiffDisabled'),
       ),
-      h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn primary', disabled: this.running || !scopes.length, onClick: () => void this.run() }, t('qaRun'))),
-      this.status,
     );
+  }
+
+  private scopeLabel(scopes: { key: ScopeKey; label: string }[]): string {
+    return `${t('qaScope')}: ${scopes.find((s) => s.key === this.scope)?.label ?? ''}`;
   }
 
   /** Runs QA on the current scope (used by the launcher reminder). */
@@ -121,8 +211,8 @@ export class QaTab {
       this.renderResult(result);
     } catch (err) {
       this.setStatus((err as Error).message, false);
-      this.results.replaceChildren();
       this.ctl.lastLint = null;
+      this.clearResult();
     } finally {
       this.running = false;
       this.renderForm();
@@ -135,6 +225,9 @@ export class QaTab {
   }
 
   private renderResult(r: LintResult): void {
+    this.shownLint = r;
+    this.findingEls = new WeakMap();
+    this.renderSummary(r);
     // With an element filter (marker clicked in GTM) the tiles count only that element's findings
     // and show every severity; otherwise they count the whole result and double as visibility toggles.
     const filter = this.entityFilter;
@@ -414,8 +507,7 @@ export class QaTab {
     return h(
       'div',
       { class: 'fixes' },
-      h('div', { class: 'fixes-title' }, '🛠 ', t('fixTitle')),
-      h('p', { class: 'small muted' }, t('fixSteps')),
+      h('div', { class: 'fixes-title', title: t('fixSteps') }, '🛠 ', t('fixTitle')),
       ...fixes.slice(0, MAX_DETAILS).map((x) =>
         h(
           'div',
@@ -501,7 +593,7 @@ export class QaTab {
     const details = f.details.length > MAX_DETAILS ? [...f.details.slice(0, MAX_DETAILS), t('moreDetails', { n: f.details.length - MAX_DETAILS })] : f.details;
     const form = this.exceptionForm(f);
     const fixes = this.fixesFor(f);
-    return h(
+    const el = h(
       'details',
       { class: `finding ${f.severity}`, open: f.severity === 'critical' || (!!this.entityFilter && fixes.length > 0) },
       h('summary', {}, h('span', { class: `badge ${SEVERITY_CLASS[f.severity]}` }, severityBadge(f.severity)), ' ', h('span', { class: 'name' }, f.title)),
@@ -515,6 +607,8 @@ export class QaTab {
       // the Hub as a verdict, so the button is offered for Hub rules too.
       isHubRule(f.rule) && !hubSyncState.on ? null : h('button', { class: 'btn small', onClick: () => ((form.hidden = !form.hidden), form.hidden || form.querySelector('textarea')?.focus()) }, t('notAnError')),
       isHubRule(f.rule) && !hubSyncState.on ? null : form,
-    );
+    ) as HTMLDetailsElement;
+    this.findingEls.set(f, el);
+    return el;
   }
 }

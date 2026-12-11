@@ -8,7 +8,17 @@ const STELLEN_TEST = 'tests/stellen.test.mjs';
 const KI = 'src/llm/providers.ts';
 const KI_TEST = 'tests/hub-ki.test.mjs';
 
+const KOMPAKT = 'src/content/panel/compact.ts';
+const KOMPAKT_TEST = 'tests/kompakt.test.mjs';
+
 export const MUTATIONEN = {
+  // Compact panel (2026-12-11): top five, fix line, team fields, Copy report with and without AI
+  'kompakt-reihenfolge': { file: KOMPAKT, from: 'ORDER[a.f.severity] - ORDER[b.f.severity] || a.i - b.i', to: 'a.i - b.i', test: KOMPAKT_TEST },
+  'kompakt-fix-fremd': { file: KOMPAKT, from: 'x.suggestion.trim() && f.entities.some(', to: 'x.suggestion.trim() || f.entities.some(', test: KOMPAKT_TEST },
+  'kompakt-teamfeld-eigen': { file: KOMPAKT, from: "origin[k] === 'team' || origin[k] === 'team+mine'", to: 'false', test: KOMPAKT_TEST },
+  'kompakt-ki-fehlt': { file: KOMPAKT, from: 'const text = await steps.build(summary);', to: "const text = await steps.build('');", test: KOMPAKT_TEST },
+  'kompakt-fehler-ohne-kopie': { file: KOMPAKT, from: "ai = { state: 'failed', why: e instanceof Error ? e.message : String(e) };", to: 'throw e;', test: KOMPAKT_TEST },
+  'kompakt-ohne-hub': { file: KOMPAKT, from: 'if (await steps.aiAvailable().catch(() => false)) {', to: 'if (true) {', test: KOMPAKT_TEST },
   // AI through the Hub (2026-12-11): form of the call, cleaning, the three messages
   'ki-kennwort': { file: KI, from: 'Authorization: `Bearer ${hub.password}`', to: 'Authorization: `Bearer`', test: KI_TEST },
   'ki-bereinigung': { file: KI, from: 'inhalt: bereinigeText(user)', to: 'inhalt: user', test: KI_TEST },

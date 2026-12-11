@@ -10,6 +10,7 @@ import type { Progress } from '../loader';
 import { GtmOverlay } from '../overlay';
 import { SettingsGuide } from '../settingsGuide';
 import { DiffTab } from './diffTab';
+import { settingsFieldPlan, type TeamField } from './compact';
 import { exceptionsSection } from './exceptionsView';
 import { QaTab } from './qaTab';
 import { ReportTab } from './reportTab';
@@ -19,20 +20,23 @@ import { parseSetupText } from '../../shared/hubSync';
 import { effectiveSettings, hubLink, hubTeam } from '../../shared/hubSyncInstance';
 import { BRAND_MARK_SVG, installFonts, styles } from './styles';
 
-type TabId = 'data' | 'diff' | 'qa' | 'report' | 'settings' | 'debug';
+/**
+ * Two tabs. Checker: Run QA, numbers, top five, "Show more" (full QA list), "Copy report". Settings: language and the
+ * Hub link; everything else (checks, report options, Diff, Data, Debug, agency exceptions) under one "Advanced".
+ */
+type TabId = 'checker' | 'settings';
 
 // Labels are message keys, resolved at render time (the language can change at runtime).
 const TABS: { id: TabId; label: Parameters<typeof t>[0] }[] = [
-  { id: 'data', label: 'tabData' },
-  { id: 'diff', label: 'tabDiff' },
-  { id: 'qa', label: 'tabQa' },
-  { id: 'report', label: 'tabReport' },
+  { id: 'checker', label: 'tabChecker' },
   { id: 'settings', label: 'tabSettings' },
-  { id: 'debug', label: 'tabDebug' },
 ];
 
-/** Tabs re-rendered when the store / the capture log changes. */
-const LIVE_TABS: Record<'store' | 'log', TabId[]> = { store: ['data', 'debug'], log: ['debug'] };
+/** Where a status notice belongs; it survives re-renders. */
+type NoticeKey = 'data' | 'debug' | 'settings';
+
+/** Sub-sections of Settings > Advanced. */
+type SubId = 'checks' | 'report' | 'diff' | 'data' | 'debug' | 'exceptions';
 
 const MAX_PARAM_VALUE = 300;
 
@@ -116,7 +120,7 @@ export class Panel {
   private readonly closeBtn: HTMLButtonElement;
   private readonly nav: HTMLElement;
   private readonly main: HTMLElement;
-  private tab: TabId = 'data';
+  private tab: TabId = 'checker';
   private selectedScope: ScopeKey | null = null;
   private renderQueued = false;
   private renderSources = new Set<'store' | 'log'>();
@@ -124,7 +128,12 @@ export class Panel {
   private readonly diffTab: DiffTab;
   private readonly qaTab: QaTab;
   private readonly reportTab: ReportTab;
-  private readonly notices = new Map<TabId, { text: string; ok: boolean }>();
+  private readonly notices = new Map<NoticeKey, { text: string; ok: boolean }>();
+  /** Former Data and Debug tabs, now inside Settings > Advanced; kept, so live updates only touch them. */
+  private readonly dataBox = h('div', { class: 'live' });
+  private readonly debugBox = h('div', { class: 'live' });
+  private advancedOpen = false;
+  private readonly openSubs = new Set<SubId>();
 
   constructor(private readonly ctl: Controller) {
     installFonts();
@@ -144,7 +153,10 @@ export class Panel {
 
     this.diffTab = new DiffTab(ctl);
     this.qaTab = new QaTab(ctl);
-    this.reportTab = new ReportTab(ctl);
+    // The one-click report replaces ctl.lastLint: the Checker shows that result.
+    this.reportTab = new ReportTab(ctl, () => {
+      if (this.tab === 'checker' && !this.panel.hidden) this.qaTab.show();
+    });
     this.ctxLine = h('div', { class: 'ctx' });
     this.langSwitch = h('div', { class: 'lang-switch', role: 'group' });
     this.closeBtn = h('button', { class: 'icon-btn', onClick: () => this.toggle(false) }, '×');
@@ -205,7 +217,10 @@ export class Panel {
       this.renderSources = new Set();
       this.renderQueued = false;
       this.renderHeader();
-      if (!this.panel.hidden && [...sources].some((s) => LIVE_TABS[s].includes(this.tab))) this.renderTab();
+      // Live parts: the former Data tab follows the store, the former Debug tab the store and the capture log.
+      if (this.panel.hidden || this.tab !== 'settings') return;
+      if (sources.has('store') && this.openSubs.has('data')) this.refreshData();
+      if (this.openSubs.has('debug')) this.refreshDebug();
     }, 50);
   }
 
@@ -295,10 +310,11 @@ export class Panel {
 
   private runReportFromHint(): void {
     this.reportReminder = false;
-    this.tab = 'report';
+    this.tab = 'checker';
     this.renderNav();
     this.toggle(true);
     void this.reportTab.quickReport();
+    setTimeout(() => this.reportTab.element.scrollIntoView({ block: 'end' }), 0);
   }
 
   /**
@@ -322,16 +338,17 @@ export class Panel {
     );
   }
 
-  /** Marker clicked in GTM's list: open the QA tab filtered to that entity. */
+  /** Marker clicked in GTM's list: open the Checker with the full list expanded and filtered to that entity. */
   private openEntity(kind: EntityKind, name: string, related: string[]): void {
     this.qaTab.focusEntity(kind, name, related);
-    this.tab = 'qa';
+    this.tab = 'checker';
     this.renderNav();
     this.toggle(true);
+    this.qaTab.revealMore();
   }
 
   private runFromHint(): void {
-    this.tab = 'qa';
+    this.tab = 'checker';
     this.renderNav();
     this.toggle(true);
     this.qaTab.start();
@@ -391,31 +408,27 @@ export class Panel {
 
   private renderTab(): void {
     const scrollTop = this.main.scrollTop;
-    switch (this.tab) {
-      case 'data':
-        this.main.replaceChildren(...this.renderData());
-        break;
-      case 'debug':
-        this.main.replaceChildren(...this.renderDebug());
-        break;
-      case 'settings':
-        this.main.replaceChildren(h('p', { class: 'muted' }, t('loading')));
-        void this.renderSettings().then((nodes) => this.tab === 'settings' && this.main.replaceChildren(...nodes));
-        break;
-      case 'diff':
-        this.diffTab.show();
-        this.main.replaceChildren(this.diffTab.element);
-        break;
-      case 'qa':
-        this.qaTab.show();
-        this.main.replaceChildren(this.qaTab.element);
-        break;
-      case 'report':
-        this.reportTab.show();
-        this.main.replaceChildren(this.reportTab.element);
-        break;
+    if (this.tab === 'checker') {
+      this.qaTab.show();
+      this.reportTab.show();
+      this.main.replaceChildren(this.qaTab.element, this.reportTab.element);
+    } else {
+      this.main.replaceChildren(h('p', { class: 'muted' }, t('loading')));
+      void this.renderSettings().then((nodes) => {
+        if (this.tab !== 'settings') return;
+        this.main.replaceChildren(...nodes);
+        this.main.scrollTop = scrollTop;
+      });
     }
     this.main.scrollTop = scrollTop;
+  }
+
+  private refreshData(): void {
+    this.dataBox.replaceChildren(...this.renderData());
+  }
+
+  private refreshDebug(): void {
+    this.debugBox.replaceChildren(...this.renderDebug());
   }
 
 
@@ -455,9 +468,9 @@ export class Panel {
       try {
         const counts = await this.ctl.importExportFile(file);
         this.selectedScope = `import:${file.name}`;
-        this.flash(status, t('imported', { counts: countsText(counts) }), true);
+        this.flash('data', status, t('imported', { counts: countsText(counts) }), true);
       } catch (err) {
-        this.flash(status, (err as Error).message, false);
+        this.flash('data', status, (err as Error).message, false);
       }
     });
 
@@ -513,12 +526,7 @@ export class Panel {
       if (selected) nodes.push(this.renderSnapshotDetail(selected));
     } else {
       nodes.push(
-        h(
-          'div',
-          { class: 'empty' },
-          h('p', {}, t('noData')),
-          h('p', { class: 'small' }, t('noDataHint')),
-        ),
+        h('p', { class: 'small muted', title: t('noDataHint') }, t('noData')),
       );
     }
 
@@ -612,7 +620,7 @@ export class Panel {
                 class: `clickable${s.key === this.selectedScope ? ' selected' : ''}`,
                 onClick: () => {
                   this.selectedScope = s.key === this.selectedScope ? null : s.key;
-                  this.renderTab();
+                  this.refreshData();
                 },
               },
               h(
@@ -708,7 +716,7 @@ export class Panel {
 
   private renderDebug(): Node[] {
     const { log } = this.ctl;
-    const status = this.statusFor(this.tab);
+    const status = this.statusFor('debug');
     const urlInput = h('input', { type: 'url', placeholder: 'https://tagmanager.google.com/api/…' }) as HTMLInputElement;
 
     const download = () => {
@@ -725,7 +733,7 @@ export class Panel {
       const url = urlInput.value.trim();
       if (!url) return;
       const res = await this.ctl.fetchUrl(url);
-      this.flash(status, res.error ? t('fetchError', { error: res.error }) : `HTTP ${res.status}: ${countsText(res.detected!)}`, res.ok);
+      this.flash('debug', status, res.error ? t('fetchError', { error: res.error }) : `HTTP ${res.status}: ${countsText(res.detected!)}`, res.ok);
     };
 
     const useful = log.entries.filter((e) => hasEntities(e.detected)).length;
@@ -774,23 +782,29 @@ export class Panel {
 
   private async renderSettings(): Promise<Node[]> {
     const s = await loadSettings();
-    const status = this.statusFor(this.tab);
-    // Team settings from the Hub (only with the Hub switch on and a link): say which values come from the team.
-    // The form below keeps showing the person's own entries; they are additions, "only mine".
+    const status = this.statusFor('settings');
+    const statusAdvanced = this.statusFor('settings');
+    // Team settings from the Hub (only with the Hub switch on and a link): a setting with a team value is no own
+    // switch or field any more, only one read-only line under Advanced. Without a team value the own field stays.
     const merged = await effectiveSettings();
     const team = await hubTeam.team();
-    const teamFields = [
-      merged.origin.namingPattern === 'team' ? t('teamFieldNaming') : null,
-      merged.origin.expectedServerContainerUrl === 'team' ? t('teamFieldSgtm') : null,
-      merged.origin.namingTaxonomy === 'team' ? t('teamFieldTaxonomy') : null,
-      merged.origin.consentExempt ? t('teamFieldExempt', { values: (team?.einstellungen?.consentExempt ?? []).join(', ') }) : null,
-      merged.origin.financialKeywords ? t('teamFieldKeywords') : null,
-    ].filter((x): x is string => !!x);
-    const teamNote = teamFields.length ? h('p', { class: 'small muted' }, t('teamSettingsNote', { version: team?.version ?? '?', fields: teamFields.join(', ') })) : null;
+    const plan = settingsFieldPlan(merged.origin);
+    const own = (k: TeamField) => plan.own.includes(k);
+    const ms = merged.settings;
+    const teamValue: Record<TeamField, () => string> = {
+      namingPattern: () => `${t('teamFieldNaming')}: ${ms.namingPattern}`,
+      expectedServerContainerUrl: () => `${t('teamFieldSgtm')}: ${ms.expectedServerContainerUrl}`,
+      namingTaxonomy: () => `${t('teamFieldTaxonomy')}: ${t(ms.namingTaxonomy ? 'valueOn' : 'valueOff')}`,
+      consentExempt: () => t('teamFieldExempt', { values: ms.consentExempt.join(', ') }),
+      financialKeywords: () => t('teamFieldKeywords'),
+    };
+    const teamLine = plan.team.length
+      ? h('p', { class: 'small muted team-line', title: t('teamLineTitle') }, t('teamLine', { version: team?.version ?? '?', fields: plan.team.map((k) => teamValue[k]()).join('; ') }))
+      : null;
 
-    const naming = h('input', { type: 'text', value: s.namingPattern }) as HTMLInputElement;
-    const sgtmUrl = h('input', { type: 'url', value: s.expectedServerContainerUrl, placeholder: 'https://sgtm.example.com' }) as HTMLInputElement;
-    const taxonomy = h('input', { type: 'checkbox', checked: s.namingTaxonomy }) as HTMLInputElement;
+    const naming = own('namingPattern') ? (h('input', { type: 'text', value: s.namingPattern }) as HTMLInputElement) : null;
+    const sgtmUrl = own('expectedServerContainerUrl') ? (h('input', { type: 'url', value: s.expectedServerContainerUrl, placeholder: 'https://sgtm.example.com' }) as HTMLInputElement) : null;
+    const taxonomy = own('namingTaxonomy') ? (h('input', { type: 'checkbox', checked: s.namingTaxonomy }) as HTMLInputElement) : null;
     const markersNaming = h('input', { type: 'checkbox', checked: !s.markersHideNaming }) as HTMLInputElement;
     const guide = h('input', { type: 'checkbox', checked: s.settingsGuide }) as HTMLInputElement;
     const previewAi = h('input', { type: 'checkbox', checked: s.previewAutoAi }) as HTMLInputElement;
@@ -805,14 +819,20 @@ export class Panel {
         return '';
       }
     })();
-    const hubSetupState = h('p', { class: 'small muted' }, hubHost ? t('hubSetupDone', { host: hubHost }) : t('hubSetupMissing'));
+    const hubSetupState = h(
+      'p',
+      { class: 'small muted', title: hubHost ? t('hubSetupDone', { host: hubHost }) : '' },
+      hubHost ? t('hubSetupDoneShort', { host: hubHost }) : t('hubSetupMissing'),
+    );
     // Linking: this profile is usually a shared Google account, so the extension is linked once to a person. It shows a
     // code; the person confirms it in the Hub in their own profile. One profile, one person: no switching.
-    const hubLine = h('p', { class: 'small' }, '');
+    const hubLine = h('p', { class: 'small hub-line' }, '');
     const hubButton = h('button', { class: 'btn small', hidden: true }, t('hubLinkButton')) as HTMLButtonElement;
     const showLink = async (): Promise<void> => {
       const who = s.hubSync ? await hubLink.linkedAs() : null;
-      hubLine.textContent = !s.hubSync ? '' : who ? t('hubLinkedAs', { who }) : t('hubNotLinked');
+      hubLine.textContent = !s.hubSync ? t('hubSyncOffShort') : who ? t('hubLinkedShort', { who }) : t('hubNotLinkedShort');
+      hubLine.title = !s.hubSync ? '' : who ? '' : t('hubNotLinked');
+      hubLine.className = `small hub-line ${s.hubSync && who ? 'ok' : ''}`;
       hubButton.hidden = !s.hubSync || !!who;
     };
     hubButton.addEventListener('click', async () => {
@@ -840,11 +860,11 @@ export class Panel {
       }
     });
     void showLink();
-    const exempt = h('input', { type: 'text', value: s.consentExempt.join(', ') }) as HTMLInputElement;
+    const exempt = own('consentExempt') ? (h('input', { type: 'text', value: s.consentExempt.join(', ') }) as HTMLInputElement) : null;
 
     const language = h(
       'select',
-      {},
+      { title: t('languageNote'), 'aria-label': t('language') },
       ...LANGS.map((l) => h('option', { value: l.id, selected: l.id === getLang() }, l.name)),
     ) as HTMLSelectElement;
     // Same path as the header switcher: saved immediately, the whole panel re-renders.
@@ -852,83 +872,111 @@ export class Panel {
       if (isLang(language.value)) void this.changeLanguage(language.value);
     });
 
-    const save = async () => {
-      try {
-        new RegExp(naming.value);
-      } catch {
-        this.flash(status, t('invalidRegex'), false);
-        return;
+    // One save for everything; offered under the Hub link and at the end of the checks under Advanced.
+    const save = async (el: HTMLElement) => {
+      if (naming) {
+        try {
+          new RegExp(naming.value);
+        } catch {
+          this.flash('settings', el, t('invalidRegex'), false);
+          return;
+        }
       }
       // A pasted setup text replaces the stored Hub address and key; an empty field leaves them as they are.
       const pasted = hubSetup.value.trim();
       const setup = pasted ? parseSetupText(pasted) : null;
       if (pasted && !setup) {
-        this.flash(status, t('hubSetupInvalid'), false);
+        this.flash('settings', el, t('hubSetupInvalid'), false);
         return;
       }
+      // A setting the Hub delivers has no field here: its stored own value stays as it is.
       await saveSettings({
-        namingPattern: naming.value,
-        expectedServerContainerUrl: sgtmUrl.value.trim(),
-        namingTaxonomy: taxonomy.checked,
+        ...(naming ? { namingPattern: naming.value } : {}),
+        ...(sgtmUrl ? { expectedServerContainerUrl: sgtmUrl.value.trim() } : {}),
+        ...(taxonomy ? { namingTaxonomy: taxonomy.checked } : {}),
+        ...(exempt ? { consentExempt: exempt.value.split(',').map((x) => x.trim()).filter(Boolean) } : {}),
         markersHideNaming: !markersNaming.checked,
         settingsGuide: guide.checked,
         previewAutoAi: previewAi.checked,
         hubSync: hubSyncBox.checked,
         ...(setup ? { hubUrl: setup.url, hubKey: setup.apikey } : {}),
-        consentExempt: exempt.value.split(',').map((x) => x.trim()).filter(Boolean),
       });
-      this.flash(status, t('saved'), true);
+      this.flash('settings', el, t('saved'), true);
       this.overlay.refresh(); // markers depend on markersHideNaming
       this.guide.setEnabled(guide.checked);
-      // Rebuild the page from the saved settings: the setup state ("Set up for …"), the link line and the button
-      // "Link with the Tracking Hub" were built from the settings before saving. The "saved" notice survives (notices).
+      // Rebuild the page from the saved settings: the setup state, the link line and the button "Link with the
+      // Tracking Hub" were built from the settings before saving. The "saved" notice survives (notices).
       if (this.tab === 'settings') this.renderTab();
     };
+    const saveButton = (el: HTMLElement) => h('button', { class: 'btn primary small', onClick: () => void save(el) }, t('save'));
+    const field = (label: string, title: string, input: HTMLElement | null) => (input ? [h('label', { title }, label), input] : []);
+    const check = (box: HTMLInputElement | null, label: string, title: string) => (box ? h('label', { class: 'inline', title }, box, ` ${label}`) : null);
+
+    // A disclosure under Advanced; its open state survives re-renders.
+    const sub = (id: SubId, label: string, body: Node[], onOpen?: () => void, title?: string): HTMLDetailsElement => {
+      const d = h('details', { class: 'sub', open: this.openSubs.has(id) }, h('summary', { title }, label), ...body) as HTMLDetailsElement;
+      d.addEventListener('toggle', () => {
+        if (d.open) {
+          this.openSubs.add(id);
+          onOpen?.();
+        } else this.openSubs.delete(id);
+      });
+      return d;
+    };
+    if (this.openSubs.has('diff')) this.diffTab.show();
+    if (this.openSubs.has('data')) this.refreshData();
+    if (this.openSubs.has('debug')) this.refreshDebug();
+    this.reportTab.renderOptions();
+
+    const advanced = h(
+      'details',
+      { class: 'advanced', open: this.advancedOpen, onToggle: (e: Event) => (this.advancedOpen = (e.currentTarget as HTMLDetailsElement).open) },
+      h('summary', {}, t('advanced')),
+      sub('checks', t('checksTitle'), [
+        teamLine,
+        check(taxonomy, t('taxonomyShort'), t('taxonomy')),
+        check(markersNaming, t('markersNamingShort'), t('markersNaming')),
+        check(guide, t('settingsGuideShort'), t('settingsGuide')),
+        check(previewAi, t('previewAutoAiShort'), t('previewAutoAi')),
+        ...field(t('namingPatternShort'), t('namingPattern'), naming),
+        ...field(t('expectedSgtm'), t('expectedSgtm'), sgtmUrl),
+        ...field(t('consentExemptShort'), t('consentExempt'), exempt),
+        h('div', { class: 'row save-row' }, saveButton(statusAdvanced)),
+        statusAdvanced,
+      ].filter((x): x is HTMLElement => !!x)),
+      sub('report', t('reportOptions'), [this.reportTab.optionsElement]),
+      sub('diff', t('tabDiff'), [this.diffTab.element], () => this.diffTab.show()),
+      sub('data', t('tabData'), [this.dataBox], () => this.refreshData()),
+      sub('debug', t('tabDebug'), [this.debugBox], () => this.refreshDebug()),
+      sub('exceptions', t('excTitle'), [exceptionsSection(this.ctl)], undefined, t('excNote')),
+    );
 
     return [
+      h('section', { class: 'lang-row' }, h('label', { class: 'inline' }, h('span', { class: 'field-label' }, t('language')), language)),
       h(
         'section',
         {},
-        h('h3', {}, t('language')),
-        language,
-        h('p', { class: 'small muted', style: 'margin-top:4px' }, t('languageNote')),
-      ),
-      h(
-        'section',
-        {},
-        h('h3', {}, t('llmModel')),
-        h('div', { class: 'note' }, t('aiViaHub')),
-      ),
-      h(
-        'section',
-        {},
-        h('h3', {}, t('agencyStandards')),
-        teamNote,
-        h('label', { class: 'inline' }, taxonomy, ` ${t('taxonomy')}`),
-        h('label', { class: 'inline' }, markersNaming, ` ${t('markersNaming')}`),
-        h('label', { class: 'inline' }, guide, ` ${t('settingsGuide')}`),
-        h('label', { class: 'inline' }, previewAi, ` ${t('previewAutoAi')}`),
-        h('label', { class: 'inline' }, hubSyncBox, ` ${t('hubSyncSetting')}`),
-        h('label', {}, t('hubSetup')), hubSetup,
+        h('h3', { title: t('aiViaHub') }, 'Tracking Hub'),
+        h('label', { class: 'inline', title: t('hubSyncSetting') }, hubSyncBox, ` ${t('hubSyncShort')}`),
+        h('label', { title: t('hubSetup') }, t('hubSetupShort')),
+        hubSetup,
         hubSetupState,
-        hubLine, hubButton,
-        h('label', {}, t('namingPattern')), naming,
-        h('label', {}, t('expectedSgtm')), sgtmUrl,
-        h('label', {}, t('consentExempt')), exempt,
+        h('div', { class: 'row hub-row' }, hubLine, hubButton),
+        h('div', { class: 'row save-row' }, saveButton(status)),
+        status,
       ),
-      h('section', {}, h('button', { class: 'btn primary', onClick: save }, t('save')), status),
-      exceptionsSection(this.ctl),
+      advanced,
     ];
   }
 
-  /** Status line whose message survives re-renders of live tabs. */
-  private statusFor(tab: TabId): HTMLElement {
-    const notice = this.notices.get(tab);
+  /** Status line whose message survives re-renders. */
+  private statusFor(key: NoticeKey): HTMLElement {
+    const notice = this.notices.get(key);
     return h('div', { class: `status ${notice ? (notice.ok ? 'ok' : 'err') : ''}` }, notice?.text);
   }
 
-  private flash(el: HTMLElement, text: string, ok: boolean): void {
-    this.notices.set(this.tab, { text, ok });
+  private flash(key: NoticeKey, el: HTMLElement, text: string, ok: boolean): void {
+    this.notices.set(key, { text, ok });
     el.textContent = text;
     el.className = `status ${ok ? 'ok' : 'err'}`;
   }

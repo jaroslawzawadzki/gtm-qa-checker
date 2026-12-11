@@ -205,8 +205,7 @@ export class DiffTab {
         h(
           'section',
           {},
-          h('h3', {}, t('diffTouched')),
-          h('p', { class: 'small muted' }, t('diffTouchedHint')),
+          h('h3', { title: t('diffTouchedHint') }, t('diffTouched')),
           h('ul', { class: 'list' }, ...r.touchedButUnchanged.map((c) => h('li', {}, h('span', { class: 'name' }, c.name), h('span', { class: 'type' }, c.entityType)))),
         ),
       );
