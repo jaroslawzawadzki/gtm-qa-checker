@@ -44,7 +44,7 @@ export async function idAusKey(key) {
  * Store build without the write part (npm run package:store, Daniel 14.12.2026): proposal cards stay, read only.
  * Version above 0.6.0 (Web Store); the later store version with the write part goes above it (0.9.0 or higher).
  */
-export const STORE_VERSION = '0.8.1';
+export const STORE_VERSION = '0.8.2';
 /** Description of the Web Store listing, as in 0.6.0. */
 export const STORE_DESCRIPTION = 'Finds tracking errors in Google Tag Manager containers and Preview, shows how to fix them and builds a change report.';
 const WRITE_HOST = 'https://tagmanager.googleapis.com/';
