@@ -399,6 +399,38 @@ ol.top li.vl-fuss { margin-top: 10px; }
 .vl-frage { font-size: 12.5px; font-weight: 700; }
 .vl-liste { margin: 6px 0; padding-left: 18px; font-size: 12px; overflow-wrap: anywhere; }
 .vl-bestaetigen .vl-knoepfe { margin-top: 8px; }
+/* Block "Einschätzung von Claude" (2026-12-14): sources, summary, contradictions, findings, suggestions, by hand. */
+.ki-box:empty { display: none; }
+.ki-box .ki { margin-top: 10px; }
+.ki-titel { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--text); }
+.ki-zustand { margin: 6px 0 0; }
+.ki-quellen { margin: 6px 0 0; font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.ki-quellen div + div { margin-top: 2px; }
+.ki-q { font-weight: 600; color: var(--text); }
+.ki-aelter { color: var(--warn); font-weight: 600; }
+.ki-text { margin: 8px 0 0; font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
+.ki-gruppe { margin: 12px 0 4px; font-size: 12.5px; font-weight: 700; color: var(--text); }
+.ki-bereich { margin: 8px 0 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
+.ki-liste { list-style: none; margin: 0; padding: 0; }
+.ki-liste > li + li { margin-top: 4px; }
+.ki-karte { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); padding: 7px 10px; font-size: 12px; overflow-wrap: anywhere; }
+.ki-wer { margin-top: 2px; color: var(--text-2); font-weight: 600; }
+details.ki-befund { padding: 7px 10px; font-size: 12px; overflow-wrap: anywhere; }
+details.ki-befund + details.ki-befund { margin-top: 4px; }
+details.ki-befund > summary { display: flex; align-items: baseline; gap: 7px; list-style: none; font-size: 12.5px; font-weight: 600; }
+details.ki-befund > summary::-webkit-details-marker { display: none; }
+details.ki-befund > summary .sev-dot { align-self: center; }
+.ki-was { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ki-quelle { flex: none; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--bg-muted); color: var(--text-2); }
+.ki-zeilen { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; margin: 4px 0 0; }
+.ki-zeilen dt { color: var(--text-2); font-weight: 600; }
+.ki-zeilen dd { margin: 0; min-width: 0; }
+.ki-ort { font-size: 12px; text-align: left; }
+ol.top.ki-vorschlaege { margin-top: 12px; }
+.ki-kopf { padding: 0 10px; font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
+.ki-feld { font-weight: 400; color: var(--text-2); }
+.ki-grund { margin: 3px 0 0; padding: 0 10px; font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.ki-braucht { margin: 3px 0 0; padding: 0 10px; font-size: 12px; font-weight: 600; color: var(--warn); }
 .sev-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
 .sev-dot.critical { background: var(--crit-line); }
 .sev-dot.warning { background: var(--warn-line); }

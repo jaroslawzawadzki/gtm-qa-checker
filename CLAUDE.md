@@ -48,6 +48,30 @@ Hard bolts in `src/background/gtmSchreiben.ts` and `src/shared/vorschlaege.ts`, 
 - OAuth client id still the placeholder `OAUTH_CLIENT_ID_FEHLT_BITTE_EINTRAGEN`: the write path refuses visibly.
 - Never read or print the user's LLM API key (only check presence).
 
+## 2026-12-14, decision Daniel: assessment by Claude on every Check container (read part)
+
+On every Check container the extension asks Claude, through the Tracking Hub, for an assessment of the container and
+shows it in the QA tab in its own block "Einschätzung von Claude": sources, summary, contradictions, findings by area,
+suggestions ("Vorschlag von Claude", separate from the rule suggestions T1 to T3, never pre-ticked) and steps by hand.
+- Contract: `src/hub/ki-einschaetzung.mjs` (the Hub's file via hub:sync). Request `POST <hubUrl>/ki/v1/einschaetzung`
+  with `{container, inhalt}`, no instruction (it is fixed on the server), same access as the other AI kinds.
+- Payload "Aufbau ohne Code" (`src/llm/aufbau.ts`): types, field names, consent, trigger conditions, which variable
+  is in which field. Measurement and ads ids go as placeholders (one map per run, memory of the content script only).
+  Custom HTML and Custom JS never leave; a Custom JavaScript variable sends only labels of what its code reads.
+  Over 200 KB: paused tags are left out and the panel says so; still too large: nothing is sent.
+- Only when the container changed (`src/content/kiEinschaetzung.ts`): fingerprint = sha256 of the cleaned JSON
+  without the read time; the last valid answer per container is in `chrome.storage.local` under
+  `kiEinschaetzung:GTM-XXXX`. A failed or discarded answer is not stored. The answer is checked again with
+  `pruefeEinschaetzung`; anything that deviates is discarded whole ("Antwort verworfen").
+- Check program before any tick (`src/content/kiPruefung.ts`, tests `tests/ki-pruefung.test.mjs`, counter-checks
+  `ki-haken-*`): element exists, field belongs to it (a table row is `<field>:<row name>`), old value still matches
+  the workspace, new value has an allowed form, nothing touches HTML or JS, AI write switch on. Otherwise the row says
+  "braucht Entscheidung" with the reason.
+- **Deliberately not built yet:** writing a suggestion of Claude into GTM. There is no write call, no apply button and
+  no Hub protocol for it. `kiSchreibenAn()` returns false until the Hub contract delivers its own switch, so no
+  suggestion of Claude can be ticked today. "Rule and Claude contradict each other" is shown only where it can be
+  decided without the model: same element and field as a rule suggestion (T1, T3), different new value.
+
 ## Working together with the Tracking Hub: four fixed sentences
 
 *Proposal. Approved by Daniel on 2026-12-01 for the task "Verzahnung umsetzen". They hold for every tool that shows a
