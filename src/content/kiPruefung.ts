@@ -55,7 +55,8 @@ export interface PruefKontext {
 
 export type Pruefung = { haken: true } | { haken: false; grund: Grund; gruende: Grund[] };
 
-const PLATZHALTER = /^(Property|Ads-Konto|Kennung) [A-Z]{1,2}$/;
+// With a number after the slash: an id with a suffix (Ads-Konto A/1 is one conversion label of that account).
+const PLATZHALTER = /^(Property|Ads-Konto|Kennung) [A-Z]{1,2}(\/[0-9]{1,3})?$/;
 const BEZUG = /^\{\{[^{}]{1,120}\}\}$/;
 const TOKEN = /^[A-Za-z][A-Za-z_]{0,39}$/;
 const MAX_TEXT = 200;

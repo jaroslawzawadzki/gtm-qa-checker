@@ -20,7 +20,7 @@
  *                      Der Auftrag an das Modell steht fest auf dem Server, kein Aufrufer kann ihn aendern. Text aus dem
  *                      Container ist Material, nie Anweisung.
  */
-import { bereinigeText, form } from "./ki-bereinigung.mjs";
+import { bereinigeText } from "./ki-bereinigung.mjs";
 
 export const ELEMENT_ARTEN = Object.freeze(["tag", "trigger", "variable"]);
 export const BEREICHE = Object.freeze(["fast", "sst", "google_ads", "microsoft_ads", "ga4", "sonstiges"]);
@@ -46,8 +46,9 @@ const MUSTER_FELD = /^[A-Za-z0-9_.:[\]-]{1,80}$/;
 const MUSTER_TOKEN = /^[A-Za-z][A-Za-z_]{0,39}$/;
 const MUSTER_REGEL = /^[a-z0-9_.-]{1,80}$/;
 const MUSTER_HOST = /^[a-z0-9]([a-z0-9-]{0,62}\.)+[a-z]{2,24}$/i;
-const MUSTER_PLATZHALTER = /^(Property|Ads-Konto|Kennung) [A-Z]{1,2}$/;
-const MUSTER_FORM = /^\[(Text, \d{1,9} Zeichen|Zahl|Zahl als Text|leer|Kennung)\]$/;
+// Mit Nummer hinter dem Schraegstrich: eine Kennung mit Zusatz (Ads-Konto A/1 ist ein Conversion-Label dieses Kontos).
+const MUSTER_PLATZHALTER = /^(Property|Ads-Konto|Kennung) [A-Z]{1,2}(\/[0-9]{1,3})?$/;
+const MUSTER_FORM = /^\[(Text, \d{1,9} Zeichen|Liste, \d{1,6} Eintraege|Objekt|Zahl|Zahl als Text|leer|Kennung)\]$/;
 const VARIABLEN_BEZUG = /^\{\{[^{}]{1,120}\}\}$/;
 const BEZUG_IM_TEXT = /\{\{([^{}]{1,120})\}\}/g;
 /** Kennungen von Mess- und Werbekonten. Im Aufbau stehen dafuer Platzhalter; was hier noch ankommt, wird zur Form. */
@@ -103,7 +104,8 @@ export function klassifiziere(feld, wert) {
   if (typeof wert === "boolean") return { art: "auswahl", wert: String(wert) };
   if (wert === null || wert === undefined) return { art: "leer" };
   if (typeof wert === "number") return Number.isInteger(wert) && Math.abs(wert) < 10000 && !NIE_FELD.test(name) ? { art: "zahl", wert: String(wert) } : { art: "zahl", wert: "[Zahl]" };
-  if (typeof wert !== "string") return { art: "text", wert: form(wert) };
+  // Liste oder Objekt: nur die Form, ohne Schluesselnamen. Beide Formen kennt MUSTER_FORM, damit ein zweites Bereinigen nichts aendert.
+  if (typeof wert !== "string") return { art: "text", wert: Array.isArray(wert) ? `[Liste, ${wert.length} Eintraege]` : "[Objekt]" };
   const v = wert.trim();
   if (v === "" || v === "[leer]") return { art: "leer" };
   if (CODE_FELD.test(name) || CODE_TEXT.test(v)) return { art: "code" };
@@ -226,15 +228,25 @@ export function platzhalterKarte() {
   const her = new Map();
   const zaehler = { Property: 0, "Ads-Konto": 0, Kennung: 0 };
   const buchstabe = (n) => (n < 26 ? String.fromCharCode(65 + n) : String.fromCharCode(64 + Math.floor(n / 26)) + String.fromCharCode(65 + (n % 26)));
+  const zusaetze = new Map();
   const fuer = (kennung) => {
-    const basis = kennung.split("/")[0];
+    const schnitt = kennung.indexOf("/");
+    const basis = schnitt < 0 ? kennung : kennung.slice(0, schnitt);
     if (!hin.has(basis)) {
       const sorte = basis.startsWith("G-") ? "Property" : basis.startsWith("AW-") ? "Ads-Konto" : "Kennung";
       const p = `${sorte} ${buchstabe(zaehler[sorte]++)}`;
       hin.set(basis, p);
       her.set(p, basis);
+      zusaetze.set(basis, []);
     }
-    return hin.get(basis);
+    if (schnitt < 0) return hin.get(basis);
+    // Der Zusatz (Conversion-Label) bekommt eine Nummer je Kennung, damit zurueck() den ganzen Wert wiederfindet.
+    const liste_ = zusaetze.get(basis);
+    const zusatz = kennung.slice(schnitt + 1);
+    if (!liste_.includes(zusatz)) liste_.push(zusatz);
+    const p = `${hin.get(basis)}/${liste_.indexOf(zusatz) + 1}`;
+    her.set(p, kennung);
+    return p;
   };
   return {
     setze: (text) => (typeof text === "string" ? text.replace(KENNUNG, (m) => fuer(m)) : text),
@@ -364,9 +376,9 @@ export function einschaetzungAnweisung(sprache = "de") {
     "",
     "Unter regelbefunde steht, was die festen Regeln des Checkers schon gefunden haben. Wiederhole sie nicht Wort fuer Wort. Siehst du es anders als eine Regel, sag es im Befund.",
     "",
-    "Regeln fuer Befunde: nur was sich am gelieferten Aufbau zeigen laesst. Jeder Befund nennt was, wo (Element und Feld), warum und was zu tun ist. Was du nicht sehen kannst (Code, Klartext-Werte, die Website), behauptest du nicht; sag dann, was ein Mensch pruefen soll. Keine erfundenen IDs, Namen oder Zahlen. Die Einwilligung des Kunden ist seine Entscheidung: melde sie nur, wo sie dem Messen technisch widerspricht (FAST).",
+    "Regeln fuer Befunde: nur was sich am gelieferten Aufbau zeigen laesst. Jeder Befund nennt was, wo (Element und Feld), warum und was zu tun ist. Was du nicht sehen kannst (Code, Klartext-Werte, die Website), behauptest du nicht; sag dann, was ein Mensch pruefen soll. Keine erfundenen IDs, Namen oder Zahlen. Die Liste eingebaut (eingebaute Variablen) kann leer sein, obwohl es welche gibt: schliesse aus ihr nie, dass eine Variable fehlt. Die Einwilligung des Kunden ist seine Entscheidung: melde sie nur, wo sie dem Messen technisch widerspricht (FAST).",
     "",
-    "Regeln fuer Vorschlaege: ein Vorschlag aendert genau ein Feld an genau einem bestehenden Tag, Trigger oder einer bestehenden Variable. Nichts anlegen, nichts loeschen, nichts pausieren. Nie ein Custom-HTML-Tag, nie eine Custom-JavaScript-Variable, nie ein Feld mit art code. element_id und feld muessen genau so im Aufbau stehen. alt ist der Wert, wie er im Aufbau steht. neu ist ein Auswahlwert (art auswahl), eine Variable, die es im Container schon gibt (art variable, mit doppelten geschweiften Klammern), ein einfacher Text ohne HTML und ohne Code (art text; ein Platzhalter wie Property A ist erlaubt) oder leer (art leer, wert null). Bist du nicht sicher, welcher neue Wert richtig ist, mach keinen Vorschlag, sondern beschreibe es nur im Befund.",
+    "Regeln fuer Vorschlaege: ein Vorschlag aendert genau ein Feld an genau einem bestehenden Tag, Trigger oder einer bestehenden Variable. Nichts anlegen, nichts loeschen, nichts pausieren. Nie ein Custom-HTML-Tag, nie eine Custom-JavaScript-Variable, nie ein Feld mit art code. element_id und feld muessen genau so im Aufbau stehen. Eine Zeile in einer Tabelle (art tabelle) nennst du als Feldname, Doppelpunkt, Zeilenname, zum Beispiel eventSettingsTable:country; das gilt auch fuer feld im Ort eines Befunds. Eine Zeile, deren Name Leerzeichen oder Klammern hat, kann kein Vorschlag sein, nur ein Befund. alt ist der Wert, wie er im Aufbau steht (bei einer Zeile der Wert dieser Zeile). neu ist ein Auswahlwert (art auswahl), eine Variable, die es im Container schon gibt (art variable, mit doppelten geschweiften Klammern), ein einfacher Text ohne HTML und ohne Code (art text; ein Platzhalter wie Property A ist erlaubt) oder leer (art leer, wert null). Bist du nicht sicher, welcher neue Wert richtig ist, mach keinen Vorschlag, sondern beschreibe es nur im Befund.",
     "",
     "Von Hand: Vorschlaege gibt es nur fuer das, was im Container aenderbar ist. Was an der Website, am Cookie-Tool, in Stape oder im Server-Container liegt, kommt nach von_hand: was zu tun ist, wo (website, cookie_tool, stape, server_container, sonstiges) und wer zustaendig ist (kunde: Shop und Website; agentur: wer den Shop technisch betreut; wir: das Tracking-Team von Smarketer).",
     "",
