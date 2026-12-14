@@ -48,12 +48,13 @@ export interface UmsetzErgebnis {
 
 /**
  * Writes the given cards one after the other, never two at once (each write reads the workspace first). A refused or
- * failed write does not stop the others: every change stands for itself and gets its own result.
+ * failed write does not stop the others: every change stands for itself and gets its own result. Used for the rule
+ * suggestions and for the suggestions of Claude alike.
  */
-export async function setzeUm(
-  karten: readonly VorschlagKarte[],
-  ja: (k: VorschlagKarte) => Promise<UmsetzErgebnis>,
-  melde: (k: VorschlagKarte, r: UmsetzErgebnis | null) => void = () => undefined,
+export async function setzeUm<T>(
+  karten: readonly T[],
+  ja: (k: T) => Promise<UmsetzErgebnis>,
+  melde: (k: T, r: UmsetzErgebnis | null) => void = () => undefined,
 ): Promise<{ angelegt: number; fehler: number }> {
   let angelegt = 0;
   let fehler = 0;

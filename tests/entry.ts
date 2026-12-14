@@ -35,7 +35,12 @@ export { baueAufbau, rohAufbau, merkmaleAusCode, abdruck as kiAbdruck, koerper a
 export { bereinigeAufbau, platzhalterKarte, pruefeEinschaetzung, klassifiziere } from '../src/hub/ki-einschaetzung.mjs';
 export { einschaetzung as hubAiEinschaetzung } from '../src/llm/providers';
 export { holeEinschaetzung, leseAntwort as leseKiAntwort, grundAus, speicherSchluessel } from '../src/content/kiEinschaetzung';
-export { pruefeVorschlag, gruendeVon, kiSchreibenAn, regelWiderspruch, feldJetzt, feldTeile, GRUENDE as KI_GRUENDE } from '../src/content/kiPruefung';
+export { pruefeVorschlag, gruendeVon, kiSchreibenAn, kiGewaehlte, regelWiderspruch, feldJetzt, feldTeile, GRUENDE as KI_GRUENDE } from '../src/content/kiPruefung';
+// Writing suggestions of Claude (2026-12-14)
+export { schreibeKiVorschlag, kiRiegel, kiElementPfad } from '../src/background/kiSchreiben';
+export { kiStelle, kiWert, kiSetzen, kiWertPasst, nurEinParameter, istCodeFeld as kiIstCodeFeld, enthaeltKennung } from '../src/shared/kiFeld';
+export { kiAufloesen, kiAuftrag } from '../src/content/kiUmsetzen';
+export { kiSchreibenSenden } from '../src/content/vorschlagAktionen';
 export { tabNachTaste, tabStop } from '../src/content/panel/tabTasten';
 export { breiteBegrenzt, breiteMax, breiteNachTaste, breiteAusZeiger, BREITE_STANDARD } from '../src/content/panel/breite';
 export { nachErweiterungsNeuladen } from '../src/content/testReload';

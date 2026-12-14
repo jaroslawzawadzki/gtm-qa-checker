@@ -6,16 +6,28 @@
 // Form of a field: <parameter key> for a simple parameter, <parameter key>:<row name> for a row of a table, list or
 // map parameter (src/llm/aufbau.ts describes the row names). The split is at the first colon.
 //
-// Writing suggestions of Claude into GTM is not built. kiSchreibenAn() is the single place the later Hub switch enters.
+// Writing suggestions of Claude (Go Daniel 14.12.2026): only a row this program allows can be ticked, never pre-ticked.
+// The last structural check asks the write path whether it can write this field and value at all (src/shared/kiFeld.ts
+// through PruefKontext.schreibweg); a field it cannot write gets feld_nicht_schreibbar and no tick.
 import { klassifiziere, NEU_ARTEN, type Aufbau, type AufbauFeld, type KiVorschlag, type Klasse } from '../hub/ki-einschaetzung.mjs';
+import type { VorschlaegeAntwort } from '../shared/vorschlaege';
 import type { VorschlagKarte } from './vorschlagAnzeige';
 
 /**
- * The AI write switch of the Hub. There is no Hub field for it yet: the Hub contract will deliver it (its own switch,
- * separate from extension_schreiben). Until then it is off, so no suggestion of Claude can be ticked.
+ * The AI write switch: on only when the Hub answer that loaded the rule suggestions is fresh (not a remembered one) and
+ * carries ki_schreiben exactly true (extension_schreiben AND extension_ki_schreiben), and writing is set up in this
+ * build (OAuth client id present). A Hub without the field means off.
  */
-export function kiSchreibenAn(): boolean {
-  return false;
+export function kiSchreibenAn(lese: { antwort: VorschlaegeAntwort; fresh: boolean } | null | undefined, eingerichtet: boolean): boolean {
+  return eingerichtet === true && lese?.fresh === true && lese.antwort.ki_schreiben === true;
+}
+
+/**
+ * The suggestions to write after the confirmation, in the order shown: only rows the person ticked AND the check
+ * program still allows. Nothing counts that was not ticked by hand (nothing is pre-ticked).
+ */
+export function kiGewaehlte(vorschlaege: readonly KiVorschlag[], auswahl: ReadonlySet<string>, pruefung: (v: KiVorschlag) => Pruefung): KiVorschlag[] {
+  return vorschlaege.filter((v) => auswahl.has(v.kennung) && pruefung(v).haken === true);
 }
 
 /** Why a suggestion cannot be ticked, most specific first (the order of this list is the order shown). */
@@ -36,6 +48,8 @@ export const GRUENDE = [
   'text_laenge',
   'platzhalter_unbekannt',
   'leer_form',
+  'feld_nicht_schreibbar',
+  'wert_nicht_schreibbar',
   'schalter_aus',
 ] as const;
 export type Grund = (typeof GRUENDE)[number];
@@ -49,8 +63,13 @@ export interface PruefKontext {
   eingebautBekannt: boolean;
   /** Is this placeholder (Property A, ...) known to the map of the run? */
   kennt: (platzhalter: string) => boolean;
-  /** The AI write switch of the Hub (kiSchreibenAn()). */
+  /** The AI write switch (kiSchreibenAn()). */
   schreibenAn: boolean;
+  /**
+   * Can the write path write this field with this value (src/content/kiUmsetzen.ts, kiAufloesen)? null = yes, else the
+   * reason. Missing: nothing can be written.
+   */
+  schreibweg?: (v: KiVorschlag) => 'feld_nicht_schreibbar' | 'wert_nicht_schreibbar' | null;
 }
 
 export type Pruefung = { haken: true } | { haken: false; grund: Grund; gruende: Grund[] };
@@ -131,6 +150,11 @@ export function gruendeVon(v: KiVorschlag, k: PruefKontext): Grund[] {
     if (w.length > MAX_TEXT) aus.add('text_laenge');
     if (PLATZHALTER.test(w.trim()) && !k.kennt(w.trim())) aus.add('platzhalter_unbekannt');
   } else if (neu.wert !== null) aus.add('leer_form');
+  // (g) only when everything above holds: can the write path write this field and value at all?
+  if (aus.size === 0) {
+    const s = k.schreibweg ? k.schreibweg(v) : 'feld_nicht_schreibbar';
+    if (s) aus.add(s);
+  }
   // (f) the AI write switch of the Hub
   if (!k.schreibenAn) aus.add('schalter_aus');
   return GRUENDE.filter((g) => aus.has(g));

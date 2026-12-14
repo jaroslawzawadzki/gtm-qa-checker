@@ -4,6 +4,7 @@
 //  every bolt in src/background/gtmSchreiben.ts); after it went through, the decision goes to the Hub the same way.
 //  After a write the GTM view reloads, so GTM shows the new state.
 import { CLIENT_ID_PLATZHALTER, type SchreibAuftrag, type SchreibErgebnis } from '../background/gtmSchreiben';
+import type { KiSchreibAuftrag, KiSchreibErgebnis } from '../background/kiSchreiben';
 import { SCHREIBTEIL } from '../shared/fassung';
 import { hubSync } from '../shared/hubSyncInstance';
 import type { RuntimeMsg } from '../shared/messages';
@@ -32,6 +33,15 @@ const g = defineMessages({
     ids_aus_adresse: 'no workspace in the address',
     keine_antwort: 'no answer from the extension',
     entscheidung: 'decision not saved',
+    feld_nicht_schreibbar: 'the extension does not write this field yet',
+    wert_nicht_schreibbar: 'the extension does not write this value yet',
+    html_tag: 'Custom HTML tags are never changed',
+    js_variable: 'Custom JavaScript variables are never changed',
+    code_feld: 'code fields are never changed',
+    code_wert: 'the value is code',
+    schon_so: 'the field already has the new value',
+    kennung_im_protokoll: 'an id in clear text would go to the Hub',
+    protokoll_fehlt: 'Created; the Hub protocol or the decision is missing.',
   },
   de: {
     oauth_client_fehlt: 'OAuth-Client fehlt in der Extension',
@@ -51,6 +61,15 @@ const g = defineMessages({
     ids_aus_adresse: 'kein Workspace in der Adresse',
     keine_antwort: 'keine Antwort der Extension',
     entscheidung: 'Entscheidung nicht gespeichert',
+    feld_nicht_schreibbar: 'dieses Feld schreibt die Erweiterung noch nicht',
+    wert_nicht_schreibbar: 'diesen Wert schreibt die Erweiterung noch nicht',
+    html_tag: 'Custom-HTML-Tags werden nie geändert',
+    js_variable: 'Custom-JavaScript-Variablen werden nie geändert',
+    code_feld: 'Code-Felder werden nie geändert',
+    code_wert: 'der Wert ist Code',
+    schon_so: 'das Feld hat den neuen Wert schon',
+    kennung_im_protokoll: 'eine Kennung im Klartext ginge an den Hub',
+    protokoll_fehlt: 'Angelegt; im Hub fehlt das Protokoll oder die Entscheidung.',
   },
   pl: {
     oauth_client_fehlt: 'brak klienta OAuth w rozszerzeniu',
@@ -70,11 +89,20 @@ const g = defineMessages({
     ids_aus_adresse: 'brak workspace w adresie',
     keine_antwort: 'brak odpowiedzi rozszerzenia',
     entscheidung: 'decyzja nie została zapisana',
+    feld_nicht_schreibbar: 'rozszerzenie jeszcze nie zapisuje tego pola',
+    wert_nicht_schreibbar: 'rozszerzenie jeszcze nie zapisuje tej wartości',
+    html_tag: 'tagi Custom HTML nigdy nie są zmieniane',
+    js_variable: 'zmienne Custom JavaScript nigdy nie są zmieniane',
+    code_feld: 'pola z kodem nigdy nie są zmieniane',
+    code_wert: 'wartość jest kodem',
+    schon_so: 'pole ma już nową wartość',
+    kennung_im_protokoll: 'identyfikator jawnym tekstem trafiłby do Hubu',
+    protokoll_fehlt: 'Utworzono; w Hubie brakuje protokołu lub decyzji.',
   },
 });
 
 type GrundKey = Parameters<typeof g>[0];
-const KEYS = new Set<string>(['oauth_client_fehlt', 'hub_nicht_erreichbar', 'schalter_aus', 'kein_ja', 'vorschlag_nicht_gefunden', 'schon_abgelehnt', 'anmeldung_fehlt', 'protokoll_fehlgeschlagen', 'alt_passt_nicht', 'lesen_fehlgeschlagen', 'schreiben_fehlgeschlagen', 'kontrolle_fehlgeschlagen', 'mehr_als_ein_feld', 'anderes_element', 'ids_aus_adresse', 'keine_antwort', 'entscheidung']);
+const KEYS = new Set<string>(['oauth_client_fehlt', 'hub_nicht_erreichbar', 'schalter_aus', 'kein_ja', 'vorschlag_nicht_gefunden', 'schon_abgelehnt', 'anmeldung_fehlt', 'protokoll_fehlgeschlagen', 'alt_passt_nicht', 'lesen_fehlgeschlagen', 'schreiben_fehlgeschlagen', 'kontrolle_fehlgeschlagen', 'mehr_als_ein_feld', 'anderes_element', 'ids_aus_adresse', 'keine_antwort', 'entscheidung', 'feld_nicht_schreibbar', 'wert_nicht_schreibbar', 'html_tag', 'js_variable', 'code_feld', 'code_wert', 'schon_so', 'kennung_im_protokoll']);
 /** Text of a refusal reason of the write module (unknown codes stay as they are). */
 export const grundLabel = (code: string): string => (KEYS.has(code) ? g(code as GrundKey) : code);
 
@@ -134,4 +162,32 @@ export function kartenAktionen(
       return { ok: true, text: '' };
     },
   };
+}
+
+/** Is writing set up in this build (write part in the bundle, OAuth client id present and not the placeholder)? */
+export function schreibenEingerichtetJetzt(): boolean {
+  return SCHREIBTEIL && schreibenEingerichtet(chrome.runtime.getManifest().oauth2?.client_id);
+}
+
+/**
+ * One suggestion of Claude into the workspace: the service worker runs every bolt (src/background/kiSchreiben.ts),
+ * writes the Hub protocol and, after the write, the decision "ja". No reload here: the panel reloads once at the end.
+ * send: the message channel (chrome.runtime.sendMessage), handed in for the tests.
+ */
+export async function kiSchreibenSenden(
+  auftrag: KiSchreibAuftrag | null,
+  send: (msg: RuntimeMsg) => Promise<unknown> = (msg) => chrome.runtime.sendMessage(msg),
+): Promise<{ ok: boolean; text: string }> {
+  if (!SCHREIBTEIL) return { ok: false, text: tk('fehler', { why: g('schalter_aus') }) };
+  if (!auftrag) return { ok: false, text: tk('fehler', { why: g('ids_aus_adresse') }) };
+  let r: KiSchreibErgebnis | undefined;
+  try {
+    r = (await send({ type: 'ki:schreiben', auftrag })) as KiSchreibErgebnis | undefined;
+  } catch {
+    r = undefined;
+  }
+  if (!r || typeof r !== 'object') return { ok: false, text: tk('fehler', { why: g('keine_antwort') }) };
+  // Only an explicit ok: true counts as written.
+  if (r.ok !== true) return { ok: false, text: tk('fehler', { why: typeof r.grund === 'string' && r.grund ? grundLabel(r.grund) : g('keine_antwort') }) };
+  return { ok: true, text: r.protokollNachtrag || r.entscheidungNachtrag ? g('protokoll_fehlt') : '' };
 }

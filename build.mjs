@@ -10,11 +10,12 @@ import { ENTRIES, entryConfig, manifestFuer, STAMP_FILE, storeManifest, testfass
 const watch = process.argv.includes('--watch');
 // --prod: smaller bundles for distribution (no inline source maps, minified).
 const prod = process.argv.includes('--prod');
-// --store: store build without the write part (manifest and bundles, see build.config.mjs). Never with the test build.
+// --store: store build 0.9.0 with the write part (manifest without key, see build.config.mjs). Never with the test build.
+// --store --ohne-schreibteil: the earlier store variant without the write part (manifest and bundles).
 const store = process.argv.includes('--store');
 const test = testfassung();
 if (store && (test || watch)) throw new Error('--store is a package build: not with TESTFASSUNG=1 or --watch');
-const schreibteil = !store;
+const schreibteil = !(store && process.argv.includes('--ohne-schreibteil'));
 const outDir = resolve('dist');
 const writeStamp = () => writeFile(resolve(outDir, STAMP_FILE), `${Date.now()}\n`);
 
@@ -40,9 +41,9 @@ for (const [name, entry] of Object.entries(ENTRIES)) {
 
 if (store) {
   const file = resolve(outDir, 'manifest.json');
-  const m = storeManifest(JSON.parse(await readFile(file, 'utf8')));
+  const m = storeManifest(JSON.parse(await readFile(file, 'utf8')), { schreibteil });
   await writeFile(file, `${JSON.stringify(m, null, 2)}\n`);
-  console.log(`✓ manifest.json (store build ${m.version}: without oauth2, identity and the Tag Manager API host)`);
+  console.log(`✓ manifest.json (store build ${m.version}: ${schreibteil ? 'with the write part, without key' : 'without oauth2, identity and the Tag Manager API host'})`);
 }
 
 // Installation guide (kept in the repo root so it is visible on GitHub) goes into the team ZIP. Not into the store

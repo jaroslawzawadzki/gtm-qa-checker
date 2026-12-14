@@ -41,34 +41,80 @@ export async function idAusKey(key) {
 }
 
 /**
- * Store build without the write part (npm run package:store, Daniel 14.12.2026): proposal cards stay, read only.
- * Version above 0.6.0 (Web Store); the later store version with the write part goes above it (0.9.0 or higher).
+ * Store build 0.9.0 (npm run package:store, Daniel 14.12.2026): ONE store version WITH the write part. The manifest is
+ * the source manifest (version from public/manifest.json) without "key" (the Web Store rejects a package with it),
+ * with the description of the listing. Never the test build (no self reload, no stamp file).
+ * The earlier variant without the write part stays as a switch: npm run package:store -- --ohne-schreibteil.
  */
-export const STORE_VERSION = '0.8.3';
 /** Description of the Web Store listing, as in 0.6.0. */
 export const STORE_DESCRIPTION = 'Finds tracking errors in Google Tag Manager containers and Preview, shows how to fix them and builds a change report.';
 const WRITE_HOST = 'https://tagmanager.googleapis.com/';
+export const WRITE_SCOPE = 'https://www.googleapis.com/auth/tagmanager.edit.containers';
+/** Placeholder of oauth2.client_id in public/manifest.json (same text as src/background/gtmSchreiben.ts). */
+export const CLIENT_ID_PLATZHALTER = 'OAUTH_CLIENT_ID_FEHLT_BITTE_EINTRAGEN';
+/** Only the self-reload code of the test build contains these (src/background/testReload.ts, src/content/testReload.ts). */
+export const SELBST_NEULADEN = ['[gtmqa:testfassung]', STAMP_FILE, 'chrome.runtime.reload(', 'testBuildStamp'];
 
-/** The manifest of the store build: no oauth2 block, no key, no identity permission, no Tag Manager API host, STORE_VERSION. */
-export function storeManifest(m) {
-  const { oauth2: _oauth2, key: _key, ...rest } = m;
+/** The manifest of the store build. schreibteil false: no oauth2 block, no identity permission, no Tag Manager API host. */
+export function storeManifest(m, { schreibteil = true } = {}) {
+  const { key: _key, ...rest } = m;
+  if (schreibteil) return { ...rest, description: STORE_DESCRIPTION };
+  const { oauth2: _oauth2, ...ohne } = rest;
   return {
-    ...rest,
-    version: STORE_VERSION,
+    ...ohne,
     description: STORE_DESCRIPTION,
     permissions: (m.permissions ?? []).filter((p) => p !== 'identity'),
     host_permissions: (m.host_permissions ?? []).filter((h) => !h.startsWith(WRITE_HOST)),
   };
 }
 
-/** Vite config of one entry point, bundled as a standalone IIFE. schreibteil false: store build without the write part. */
+/** Is the OAuth client id of this manifest a real one (not missing, not the placeholder)? */
+export const clientIdGesetzt = (m) => {
+  const id = m?.oauth2?.client_id;
+  return typeof id === 'string' && id.trim() !== '' && !id.includes(CLIENT_ID_PLATZHALTER);
+};
+
+/** The message when the store package is refused because the client id is missing. */
+export const CLIENT_ID_MELDUNG =
+  'Store package refused: oauth2.client_id is still the placeholder. Enter the client id in public/manifest.json ' +
+  '(oauth2.client_id, Client-ID in public/manifest.json eintragen), then run npm run package:store again.';
+
+/**
+ * Everything that stands between a built store package and the upload; empty = ready. m: the manifest in dist,
+ * dateien: the names in dist, code: the text of all bundles.
+ */
+export function storeMaengel(m, { schreibteil = true, dateien = [], code = '' } = {}) {
+  const perms = m.permissions ?? [];
+  const hosts = m.host_permissions ?? [];
+  const mit = (h) => hosts.some((x) => x.startsWith(h));
+  const aus = [];
+  if ('key' in m) aus.push('key in the manifest');
+  if (dateien.includes('INSTALL.txt')) aus.push('INSTALL.txt');
+  if (dateien.includes(STAMP_FILE)) aus.push(STAMP_FILE);
+  for (const s of SELBST_NEULADEN) if (code.includes(s)) aus.push(`self reload code in a bundle (${s})`);
+  if (!perms.includes('storage')) aus.push('permission storage missing');
+  for (const h of ['https://tagmanager.google.com/', 'https://tagassistant.google.com/', 'https://hub-db.smarketer.de/']) if (!mit(h)) aus.push(`host ${h} missing`);
+  if (schreibteil) {
+    if (!clientIdGesetzt(m)) aus.push(CLIENT_ID_MELDUNG);
+    if (!(m.oauth2?.scopes ?? []).includes(WRITE_SCOPE)) aus.push('oauth2 scope tagmanager.edit.containers missing');
+    if (!perms.includes('identity')) aus.push('permission identity missing');
+    if (!mit(WRITE_HOST)) aus.push('host tagmanager.googleapis.com missing');
+  } else {
+    if (m.oauth2) aus.push('oauth2 block');
+    if (perms.includes('identity')) aus.push('permission identity');
+    if (mit(WRITE_HOST)) aus.push('host tagmanager.googleapis.com');
+  }
+  return aus;
+}
+
+/** Vite config of one entry point, bundled as a standalone IIFE. schreibteil false: build without the write part. */
 export function entryConfig(name, entry, { outDir, prod = false, watch = false, test = false, schreibteil = true, publicDir = false, plugins = [] }) {
   return {
     configFile: false,
     logLevel: 'warn',
     publicDir,
-    // Compile-time switches: false drops src/background/testReload.ts (test build) and the write path (store build,
-    // src/shared/fassung.ts) from the bundle (dead branches, unused modules).
+    // Compile-time switches: false drops src/background/testReload.ts (test build) and the write path (build without
+    // the write part, src/shared/fassung.ts) from the bundle (dead branches, unused modules).
     define: { __TESTFASSUNG__: JSON.stringify(test), __SCHREIBTEIL__: JSON.stringify(schreibteil) },
     plugins,
     build: {

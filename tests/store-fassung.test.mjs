@@ -1,6 +1,7 @@
-// Store build without the write part (Daniel 14.12.2026, npm run package:store). Builds every entry with the settings of
-// build.config.mjs, once as store build and once as the normal package, and reads the bundles and the manifest.
-// The normal package must contain the markers the store build must not: so the check is not empty.
+// Store build 0.9.0 WITH the write part (Daniel 14.12.2026, npm run package:store). Builds every entry with the settings
+// of build.config.mjs as the store package does (prod, no test build, write part on) and reads the bundles and the
+// manifest. The variant without the write part (--ohne-schreibteil) stays as a switch and is checked too.
+// Counter-checks: store-* in tests/mutationen.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -10,61 +11,91 @@ import { build } from 'vite';
 
 const cfg = await import(pathToFileURL(process.env.BUILD_CONFIG ?? resolve('build.config.mjs')).href);
 
-/** Only the write path contains these (service worker: API, token, message; content: the message, the Yes button). */
-const BACKGROUND = ['tagmanager.googleapis.com/tagmanager/v2/', 'getAuthToken', 'vorschlag:schreiben'];
-const CONTENT = ['vorschlag:schreiben', '"vk-ja"', '"vk-form"', 'vl-haken"', 'vl-umsetzen"', 'ohneReload', 'ki-haken"'];
+/** Only the write path contains these (service worker: API, token, messages; content: the messages, Yes, ticks). */
+const BACKGROUND = ['tagmanager.googleapis.com/tagmanager/v2/', 'getAuthToken', 'vorschlag:schreiben', 'ki:schreiben', 'kennung_im_protokoll'];
+const CONTENT = ['vorschlag:schreiben', 'ki:schreiben', '"vk-ja"', '"vk-form"', 'vl-haken"', 'vl-umsetzen"', 'ohneReload', 'ki-haken"'];
 
-/** Permissions and hosts of 0.6.0 as it is in the Chrome Web Store (GTM-QA-Checker-Store/paket-0.6.0/manifest.json). */
-const STORE_060 = {
-  permissions: ['storage'],
-  host_permissions: ['https://tagmanager.google.com/*', 'https://tagassistant.google.com/*', 'https://hub-db.smarketer.de/*'],
-};
+/** Permissions and hosts of 0.8.2 in the Chrome Web Store, plus the write part of 0.9.0. */
+const HOSTS_082 = ['https://tagmanager.google.com/*', 'https://tagassistant.google.com/*', 'https://hub-db.smarketer.de/*'];
+const WRITE_HOST = 'https://tagmanager.googleapis.com/*';
 
 async function bundles(dir, schreibteil) {
   const outDir = resolve('tests/.build', dir);
   const out = {};
   for (const [name, entry] of Object.entries(cfg.ENTRIES)) {
-    await build(cfg.entryConfig(name, entry, { outDir, prod: true, schreibteil }));
+    // As package.mjs builds it: prod, TESTFASSUNG off.
+    await build(cfg.entryConfig(name, entry, { outDir, prod: true, test: cfg.testfassung({ TESTFASSUNG: '0' }), schreibteil }));
     out[name] = readFileSync(resolve(outDir, `${name}.js`), 'utf8');
   }
   return out;
 }
 
-const vergleich = (a, b) => Number(a) - Number(b);
-const teile = (v) => v.split('.').map(Number);
-const hoeher = (a, b) => {
-  const [x, y] = [teile(a), teile(b)];
-  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return vergleich(x[i] ?? 0, y[i] ?? 0) > 0;
-  return false;
-};
+const quelle = () => JSON.parse(readFileSync('public/manifest.json', 'utf8'));
+const mitId = (m) => ({ ...m, oauth2: { ...m.oauth2, client_id: '123-fake.apps.googleusercontent.com' } });
 
-test('store manifest: permissions and hosts as 0.6.0 in the store, no oauth2, version above 0.6.0', () => {
-  const quelle = JSON.parse(readFileSync('public/manifest.json', 'utf8'));
-  const m = cfg.storeManifest(quelle);
-  assert.equal('oauth2' in m, false);
-  assert.equal('key' in cfg.storeManifest({ ...quelle, key: 'x' }), false, 'store manifest carries a key');
-  assert.deepEqual(m.permissions, STORE_060.permissions);
-  assert.deepEqual(m.host_permissions, STORE_060.host_permissions);
-  assert.equal(m.version, cfg.STORE_VERSION);
-  assert.equal(m.description, 'Finds tracking errors in Google Tag Manager containers and Preview, shows how to fix them and builds a change report.');
-  assert.ok(hoeher(m.version, '0.6.0'), `${m.version} is not above 0.6.0`);
-  // The source manifest keeps the write part (the normal package and the test build need it).
-  assert.ok(quelle.oauth2 && quelle.permissions.includes('identity'), 'public/manifest.json lost the write part');
+test('store manifest 0.9.0: identity, oauth2, Tag Manager host, storage, the three hosts of 0.8.2, no key', () => {
+  const q = quelle();
+  const m = cfg.storeManifest({ ...q, key: 'x' });
+  assert.equal('key' in m, false, 'store manifest carries a key');
+  assert.equal(m.version, '0.9.0');
+  assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.9.0', 'package.json has another version');
+  assert.deepEqual([...m.permissions].sort(), ['identity', 'storage']);
+  assert.deepEqual(m.host_permissions, [...HOSTS_082, WRITE_HOST]);
+  assert.deepEqual(m.oauth2.scopes, [cfg.WRITE_SCOPE]);
+  assert.equal(m.description, cfg.STORE_DESCRIPTION);
+  assert.equal(m.background.service_worker, 'background.js', 'manifest.json points to the bundle in the root');
+  // Nothing missing except the client id: exactly one place to fill in.
+  assert.deepEqual(cfg.storeMaengel(mitId(m)), []);
 });
 
-test('store build: no bundle has the write path, the normal package has it', async () => {
-  const store = await bundles('store-ohne-schreibteil', false);
-  const voll = await bundles('store-mit-schreibteil', true);
-  for (const m of BACKGROUND) {
-    assert.equal(store.background.includes(m), false, `store background.js contains ${m}`);
-    assert.equal(voll.background.includes(m), true, `normal background.js misses ${m} (the check would be empty)`);
+test('store package refused while oauth2.client_id is the placeholder; the message names the place', () => {
+  const m = cfg.storeManifest(quelle());
+  // The source manifest still carries the placeholder until Daniel sends the client id.
+  assert.equal(cfg.clientIdGesetzt(m), false);
+  assert.equal(cfg.clientIdGesetzt(mitId(m)), true);
+  assert.equal(cfg.clientIdGesetzt({ ...m, oauth2: { ...m.oauth2, client_id: '' } }), false);
+  assert.equal(cfg.clientIdGesetzt({ ...m, oauth2: undefined }), false);
+  const maengel = cfg.storeMaengel(m);
+  assert.deepEqual(maengel, [cfg.CLIENT_ID_MELDUNG]);
+  assert.match(cfg.CLIENT_ID_MELDUNG, /public\/manifest\.json/);
+  assert.match(cfg.CLIENT_ID_MELDUNG, /oauth2\.client_id/);
+  assert.match(cfg.CLIENT_ID_MELDUNG, /npm run package:store/);
+});
+
+test('store package refused with a key, INSTALL.txt, the stamp file, self reload code or a missing write permission', () => {
+  const m = mitId(cfg.storeManifest(quelle()));
+  assert.deepEqual(cfg.storeMaengel({ ...m, key: 'x' }), ['key in the manifest']);
+  assert.deepEqual(cfg.storeMaengel(m, { dateien: ['manifest.json', 'INSTALL.txt'] }), ['INSTALL.txt']);
+  assert.deepEqual(cfg.storeMaengel(m, { dateien: [cfg.STAMP_FILE] }), [cfg.STAMP_FILE]);
+  assert.equal(cfg.storeMaengel(m, { code: 'x; chrome.runtime.reload(); y' }).length, 1);
+  assert.equal(cfg.storeMaengel({ ...m, permissions: ['storage'] }).length, 1);
+  assert.equal(cfg.storeMaengel({ ...m, host_permissions: HOSTS_082 }).length, 1);
+  assert.equal(cfg.storeMaengel({ ...m, oauth2: { ...m.oauth2, scopes: [] } }).length, 1);
+});
+
+test('store bundles: the write path for rule and Claude suggestions is in them, no self reload code', async () => {
+  const store = await bundles('store-090', true);
+  for (const s of BACKGROUND) assert.equal(store.background.includes(s), true, `store background.js misses ${s}`);
+  for (const s of CONTENT) assert.equal(store.content.includes(s), true, `store content.js misses ${s}`);
+  const alles = Object.values(store).join('\n');
+  assert.deepEqual(cfg.storeMaengel(mitId(cfg.storeManifest(quelle())), { code: alles, dateien: ['manifest.json', 'background.js'] }), []);
+  for (const s of cfg.SELBST_NEULADEN) assert.equal(alles.includes(s), false, `store bundle contains ${s}`);
+  for (const [name, code] of Object.entries(store)) {
+    assert.equal(code.includes('__SCHREIBTEIL__'), false, `${name}.js: the switch is replaced at build time`);
+    assert.equal(code.includes('__TESTFASSUNG__'), false, `${name}.js: the switch is replaced at build time`);
   }
-  for (const m of CONTENT) {
-    assert.equal(store.content.includes(m), false, `store content.js contains ${m}`);
-    assert.equal(voll.content.includes(m), true, `normal content.js misses ${m} (the check would be empty)`);
-  }
-  for (const [name, code] of Object.entries(store)) assert.equal(code.includes('__SCHREIBTEIL__'), false, `${name}.js: the switch is replaced at build time`);
-  // Suggestions stay visible with a box that cannot be ticked, and the reason next to it (Daniel 14.12.2026).
-  assert.ok(store.content.includes('vl-haken-aus'), 'store content.js misses the disabled tick box');
-  assert.ok(store.content.includes('Schreiben kommt mit der nächsten Fassung'), 'store content.js misses the reason');
+  // The greyed-out boxes of 0.8.3 ("Schreiben kommt mit der nächsten Fassung") are not in 0.9.0.
+  assert.equal(store.content.includes('vl-haken-aus'), false, 'store content.js still has the disabled tick box of 0.8.3');
+});
+
+test('switch --ohne-schreibteil: no write path in any bundle, manifest without oauth2, identity and the API host', async () => {
+  const m = cfg.storeManifest(quelle(), { schreibteil: false });
+  assert.equal('oauth2' in m, false);
+  assert.deepEqual(m.permissions, ['storage']);
+  assert.deepEqual(m.host_permissions, HOSTS_082);
+  assert.deepEqual(cfg.storeMaengel(m, { schreibteil: false }), []);
+  const ohne = await bundles('store-ohne-schreibteil', false);
+  for (const s of BACKGROUND) assert.equal(ohne.background.includes(s), false, `background.js without the write part contains ${s}`);
+  for (const s of CONTENT) assert.equal(ohne.content.includes(s), false, `content.js without the write part contains ${s}`);
+  assert.ok(ohne.content.includes('vl-haken-aus'), 'without the write part: the disabled tick box is missing');
 });

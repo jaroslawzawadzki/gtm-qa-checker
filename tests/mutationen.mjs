@@ -28,6 +28,12 @@ const PRUEFUNG = 'src/content/kiPruefung.ts';
 const PRUEFUNG_TEST = 'tests/ki-pruefung.test.mjs';
 const EINSCH_TEST = 'tests/ki-einschaetzung.test.mjs';
 const haken = (from, to = '') => ({ file: PRUEFUNG, from, to, test: PRUEFUNG_TEST });
+const KI_SCHREIBEN = 'src/background/kiSchreiben.ts';
+const KI_SCHREIBEN_TEST = 'tests/ki-schreiben.test.mjs';
+const KI_FELD = 'src/shared/kiFeld.ts';
+const kiS = (from, to = '') => ({ file: KI_SCHREIBEN, from, to, test: KI_SCHREIBEN_TEST });
+const kiF = (from, to = '') => ({ file: KI_FELD, from, to, test: KI_SCHREIBEN_TEST });
+const STORE = (from, to = '') => ({ file: 'build.config.mjs', from, to, test: 'tests/store-fassung.test.mjs' });
 
 export const MUTATIONEN = {
   // Check program before any tick on a suggestion of Claude (2026-12-14): one counter-check per rule
@@ -51,7 +57,16 @@ export const MUTATIONEN = {
   'ki-haken-code-feld': haken("if (istCodeFeld) aus.add('code_feld');\n  else if", 'if'),
   'ki-haken-code-wert': haken("else if (v.alt.art === 'code') aus.add('code_wert');"),
   'ki-haken-schalter': haken("if (!k.schreibenAn) aus.add('schalter_aus');"),
-  'ki-haken-schalter-an': haken('export function kiSchreibenAn(): boolean {\n  return false;', 'export function kiSchreibenAn(): boolean {\n  return true;'),
+  'ki-haken-schalter-an': haken('return eingerichtet === true && lese?.fresh === true && lese.antwort.ki_schreiben === true;', 'return true;'),
+  'ki-haken-schalter-gemerkt': haken('return eingerichtet === true && lese?.fresh === true && lese.antwort.ki_schreiben === true;', 'return eingerichtet === true && lese?.antwort.ki_schreiben === true;'),
+  'ki-haken-schalter-ohne-oauth': haken('return eingerichtet === true && lese?.fresh === true && lese.antwort.ki_schreiben === true;', 'return lese?.fresh === true && lese.antwort.ki_schreiben === true;'),
+  // Writing suggestions of Claude (2026-12-14): the write path decides which fields get a tick; never pre-ticked
+  'ki-haken-schreibweg': haken("    const s = k.schreibweg ? k.schreibweg(v) : 'feld_nicht_schreibbar';\n    if (s) aus.add(s);"),
+  'ki-haken-schreibweg-fehlt-offen': haken("k.schreibweg ? k.schreibweg(v) : 'feld_nicht_schreibbar'", 'k.schreibweg ? k.schreibweg(v) : null'),
+  'ki-haken-vorausgewaehlt': haken('auswahl.has(v.kennung) && pruefung(v).haken === true', 'pruefung(v).haken === true'),
+  'ki-haken-ohne-pruefprogramm': haken('auswahl.has(v.kennung) && pruefung(v).haken === true', 'auswahl.has(v.kennung)'),
+  'ki-wert-platzhalter-im-text': { file: KI_FELD, from: 'roh === w && !PLATZHALTER_IRGENDWO.test(w)', to: 'roh === w', test: PRUEFUNG_TEST },
+  'ki-wert-variable-geraten': { file: 'src/content/kiUmsetzen.ts', from: 'return treffer.length === 1 ?', to: 'return treffer.length >= 1 ?', test: KI_SCHREIBEN_TEST },
   'ki-haken-reihenfolge': haken('return GRUENDE.filter((g) => aus.has(g));', 'return [...aus];'),
   'ki-haken-widerspruch': haken('if (v.neu.art === neu.art && v.neu.wert === (neu.wert ?? null)) continue;'),
   // AI assessment, read part: payload, fingerprint, store, answer, call
@@ -102,6 +117,38 @@ export const MUTATIONEN = {
   'riegel-ein-feld': { file: VORSCHLAG, from: '    if (k !== key) return false;\n    anders++;', to: '    anders++;', test: SCHREIBEN_TEST },
   'riegel-consent-nebenbei': { file: VORSCHLAG, from: 'anders === 1 && !consentAnders;', to: 'anders === 1;', test: SCHREIBEN_TEST },
   'riegel-t3-nur-variable': { file: VORSCHLAG, from: "typeof neu.wert !== 'string' || !VARIABLE.test(neu.wert)", to: "typeof neu.wert !== 'string'", test: SCHREIBEN_TEST },
+  // Write module for suggestions of Claude (2026-12-14, src/background/kiSchreiben.ts, src/shared/kiFeld.ts)
+  'ki-schreiben-ohne-schalter': kiS("if (antwort.ki_schreiben !== true) return nein('schalter_aus');"),
+  'ki-schreiben-schalter-fehlt-an': { file: VORSCHLAG, from: 'ki_schreiben: raw.ki_schreiben === true,', to: 'ki_schreiben: raw.ki_schreiben !== false,', test: KI_SCHREIBEN_TEST },
+  'ki-schreiben-55000': kiS("return nein(code === '55000' ? 'schalter_aus' : 'protokoll_fehlgeschlagen',", "return nein('protokoll_fehlgeschlagen',"),
+  'ki-schreiben-protokoll-egal': kiS("await d.protokoll(zeile('beabsichtigt', ''));", "await d.protokoll(zeile('beabsichtigt', '')).catch(() => undefined);"),
+  'ki-schreiben-platzhalter': kiS('if (!clientId || clientId.includes(CLIENT_ID_PLATZHALTER))', 'if (!clientId)'),
+  'ki-schreiben-alt-ungeprueft': kiS('if (kiWert(params, stelle) !== a.altRoh) return', 'if (false) return'),
+  'ki-schreiben-html-tag': kiF('const CODE_TYP = /^(html|jsm)$/i;', 'const CODE_TYP = /^(jsm)$/i;'),
+  'ki-schreiben-jsm': kiF('const CODE_TYP = /^(html|jsm)$/i;', 'const CODE_TYP = /^(html)$/i;'),
+  'ki-schreiben-code-feld': kiF(".some((n) => CODE_NAME.test(n) || klassifiziere(n, 'x').art === 'code');", '.some(() => false);'),
+  'ki-schreiben-code-wert': kiS("if (v.alt.art === 'code' || v.neu.art === 'code') return 'code_wert';"),
+  'ki-schreiben-wert-code': kiS("if (!kiWertPasst('', v.neu, a.neuRoh) || klassifiziere(kiFeldTeile(v.feld).zeile ?? v.feld, a.neuRoh).art === 'code') return 'wert_nicht_schreibbar';"),
+  'ki-schreiben-trigger': kiF("export const KI_ELEMENT_ARTEN: readonly string[] = ['tag', 'variable'];", "export const KI_ELEMENT_ARTEN: readonly string[] = ['tag', 'variable', 'trigger'];"),
+  'ki-schreiben-integer': kiF("(p.type === 'template' || p.type === 'boolean')", 'true'),
+  'ki-schreiben-zeile-mehr': kiF('rest.length === 1 && blatt(rest[0].e)', 'rest.length >= 1 && blatt(rest[0].e)'),
+  'ki-schreiben-boolean': kiF("if (typ === 'boolean' && !(neu.art === 'auswahl' && (roh === 'true' || roh === 'false'))) return false;"),
+  'ki-schreiben-ein-feld': kiF('return anders.length === 1 && anders[0] === key;', 'return anders.length >= 1;'),
+  'ki-schreiben-ohne-fingerprint': kiS('`${url}?fingerprint=${encodeURIComponent(el.fingerprint)}`', 'url'),
+  'ki-schreiben-ohne-kontrolle': kiS('|| kiWert(nParams, nStelle) !== a.neuRoh)', ')'),
+  'ki-schreiben-kennung-ins-protokoll': kiS("if (enthaeltKennung(JSON.stringify([v.alt, v.neu, a.element.name ?? '']))) return 'kennung_im_protokoll';"),
+  'ki-schreiben-entscheidung-ohne-protokoll': kiS('const entschieden = protokolliert\n', 'const entschieden = true\n'),
+  'ki-schreiben-aenderung-falsch': kiS('p_aenderung: kennung,', 'p_aenderung: d.uuid(),'),
+  'ki-schreiben-transport': { file: HUB_SYNC, from: "  agenten_ki_aenderung_protokollieren: 'agenten_geraet_ki_aenderung_protokollieren',\n", to: '', test: KI_SCHREIBEN_TEST },
+  'ki-schreiben-ok-locker': { file: AKTIONEN, from: 'counts as written.\n  if (r.ok !== true)', to: 'counts as written.\n  if (r.ok === false)', test: KI_SCHREIBEN_TEST },
+  'ki-schreiben-pfad-versions': { file: KI_SCHREIBEN, from: '/workspaces/${a.workspaceId}/${teil}/${id}', to: '/versions/${a.workspaceId}/${teil}/${id}', test: BUNDLE_TEST },
+  // Store build 0.9.0 with the write part (build.config.mjs)
+  'store-ohne-client-id': STORE('if (!clientIdGesetzt(m)) aus.push(CLIENT_ID_MELDUNG);'),
+  'store-platzhalter-gilt': STORE("&& !id.includes(CLIENT_ID_PLATZHALTER);", ';'),
+  'store-mit-key': STORE('const { key: _key, ...rest } = m;', 'const rest = m;'),
+  'store-selbst-neuladen': STORE('for (const s of SELBST_NEULADEN) if (code.includes(s))', 'for (const s of []) if (code.includes(s))'),
+  'store-ohne-schreibweg': STORE('__SCHREIBTEIL__: JSON.stringify(schreibteil)', '__SCHREIBTEIL__: JSON.stringify(false)'),
+  'store-testfassung-im-paket': STORE('__TESTFASSUNG__: JSON.stringify(test)', '__TESTFASSUNG__: JSON.stringify(true)'),
   'riegel-t1-sha': { file: VORSCHLAG, from: '(await sha256Hex(ist.wert)) === alt.abdruck.toLowerCase()', to: 'true', test: SCHREIBEN_TEST },
   // Display next to the workspace check (plan section 3) and the Yes button
   'vorschlag-nur-hub-ja': { file: ANZEIGE, from: "              : lage !== 'beide'\n", to: '              : false\n', test: ANZEIGE_TEST },

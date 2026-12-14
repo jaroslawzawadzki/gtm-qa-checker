@@ -74,8 +74,11 @@ export type RuntimeMsg = { type: 'panel:toggle' } | { type: 'ping' } | { type: '
   /** AI assessment of a container: the cleaned structure as JSON (src/llm/aufbau.ts). Read only, nothing is written. */
   | { type: 'ki:einschaetzung'; inhalt: string }
   /** Yes on a Hub suggestion: one field at one tag in the workspace (src/background/gtmSchreiben.ts). */
-  | { type: 'vorschlag:schreiben'; auftrag: SchreibAuftrag };
+  | { type: 'vorschlag:schreiben'; auftrag: SchreibAuftrag }
+  /** A ticked and confirmed suggestion of Claude: one field at one tag or variable (src/background/kiSchreiben.ts). */
+  | { type: 'ki:schreiben'; auftrag: KiSchreibAuftrag };
 
 import type { SchreibAuftrag } from '../background/gtmSchreiben';
+import type { KiSchreibAuftrag } from '../background/kiSchreiben';
 
 export type LlmResponse = { ok: true; text: string; model: string } | { ok: false; error: string };
