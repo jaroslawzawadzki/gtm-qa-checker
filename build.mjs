@@ -45,8 +45,9 @@ if (store) {
   console.log(`✓ manifest.json (store build ${m.version}: without oauth2, identity and the Tag Manager API host)`);
 }
 
-// Installation guide (kept in the repo root so it is visible on GitHub) goes into the ZIP too.
-await copyFile('INSTALL.txt', resolve(outDir, 'INSTALL.txt'));
+// Installation guide (kept in the repo root so it is visible on GitHub) goes into the team ZIP. Not into the store
+// build (Daniel 14.12.2026): it says the extension is not in the Chrome Web Store.
+if (!store) await copyFile('INSTALL.txt', resolve(outDir, 'INSTALL.txt'));
 
 // Test build: the manifest gets the store key (same ID as the store build, see build.config.mjs).
 if (test) {

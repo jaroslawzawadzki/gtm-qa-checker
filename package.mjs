@@ -18,6 +18,8 @@ if (store) {
     manifest.oauth2 ? 'oauth2 block' : null,
     (manifest.permissions ?? []).includes('identity') ? 'permission identity' : null,
     (manifest.host_permissions ?? []).some((h) => h.startsWith('https://tagmanager.googleapis.com/')) ? 'host tagmanager.googleapis.com' : null,
+    'key' in manifest ? 'key in the manifest' : null,
+    existsSync(resolve('dist', 'INSTALL.txt')) ? 'INSTALL.txt' : null,
   ].filter(Boolean);
   if (rest.length) throw new Error(`store build still has: ${rest.join(', ')}`);
 }

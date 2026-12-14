@@ -8,6 +8,7 @@ import { SCHREIBTEIL } from '../../shared/fassung';
 import type { KeinGrund, KiZustand, Quellen } from '../kiEinschaetzung';
 import type { Grund, Pruefung } from '../kiPruefung';
 import { h } from './dom';
+import { hakenAus } from '../vorschlagKarte';
 
 const tki = defineMessages({
   en: {
@@ -64,6 +65,7 @@ const tki = defineMessages({
     braucht: 'Needs a decision: {why}',
     regelWiderspruch: 'Rule and Claude contradict each other.',
     umsetzenAus: 'Applying suggestions by Claude is switched off. Change the field yourself in GTM.',
+    nurLesen: 'View only. Writing comes with the next version.',
     leer: '(empty)',
     code: '(code)',
     tabelle: '(table)',
@@ -148,6 +150,7 @@ const tki = defineMessages({
     braucht: 'Braucht Entscheidung: {why}',
     regelWiderspruch: 'Regel und Claude widersprechen sich.',
     umsetzenAus: 'Das Umsetzen von Vorschlägen von Claude ist ausgeschaltet. Ändere das Feld selbst im GTM.',
+    nurLesen: 'Nur Ansicht. Schreiben kommt mit der nächsten Fassung.',
     leer: '(leer)',
     code: '(Code)',
     tabelle: '(Tabelle)',
@@ -232,6 +235,7 @@ const tki = defineMessages({
     braucht: 'Wymaga decyzji: {why}',
     regelWiderspruch: 'Reguła i Claude są sprzeczne.',
     umsetzenAus: 'Stosowanie propozycji Claude jest wyłączone. Zmień pole samodzielnie w GTM.',
+    nurLesen: 'Tylko podgląd. Zapis pojawi się w następnej wersji.',
     leer: '(puste)',
     code: '(kod)',
     tabelle: '(tabela)',
@@ -362,7 +366,9 @@ function vorschlag(v: KiVorschlag, d: KiBlockDaten): HTMLElement {
   const alt = wertText(v.alt, d.zeige);
   const neu = wertText(v.neu, d.zeige);
   let box: HTMLInputElement | null = null;
-  // Store build without the write part (src/shared/fassung.ts): read only, no tick box at all.
+  // Store build without the write part (src/shared/fassung.ts): the tick box is shown, never tickable, with the reason
+  // (Daniel 14.12.2026: "Schreiben kommt mit der nächsten Fassung").
+  if (!SCHREIBTEIL) box = hakenAus(tki('nurLesen'));
   if (SCHREIBTEIL) {
     box = h('input', {
       type: 'checkbox',
@@ -394,7 +400,11 @@ function vorschlag(v: KiVorschlag, d: KiBlockDaten): HTMLElement {
         h('span', { class: `vl-neu${neu.beschreibung ? ' beschreibung' : ''}` }, neu.text),
       ),
       h('div', { class: 'ki-grund' }, v.begruendung),
-      p.haken ? null : h('div', { class: 'ki-braucht' }, tki('braucht', { why: grundText(p.grund) })),
+      p.haken
+        ? null
+        : !SCHREIBTEIL && p.grund === 'schalter_aus'
+          ? h('div', { class: 'ki-braucht' }, tki('nurLesen'))
+          : h('div', { class: 'ki-braucht' }, tki('braucht', { why: grundText(p.grund) })),
       d.widerspruch.has(v.kennung) ? h('div', { class: 'ki-braucht' }, tki('regelWiderspruch')) : null,
     ),
   );
@@ -446,7 +456,7 @@ export function kiBlock(d: KiBlockDaten): HTMLElement {
       { class: 'top ki-vorschlaege' },
       h('li', { class: 'vl-kopf' }, h('span', { class: 'vl-titel' }, tki('vorschlaege', { n: e.vorschlaege.length }))),
       ...e.vorschlaege.map((v) => vorschlag(v, d)),
-      h('li', { class: 'vl-fuss' }, h('div', { class: 'vl-hinweis small muted' }, e.vorschlaege.length ? tki('umsetzenAus') : tki('keineVorschlaege'))),
+      h('li', { class: 'vl-fuss' }, h('div', { class: 'vl-hinweis small muted' }, e.vorschlaege.length ? tki(SCHREIBTEIL ? 'umsetzenAus' : 'nurLesen') : tki('keineVorschlaege'))),
     ),
     e.von_hand.length
       ? h(
