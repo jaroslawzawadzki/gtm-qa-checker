@@ -65,6 +65,7 @@ export const MUTATIONEN = {
   'ki-einsch-immer-mit-website': { file: 'src/content/kiEinschaetzung.ts', from: '{ mitWebsite: !quellen.ohne_website }', to: '{ mitWebsite: true }', test: EINSCH_TEST },
   'ki-einsch-ohne-kopplung': { file: 'src/content/kiEinschaetzung.ts', from: "if (!(await u.gekoppelt())) return { art: 'kein', grund: 'nicht_gekoppelt' };", to: '', test: EINSCH_TEST },
   'ki-einsch-anfrage-roh': { file: KI, from: 'const body = koerper(sauber.container, JSON.stringify(sauber));', to: 'const body = koerper(sauber.container, inhalt);', test: EINSCH_TEST },
+  'ki-einsch-kennwort': { file: KI, from: 'Authorization: `Bearer ${kennwort}`', to: 'Authorization: `Bearer`', test: EINSCH_TEST },
   'ki-einsch-anfrage-ohne-hub': { file: KI, from: "if (!hub) return { ok: false, grund: 'nicht gekoppelt' };", to: "if (!hub) hub = { url: 'https://hub.example.invalid', password: '' };", test: EINSCH_TEST },
   // Block "Vorschläge" (2026-12-14): a tick only where the card has a Yes; one write after the other; one reload
   'liste-haken-ohne-ja': { file: LISTE, from: "return schreibenEingerichtet && k.ja === true && etikett(k, stand) === 'vorschlag';", to: "return schreibenEingerichtet && etikett(k, stand) !== 'angenommen' && etikett(k, stand) !== 'abgelehnt';", test: LISTE_TEST },

@@ -78,11 +78,14 @@ export async function einschaetzung(hub: HubAi | null, inhalt: string, doFetch: 
   if (!sauber) return { ok: false, grund: 'Anfrage ungueltig' };
   const body = koerper(sauber.container, JSON.stringify(sauber));
   if (new TextEncoder().encode(body).length > MAX_BYTES) return { ok: false, grund: 'zu gross' };
+  // Own name for the password: the header line of complete() below stays unique in this file (its counter-check
+  // ki-kennwort replaces that line, and hit this one instead while both read the same).
+  const kennwort = hub.password;
   let res: Response;
   try {
     res = await doFetch(`${hub.url.replace(/\/+$/, '')}/ki/v1/einschaetzung`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hub.password}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${kennwort}` },
       body,
     });
   } catch {
