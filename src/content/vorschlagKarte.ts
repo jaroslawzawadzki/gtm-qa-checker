@@ -232,6 +232,9 @@ export const KARTE_CSS = /* css */ `
 .vk.kompakt .vk-el { font-size: 12.5px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .vk.kompakt .vk-titel { margin-top: 3px; font-size: 12.5px; font-weight: 400; color: #374151; }
 .vk.kompakt .vk-wechsel { background: none; padding: 0; margin-top: 3px; font-size: 12px; }
+@container gtmqa-panel (min-width: 520px) {
+  .vk.kompakt .vk-wechsel { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; }
+}
 .vk.kompakt .vk-knoepfe { margin-top: 10px; gap: 6px; }
 .vk.kompakt button { padding: 6px 14px; font-size: 12.5px; }
 .vk .sev { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; }

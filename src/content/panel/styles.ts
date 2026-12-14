@@ -101,8 +101,17 @@ export const styles = /* css */ `
   display: flex; flex-direction: column;
   background: var(--bg-soft); border-left: 1px solid var(--border);
   box-shadow: -8px 0 30px rgba(17, 24, 39, .14);
+  container: gtmqa-panel / inline-size;
 }
 .panel[hidden] { display: none; }
+/* Width grip (breite.ts): an 8 px strip over the left edge, a short handle line on hover, focus and while dragging. */
+.breite-griff { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; z-index: 2; cursor: ew-resize; touch-action: none; }
+.breite-griff::after {
+  content: ''; position: absolute; left: 3px; top: 50%; width: 2px; height: 40px; margin-top: -20px; border-radius: 2px;
+  background: var(--primary); opacity: 0; transition: opacity .15s;
+}
+.breite-griff:hover::after, .breite-griff:focus-visible::after, .breite-griff.zieht::after { opacity: 1; }
+.breite-griff:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 4px; }
 
 header {
   padding: 10px 12px; display: flex; align-items: center; gap: 8px;
