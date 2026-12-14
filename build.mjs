@@ -3,9 +3,9 @@
 // so each entry is bundled separately into dist/.
 // TESTFASSUNG=1: test build, the extension reloads itself after every new build (build-stamp.txt, see build.config.mjs).
 import { build } from 'vite';
-import { copyFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { ENTRIES, entryConfig, STAMP_FILE, testfassung } from './build.config.mjs';
+import { ENTRIES, entryConfig, manifestFuer, STAMP_FILE, testfassung } from './build.config.mjs';
 
 const watch = process.argv.includes('--watch');
 // --prod: smaller bundles for distribution (no inline source maps, minified).
@@ -36,6 +36,13 @@ for (const [name, entry] of Object.entries(ENTRIES)) {
 
 // Installation guide (kept in the repo root so it is visible on GitHub) goes into the ZIP too.
 await copyFile('INSTALL.txt', resolve(outDir, 'INSTALL.txt'));
+
+// Test build: the manifest gets the store key (same ID as the store build, see build.config.mjs).
+if (test) {
+  const datei = resolve(outDir, 'manifest.json');
+  await writeFile(datei, `${JSON.stringify(manifestFuer(JSON.parse(await readFile(datei, 'utf8')), true), null, 2)}\n`);
+  console.log('✓ manifest.json (test build: store key, ID of the store build)');
+}
 
 // Test build: the stamp comes last, after every bundle is written, so the extension never reloads half a build.
 if (test) {

@@ -54,6 +54,15 @@ test('default build and package: no bundle has reload code or the stamp poller',
   }
 });
 
+test('test build: manifest key gives the store ID (OAuth client of the store item); every other build has no key', async () => {
+  const m = JSON.parse(readFileSync(resolve('public/manifest.json'), 'utf8'));
+  assert.equal(m.key, undefined, 'public/manifest.json (store and team ZIP) must not carry a key');
+  assert.equal(cfg.manifestFuer(m, false).key, undefined, 'default build and package: no key');
+  const t = cfg.manifestFuer(m, true);
+  assert.equal(await cfg.idAusKey(t.key), cfg.STORE_ID, 'test build: the key yields the store ID');
+  assert.equal(cfg.STORE_ID, 'ikclfncgcicfkbpahgkdokokmgppbomd');
+});
+
 test('test build: the background polls the stamp and reloads, the GTM tab follows (the check above is not empty)', async () => {
   const files = await bundles('testfassung-test', { prod: false, test: cfg.testfassung({ TESTFASSUNG: '1' }) });
   for (const m of BACKGROUND) assert.equal(files.background.includes(m), true, `background.js of the test build: missing ${m}`);
