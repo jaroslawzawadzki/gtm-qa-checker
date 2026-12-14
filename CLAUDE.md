@@ -29,6 +29,13 @@ conditions only (contract `vertrag-vorschlaege.md` in the store folder, Hub func
 - **Behind the Hub switch** `extension_schreiben` (default off; on only with Daniel's Go). Switch off: no Yes button
   and no write call at all.
 
+**2026-12-14, decision Daniel: a list with tick boxes replaces "one click, one change".** The panel block "Vorschläge"
+(`src/content/vorschlagListe.ts`, `panel/qaTab.ts`) has a tick box per change, old and new, grouped by kind, and one
+button "Ausgewählte umsetzen (n)" with a confirmation in the panel. Still true: nothing is ticked by default, a tick is
+only possible where the single card has a Yes button, nothing is written before the confirmation, every change is its
+own write through the same Yes action (one field, one tag, own Hub protocol line), one after the other, and the GTM
+view reloads once at the end. Tests `tests/vorschlag-liste.test.mjs`, counter-checks `liste-*`.
+
 Hard bolts in `src/background/gtmSchreiben.ts` and `src/shared/vorschlaege.ts`, each with a test
 (`tests/schreiben.test.mjs`, `tests/schreiben-bundle.test.mjs`) and a counter-check (`schreiben-*`, `riegel-*` in
 `tests/mutationen.mjs`):

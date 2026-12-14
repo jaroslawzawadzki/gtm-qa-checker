@@ -106,7 +106,8 @@ export function kartenAktionen(
       o.nachEntscheidung?.();
       return { ok: true, text: r.sent ? '' : tk('wartet') };
     },
-    async ja(k: VorschlagKarte) {
+    neuLaden: () => void setTimeout(reload, 2500),
+    async ja(k: VorschlagKarte, opt?: { ohneReload?: boolean }) {
       if (!ctx.publicId || !ctx.accountId || !ctx.containerId || !workspaceId) return { ok: false, text: tk('fehler', { why: g('ids_aus_adresse') }) };
       const auftrag: SchreibAuftrag = { container: ctx.publicId, accountId: ctx.accountId, containerId: ctx.containerId, workspaceId, vorschlagId: k.vorschlag.vorschlag_id };
       let r: SchreibErgebnis | undefined;
@@ -122,7 +123,7 @@ export function kartenAktionen(
       // The change is made; the decision waits in the outbox if the Hub is unreachable right now.
       await hubSync.entscheiden({ vorschlag: k.vorschlag.vorschlag_id, entscheidung: 'ja', grund: '' });
       o.nachEntscheidung?.();
-      setTimeout(reload, 2500);
+      if (!opt?.ohneReload) setTimeout(reload, 2500);
       return { ok: true, text: '' };
     },
   };

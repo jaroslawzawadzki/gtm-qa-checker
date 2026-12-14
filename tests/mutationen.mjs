@@ -22,8 +22,21 @@ const ANZEIGE = 'src/content/vorschlagAnzeige.ts';
 const ANZEIGE_TEST = 'tests/vorschlaege.test.mjs';
 const AKTIONEN = 'src/content/vorschlagAktionen.ts';
 const JA_TEST = 'tests/vorschlag-ja.test.mjs';
+const LISTE = 'src/content/vorschlagListe.ts';
+const LISTE_TEST = 'tests/vorschlag-liste.test.mjs';
 
 export const MUTATIONEN = {
+  // Block "Vorschläge" (2026-12-14): a tick only where the card has a Yes; one write after the other; one reload
+  'liste-haken-ohne-ja': { file: LISTE, from: "return schreibenEingerichtet && k.ja === true && etikett(k, stand) === 'vorschlag';", to: "return schreibenEingerichtet && etikett(k, stand) !== 'angenommen' && etikett(k, stand) !== 'abgelehnt';", test: LISTE_TEST },
+  'liste-haken-ohne-oauth': { file: LISTE, from: "return schreibenEingerichtet && k.ja === true && etikett(k, stand) === 'vorschlag';", to: "return k.ja === true && etikett(k, stand) === 'vorschlag';", test: LISTE_TEST },
+  'liste-haken-entschieden': { file: LISTE, from: "return schreibenEingerichtet && k.ja === true && etikett(k, stand) === 'vorschlag';", to: 'return schreibenEingerichtet && k.ja === true;', test: LISTE_TEST },
+  'liste-zahl-alle-haken': { file: LISTE, from: '.filter((k) => auswahl.has(k.vorschlag.vorschlag_id) && waehlbar(k, stand(k.vorschlag.vorschlag_id), schreibenEingerichtet));', to: '.filter((k) => auswahl.has(k.vorschlag.vorschlag_id));', test: LISTE_TEST },
+  'liste-alle-ohne-haken': { file: LISTE, from: '.filter((k) => auswahl.has(k.vorschlag.vorschlag_id) && waehlbar(k, stand(k.vorschlag.vorschlag_id), schreibenEingerichtet));', to: '.filter((k) => waehlbar(k, stand(k.vorschlag.vorschlag_id), schreibenEingerichtet));', test: LISTE_TEST },
+  'liste-gleichzeitig': { file: LISTE, from: '      r = await ja(k);', to: '      r = { ok: true, text: "" }; void ja(k);', test: LISTE_TEST },
+  'liste-ok-locker': { file: LISTE, from: '    if (r.ok === true) angelegt++;', to: '    if (r.ok) angelegt++;', test: LISTE_TEST },
+  'liste-stopp-bei-fehler': { file: LISTE, from: "      r = { ok: false, text: '' };\n    }", to: "      r = { ok: false, text: '' };\n    }\n    if (r.ok !== true) { fehler++; melde(k, { ok: false, text: r.text }); break; }", test: LISTE_TEST },
+  'liste-gruppen-reihenfolge': { file: LISTE, from: '.sort((a, b) => rang(a.art) - rang(b.art) || a.i - b.i)', to: '.sort((a, b) => a.i - b.i)', test: LISTE_TEST },
+  'liste-reload-je-aenderung': { file: AKTIONEN, from: 'if (!opt?.ohneReload) setTimeout(reload, 2500);', to: 'setTimeout(reload, 2500);', test: LISTE_TEST },
   // Yes on a card: only an explicit ok: true counts as written (mockup: nothing shown as accepted on a write error)
   'ja-ok-locker': { file: AKTIONEN, from: 'if (r.ok !== true) return', to: 'if (r.ok === false) return', test: JA_TEST },
   'ja-grund-undefined': { file: AKTIONEN, from: "typeof r.grund === 'string' && r.grund ? grundLabel(r.grund) : g('keine_antwort')", to: 'grundLabel(r.grund)', test: JA_TEST },

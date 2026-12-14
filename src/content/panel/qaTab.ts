@@ -14,14 +14,60 @@ import { elementLine, fixLine, TOP_N, topFindings } from './compact';
 import { h } from './dom';
 import { t } from './i18n';
 import { etikett, fundDesFalls, kartenReihenfolge, type VorschlagKarte } from '../vorschlagAnzeige';
-import { etikettElement, vorschlagKarte, type KartenAktionen } from '../vorschlagKarte';
+import { altIstBeschreibung, altText as vorschlagAltText, artLabel, etikettElement, neuIstBeschreibung, neuText, tk, vorschlagKarte, type KartenAktionen } from '../vorschlagKarte';
+import { gewaehlte, gruppen, setzeUm, waehlbar, type UmsetzErgebnis } from '../vorschlagListe';
 import { lokalerStand } from '../vorschlagStand';
 import { defineMessages } from '../../i18n';
 
 const tq = defineMessages({
-  en: { alle: 'All {n} findings', fuss: 'You publish in GTM yourself.' },
-  de: { alle: 'Alle {n} Befunde', fuss: 'Veröffentlichen machst du selbst im GTM.' },
-  pl: { alle: 'Wszystkie wyniki: {n}', fuss: 'Publikujesz sam w GTM.' },
+  en: {
+    alle: 'All {n} findings',
+    fuss: 'You publish in GTM yourself.',
+    vorschlaege: 'Suggestions ({n})',
+    waehlen: 'Select: {name}',
+    umsetzen: 'Apply selected ({n})',
+    alle_waehlen: 'select all',
+    keine: 'select none',
+    bestaetigenFrage: 'Create {n} changes in the workspace?',
+    bestaetigenHinweis: 'Only the workspace changes. Nothing is published.',
+    bestaetigenJa: 'Yes, create {n}',
+    abbrechen: 'Cancel',
+    laeuft: 'Creating in the workspace, one after the other...',
+    bilanz: '{ok} of {n} created in the workspace.',
+    nichtsWaehlbar: 'No change can be selected right now. Open a row to see why.',
+  },
+  de: {
+    alle: 'Alle {n} Befunde',
+    fuss: 'Veröffentlichen machst du selbst im GTM.',
+    vorschlaege: 'Vorschläge ({n})',
+    waehlen: 'Auswählen: {name}',
+    umsetzen: 'Ausgewählte umsetzen ({n})',
+    alle_waehlen: 'alle auswählen',
+    keine: 'keine auswählen',
+    bestaetigenFrage: '{n} Änderungen im Arbeitsbereich anlegen?',
+    bestaetigenHinweis: 'Es ändert sich nur der Arbeitsbereich. Nichts wird veröffentlicht.',
+    bestaetigenJa: 'Ja, {n} anlegen',
+    abbrechen: 'Abbrechen',
+    laeuft: 'Lege im Arbeitsbereich an, eine nach der anderen...',
+    bilanz: '{ok} von {n} im Arbeitsbereich angelegt.',
+    nichtsWaehlbar: 'Gerade ist keine Änderung wählbar. Öffne eine Zeile, dort steht der Grund.',
+  },
+  pl: {
+    alle: 'Wszystkie wyniki: {n}',
+    fuss: 'Publikujesz sam w GTM.',
+    vorschlaege: 'Propozycje ({n})',
+    waehlen: 'Zaznacz: {name}',
+    umsetzen: 'Zastosuj zaznaczone ({n})',
+    alle_waehlen: 'zaznacz wszystkie',
+    keine: 'odznacz wszystkie',
+    bestaetigenFrage: 'Utworzyć {n} zmian w obszarze roboczym?',
+    bestaetigenHinweis: 'Zmienia się tylko obszar roboczy. Nic nie jest publikowane.',
+    bestaetigenJa: 'Tak, utwórz {n}',
+    abbrechen: 'Anuluj',
+    laeuft: 'Tworzę w obszarze roboczym, jedna po drugiej...',
+    bilanz: '{ok} z {n} utworzono w obszarze roboczym.',
+    nichtsWaehlbar: 'Teraz nie można zaznaczyć żadnej zmiany. Otwórz wiersz, tam jest powód.',
+  },
 });
 /** Footer under "Create report" while suggestions are shown (mockup 2026-12-11). */
 export const fussText = (): string => tq('fuss');
@@ -65,6 +111,15 @@ export class QaTab {
   private aktionen: KartenAktionen | null = null;
   /** The suggestion whose row is open in the short list (default: the first). */
   private offeneKarte: number | null = null;
+  /** Ticked suggestions of the block "Vorschläge" (nothing ticked by default). */
+  private auswahl = new Set<number>();
+  /** State of "Ausgewählte umsetzen": the question is open, the run, the result per suggestion (null = running). */
+  private umsetzen: { bestaetigen: boolean; laeuft: boolean; bilanz: string | null; ergebnisse: Map<number, UmsetzErgebnis | null> } = {
+    bestaetigen: false,
+    laeuft: false,
+    bilanz: null,
+    ergebnisse: new Map(),
+  };
   /** "Website: host · source" under Check container (filled by the panel). */
   private readonly websiteBox = h('div', { class: 'website-zeile' });
 
@@ -77,6 +132,9 @@ export class QaTab {
     this.karten = karten;
     this.aktionen = aktionen;
     if (!karten.some((k) => k.vorschlag.vorschlag_id === this.offeneKarte)) this.offeneKarte = null;
+    // A tick never outlives its suggestion (other container, other workspace, new answer of the Hub).
+    const da = new Set(karten.map((k) => k.vorschlag.vorschlag_id));
+    for (const id of [...this.auswahl]) if (!da.has(id)) this.auswahl.delete(id);
     if (this.shownLint) this.renderSummary(this.shownLint);
   }
 
@@ -89,13 +147,157 @@ export class QaTab {
    * old -> new, Ja / Nein and "am Feld zeigen"; then findings without a card, at most TOP_N rows together.
    */
   private kartenZeilen(r: LintResult): { zeilen: Node[]; ohneKarte: Finding[] } {
-    const sortiert = kartenReihenfolge(this.karten, lokalerStand).slice(0, TOP_N);
+    // Block "Vorschläge" (Daniel 2026-12-14): every suggestion, grouped by change kind, a tick box per change.
+    const sortiert = kartenReihenfolge(this.karten, lokalerStand);
     const offen = this.offeneKarte ?? sortiert[0]?.vorschlag.vorschlag_id ?? null;
-    const zeilen: Node[] = sortiert.map((k) => {
-      if (k.vorschlag.vorschlag_id === offen && this.aktionen) return h('li', {}, vorschlagKarte(k, this.aktionen, 'kompakt'));
+    const eingerichtet = this.aktionen?.schreibenEingerichtet === true;
+    const haken = (k: VorschlagKarte): HTMLElement => {
+      const id = k.vorschlag.vorschlag_id;
+      const frei = waehlbar(k, lokalerStand(id), eingerichtet) && !this.umsetzen.laeuft;
+      const box = h('input', {
+        type: 'checkbox',
+        class: 'vl-haken',
+        disabled: !frei,
+        'aria-label': tq('waehlen', { name: k.vorschlag.element.name || k.vorschlag.element.id }),
+        onChange: () => {
+          if (box.checked) this.auswahl.add(id);
+          else this.auswahl.delete(id);
+          this.umsetzen.bestaetigen = false;
+          this.renderSummary(r);
+        },
+      }) as HTMLInputElement;
+      box.checked = frei && this.auswahl.has(id);
+      return box;
+    };
+    const ergebnisZeile = (k: VorschlagKarte): HTMLElement | null => {
+      const e = this.umsetzen.ergebnisse.get(k.vorschlag.vorschlag_id);
+      if (e === undefined) return null;
+      if (e === null) return h('div', { class: 'vl-ergebnis' }, tk('laeuft'));
+      return e.ok ? null : h('div', { class: 'vl-ergebnis err' }, e.text || tk('fehler', { why: tk('unbekannt') }));
+    };
+    const zeile = (k: VorschlagKarte): HTMLElement => {
+      if (k.vorschlag.vorschlag_id === offen && this.aktionen)
+        return h('li', { class: 'vl-zeile' }, haken(k), h('div', { class: 'vl-inhalt' }, vorschlagKarte(k, this.aktionen, 'kompakt'), ergebnisZeile(k)));
+      const alt = vorschlagAltText(k);
+      const neu = neuText(k);
       return h(
         'li',
-        {},
+        { class: 'vl-zeile' },
+        haken(k),
+        h(
+          'div',
+          { class: 'vl-inhalt' },
+          this.kartenReihe(k, r),
+          h(
+            'div',
+            { class: 'vl-wechsel' },
+            h('span', { class: `vl-alt${altIstBeschreibung(k) ? ' beschreibung' : ''}` }, alt),
+            h('span', { class: 'vl-pfeil', 'aria-hidden': 'true' }, '→'),
+            h('span', { class: `vl-neu${neuIstBeschreibung(k, neu) ? ' beschreibung' : ''}` }, neu),
+          ),
+          ergebnisZeile(k),
+        ),
+      );
+    };
+    const gr = gruppen(sortiert);
+    const zeilen: Node[] = [
+      h('li', { class: 'vl-kopf' }, h('span', { class: 'vl-titel' }, tq('vorschlaege', { n: sortiert.length }))),
+      ...gr.flatMap((g) => [h('li', { class: 'vl-gruppe' }, `${artLabel(g.art)} (${g.karten.length})`), ...g.karten.map(zeile)]),
+      h('li', { class: 'vl-fuss' }, ...this.umsetzFuss(r, sortiert, eingerichtet)),
+    ];
+    const mitKarte = new Set(this.karten.map((k) => fundDesFalls(k.fall, r.findings)).filter((f): f is Finding => !!f));
+    const ohneKarte = topFindings(r.findings.filter((f) => !mitKarte.has(f))).top.slice(0, Math.max(0, TOP_N - sortiert.length));
+    return { zeilen, ohneKarte };
+  }
+
+  /** Button "Ausgewählte umsetzen (n)", the confirmation in the panel, and the result of the last run. */
+  private umsetzFuss(r: LintResult, sortiert: VorschlagKarte[], eingerichtet: boolean): Node[] {
+    const u = this.umsetzen;
+    const wahl = gewaehlte(sortiert, this.auswahl, lokalerStand, eingerichtet);
+    const n = wahl.length;
+    const moeglich = sortiert.filter((k) => waehlbar(k, lokalerStand(k.vorschlag.vorschlag_id), eingerichtet));
+    const nodes: Node[] = [];
+    if (u.bestaetigen && n > 0 && !u.laeuft) {
+      const ja = h('button', { class: 'btn primary small', type: 'button', onClick: () => void this.setzeAuswahlUm(r, wahl) }, tq('bestaetigenJa', { n }));
+      nodes.push(
+        h(
+          'div',
+          { class: 'vl-bestaetigen', role: 'group', 'aria-label': tq('bestaetigenFrage', { n }) },
+          h('div', { class: 'vl-frage' }, tq('bestaetigenFrage', { n })),
+          h('ul', { class: 'vl-liste' }, ...wahl.map((k) => h('li', {}, `${k.vorschlag.element.name || k.vorschlag.element.id}: ${vorschlagAltText(k)} → ${neuText(k)}`))),
+          h('div', { class: 'small muted' }, tq('bestaetigenHinweis')),
+          h(
+            'div',
+            { class: 'vl-knoepfe' },
+            ja,
+            h('button', { class: 'btn small', type: 'button', onClick: () => ((u.bestaetigen = false), this.renderSummary(r)) }, tq('abbrechen')),
+          ),
+        ),
+      );
+      // The question replaces the button: the focus goes to its Yes, not to the page body.
+      setTimeout(() => ja.isConnected && ja.focus(), 0);
+      return nodes;
+    }
+    const knopf = h(
+      'button',
+      {
+        class: 'btn primary small vl-umsetzen',
+        type: 'button',
+        disabled: n === 0 || u.laeuft,
+        onClick: () => ((u.bestaetigen = true), this.renderSummary(r)),
+      },
+      tq('umsetzen', { n }),
+    );
+    const alle = moeglich.length > 1 && !u.laeuft
+      ? h(
+          'button',
+          {
+            class: 'link-btn',
+            type: 'button',
+            onClick: () => {
+              if (n === moeglich.length) this.auswahl.clear();
+              else for (const k of moeglich) this.auswahl.add(k.vorschlag.vorschlag_id);
+              this.renderSummary(r);
+            },
+          },
+          n === moeglich.length ? tq('keine') : tq('alle_waehlen'),
+        )
+      : null;
+    nodes.push(h('div', { class: 'vl-knoepfe' }, knopf, alle));
+    const hinweis = u.laeuft ? tq('laeuft') : u.bilanz ?? (!this.aktionen ? null : !eingerichtet ? tk('oauth') : moeglich.length === 0 ? tq('nichtsWaehlbar') : null);
+    nodes.push(h('div', { class: 'vl-hinweis small muted', role: 'status' }, hinweis ?? ''));
+    return nodes;
+  }
+
+  /** After the confirmation: one write after the other through the Yes action of the single card. */
+  private async setzeAuswahlUm(r: LintResult, wahl: VorschlagKarte[]): Promise<void> {
+    const a = this.aktionen;
+    const u = this.umsetzen;
+    if (!a || u.laeuft || !wahl.length) return;
+    u.laeuft = true;
+    u.bestaetigen = false;
+    u.bilanz = null;
+    u.ergebnisse = new Map();
+    this.renderSummary(r);
+    const { angelegt } = await setzeUm(
+      wahl,
+      (k) => a.ja(k, { ohneReload: true }),
+      (k, e) => {
+        u.ergebnisse.set(k.vorschlag.vorschlag_id, e);
+        if (e?.ok) this.auswahl.delete(k.vorschlag.vorschlag_id);
+        if (this.shownLint) this.renderSummary(this.shownLint);
+      },
+    );
+    u.laeuft = false;
+    u.bilanz = tq('bilanz', { ok: angelegt, n: wahl.length });
+    if (this.shownLint) this.renderSummary(this.shownLint);
+    // GTM shows the new state only after a reload; one reload for the whole list.
+    if (angelegt > 0) a.neuLaden?.();
+  }
+
+  /** The closed row of one suggestion: element and state label; a click opens its compact card. */
+  private kartenReihe(k: VorschlagKarte, r: LintResult): HTMLElement {
+    return (
         h(
           'button',
           {
@@ -117,12 +319,8 @@ export class QaTab {
             h('span', { class: 'top-el' }, k.vorschlag.element.name || k.vorschlag.element.id),
           ),
           etikettElement(etikett(k, lokalerStand(k.vorschlag.vorschlag_id))),
-        ),
-      );
-    });
-    const mitKarte = new Set(this.karten.map((k) => fundDesFalls(k.fall, r.findings)).filter((f): f is Finding => !!f));
-    const ohneKarte = topFindings(r.findings.filter((f) => !mitKarte.has(f))).top.slice(0, Math.max(0, TOP_N - zeilen.length));
-    return { zeilen, ohneKarte };
+        )
+    );
   }
 
   /** Opened from a marker in GTM's Tags/Triggers/Variables list: full list open, filtered to the element. */

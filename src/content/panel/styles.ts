@@ -372,6 +372,33 @@ ol.top li + li { margin-top: 4px; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .top-fix-label { color: var(--ok); font-weight: 600; }
+/* Block "Vorschläge" (2026-12-14): tick box per change, old and new, grouped, one button for the ticked ones. */
+ol.top li.vl-kopf { margin-top: 2px; }
+.vl-titel { font-size: 12.5px; font-weight: 700; color: var(--text); }
+ol.top li.vl-gruppe { margin-top: 8px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
+ol.top li.vl-zeile { display: flex; align-items: flex-start; gap: 8px; }
+.vl-haken { flex: none; width: 16px; height: 16px; margin: 9px 0 0; accent-color: var(--primary); cursor: pointer; }
+.vl-haken:disabled { cursor: default; opacity: .45; }
+.vl-haken:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.vl-inhalt { flex: 1 1 auto; min-width: 0; }
+.vl-wechsel { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 3px 0 0; padding: 0 10px; font-size: 12px; }
+.vl-alt { color: var(--crit); text-decoration: line-through; overflow-wrap: anywhere; min-width: 0; }
+.vl-neu { color: var(--ok); font-weight: 500; overflow-wrap: anywhere; min-width: 0; }
+.vl-alt.beschreibung, .vl-neu.beschreibung { color: var(--text-2); font-style: italic; font-weight: 400; text-decoration: none; }
+.vl-pfeil { color: var(--text-2); }
+@container gtmqa-panel (min-width: 520px) {
+  .vl-wechsel { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; }
+}
+.vl-ergebnis { margin: 3px 0 0; padding: 0 10px; font-size: 12px; color: var(--text-2); }
+.vl-ergebnis.err { color: var(--crit); font-weight: 600; }
+ol.top li.vl-fuss { margin-top: 10px; }
+.vl-knoepfe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.vl-hinweis { margin-top: 6px; }
+.vl-hinweis:empty { display: none; }
+.vl-bestaetigen { padding: 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--primary-softer); }
+.vl-frage { font-size: 12.5px; font-weight: 700; }
+.vl-liste { margin: 6px 0; padding-left: 18px; font-size: 12px; overflow-wrap: anywhere; }
+.vl-bestaetigen .vl-knoepfe { margin-top: 8px; }
 .sev-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
 .sev-dot.critical { background: var(--crit-line); }
 .sev-dot.warning { background: var(--warn-line); }

@@ -174,7 +174,10 @@ export interface KartenAktionen {
   schreibenEingerichtet: boolean;
   /** Decision made in this tab, if any. */
   stand(id: number): LokalerStand | null;
-  ja(k: VorschlagKarte): Promise<{ ok: boolean; text: string }>;
+  /** ohneReload: the caller writes several changes and reloads the GTM view once at the end (neuLaden). */
+  ja(k: VorschlagKarte, o?: { ohneReload?: boolean }): Promise<{ ok: boolean; text: string }>;
+  /** Reloads the GTM view after the last write of a list. */
+  neuLaden?(): void;
   nein(k: VorschlagKarte, grund: string): Promise<{ ok: boolean; text: string }>;
   /** Panel only: open the tag and the card at its field. */
   amFeldZeigen?(k: VorschlagKarte): void;
