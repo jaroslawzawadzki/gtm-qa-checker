@@ -71,6 +71,8 @@ export function isChannelMsg<T extends ToContentMsg | ToInjectedMsg>(
 export type RuntimeMsg = { type: 'panel:toggle' } | { type: 'ping' } | { type: 'llm:summarize'; input: string }
   /** Review of one Tag Assistant (Preview) event; the answer is JSON (see buildPreviewPrompt). */
   | { type: 'llm:preview'; input: string }
+  /** AI assessment of a container: the cleaned structure as JSON (src/llm/aufbau.ts). Read only, nothing is written. */
+  | { type: 'ki:einschaetzung'; inhalt: string }
   /** Yes on a Hub suggestion: one field at one tag in the workspace (src/background/gtmSchreiben.ts). */
   | { type: 'vorschlag:schreiben'; auftrag: SchreibAuftrag };
 

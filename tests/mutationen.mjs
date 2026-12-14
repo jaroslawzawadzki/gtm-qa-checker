@@ -24,8 +24,48 @@ const AKTIONEN = 'src/content/vorschlagAktionen.ts';
 const JA_TEST = 'tests/vorschlag-ja.test.mjs';
 const LISTE = 'src/content/vorschlagListe.ts';
 const LISTE_TEST = 'tests/vorschlag-liste.test.mjs';
+const PRUEFUNG = 'src/content/kiPruefung.ts';
+const PRUEFUNG_TEST = 'tests/ki-pruefung.test.mjs';
+const EINSCH_TEST = 'tests/ki-einschaetzung.test.mjs';
+const haken = (from, to = '') => ({ file: PRUEFUNG, from, to, test: PRUEFUNG_TEST });
 
 export const MUTATIONEN = {
+  // Check program before any tick on a suggestion of Claude (2026-12-14): one counter-check per rule
+  'ki-haken-arbeitsbereich': haken("if (!k.arbeitsbereich) aus.add('kein_arbeitsbereich');"),
+  'ki-haken-element': haken("if (!el) aus.add('element_fehlt');"),
+  'ki-haken-feld': haken("if (!jetzt) aus.add('feld_fehlt');", "if (!jetzt) aus.delete('feld_fehlt');"),
+  'ki-haken-alt': haken("else if (jetzt.art !== v.alt.art || (jetzt.wert ?? null) !== v.alt.wert) aus.add('alt_passt_nicht');"),
+  'ki-haken-alt-nur-art': haken("else if (jetzt.art !== v.alt.art || (jetzt.wert ?? null) !== v.alt.wert) aus.add('alt_passt_nicht');", "else if (jetzt.art !== v.alt.art) aus.add('alt_passt_nicht');"),
+  'ki-haken-neu-art': haken("if (!(NEU_ARTEN as readonly string[]).includes(neu.art)) aus.add('neu_art');\n  else if", 'if'),
+  'ki-haken-variable': haken("|| !BEZUG.test(neu.wert) || !variableDa(k, neu.wert)) aus.add('variable_fehlt');", "|| !BEZUG.test(neu.wert)) aus.add('variable_fehlt');"),
+  'ki-haken-variable-eingebaut': haken('...(k.eingebautBekannt ? k.aufbau.eingebaut : [])', '...k.aufbau.eingebaut'),
+  'ki-haken-variable-doppelt': haken('.filter((n) => `{{${n}}}` === bezug).length === 1;', '.filter((n) => `{{${n}}}` === bezug).length >= 1;'),
+  'ki-haken-auswahl': haken("if (typeof w !== 'string' || !(w === 'true' || w === 'false' || TOKEN.test(w)) || klassifiziere(teile.zeile ?? teile.feld, w).art !== 'auswahl') aus.add('auswahl_form');"),
+  'ki-haken-text-zeichen': haken("if (!w.trim() || /[<>]/.test(w) || w.includes('{{')) aus.add('text_zeichen');"),
+  'ki-haken-text-code': haken("if (codeText(w)) aus.add('text_code');"),
+  'ki-haken-text-laenge': haken("if (w.length > MAX_TEXT) aus.add('text_laenge');"),
+  'ki-haken-platzhalter': haken("if (PLATZHALTER.test(w.trim()) && !k.kennt(w.trim())) aus.add('platzhalter_unbekannt');"),
+  'ki-haken-leer': haken("else if (neu.wert !== null) aus.add('leer_form');"),
+  'ki-haken-html-tag': haken("if (el && v.element_art === 'tag' && el.typ === 'html') aus.add('html_tag');"),
+  'ki-haken-js-variable': haken("if (el && v.element_art === 'variable' && el.typ === 'jsm') aus.add('js_variable');"),
+  'ki-haken-code-feld': haken("if (istCodeFeld) aus.add('code_feld');\n  else if", 'if'),
+  'ki-haken-code-wert': haken("else if (v.alt.art === 'code') aus.add('code_wert');"),
+  'ki-haken-schalter': haken("if (!k.schreibenAn) aus.add('schalter_aus');"),
+  'ki-haken-schalter-an': haken('export function kiSchreibenAn(): boolean {\n  return false;', 'export function kiSchreibenAn(): boolean {\n  return true;'),
+  'ki-haken-reihenfolge': haken('return GRUENDE.filter((g) => aus.has(g));', 'return [...aus];'),
+  'ki-haken-widerspruch': haken('if (v.neu.art === neu.art && v.neu.wert === (neu.wert ?? null)) continue;'),
+  // AI assessment, read part: payload, fingerprint, store, answer, call
+  'ki-einsch-ohne-platzhalter': { file: 'src/llm/aufbau.ts', from: 'const setze = (s: string): string => karte.setze(s);', to: 'const setze = (s: string): string => s;', test: EINSCH_TEST },
+  'ki-einsch-ohne-merkmale': { file: 'src/llm/aufbau.ts', from: "merkmale: v.type === 'jsm' ? merkmaleAusCode(v.parameters.find((p) => p.key === 'javascript')?.value) : [],", to: 'merkmale: [],', test: EINSCH_TEST },
+  'ki-einsch-ohne-kuerzen': { file: 'src/llm/aufbau.ts', from: "if (!pausiert) return { status: 'zu_gross' };", to: "return { status: 'zu_gross' };", test: EINSCH_TEST },
+  'ki-einsch-abdruck-mit-zeit': { file: 'src/llm/aufbau.ts', from: 'stand: { ...aufbau.stand, gelesen: null }', to: 'stand: { ...aufbau.stand }', test: EINSCH_TEST },
+  'ki-einsch-immer-gespeichert': { file: 'src/content/kiEinschaetzung.ts', from: 'if (obj(alt) && alt.abdruck === fingerabdruck &&', to: 'if (obj(alt) &&', test: EINSCH_TEST },
+  'ki-einsch-nie-gespeichert': { file: 'src/content/kiEinschaetzung.ts', from: 'if (obj(alt) && alt.abdruck === fingerabdruck &&', to: 'if (false &&', test: EINSCH_TEST },
+  'ki-einsch-ohne-pruefung': { file: 'src/content/kiEinschaetzung.ts', from: 'const p = pruefeEinschaetzung(j.einschaetzung, { mitWebsite: !quellen.ohne_website });', to: 'const p = { ok: true, wert: j.einschaetzung, grund: "" };', test: EINSCH_TEST },
+  'ki-einsch-immer-mit-website': { file: 'src/content/kiEinschaetzung.ts', from: '{ mitWebsite: !quellen.ohne_website }', to: '{ mitWebsite: true }', test: EINSCH_TEST },
+  'ki-einsch-ohne-kopplung': { file: 'src/content/kiEinschaetzung.ts', from: "if (!(await u.gekoppelt())) return { art: 'kein', grund: 'nicht_gekoppelt' };", to: '', test: EINSCH_TEST },
+  'ki-einsch-anfrage-roh': { file: KI, from: 'const body = koerper(sauber.container, JSON.stringify(sauber));', to: 'const body = koerper(sauber.container, inhalt);', test: EINSCH_TEST },
+  'ki-einsch-anfrage-ohne-hub': { file: KI, from: "if (!hub) return { ok: false, grund: 'nicht gekoppelt' };", to: "if (!hub) hub = { url: 'https://hub.example.invalid', password: '' };", test: EINSCH_TEST },
   // Block "Vorschläge" (2026-12-14): a tick only where the card has a Yes; one write after the other; one reload
   'liste-haken-ohne-ja': { file: LISTE, from: "return schreibenEingerichtet && k.ja === true && etikett(k, stand) === 'vorschlag';", to: "return schreibenEingerichtet && etikett(k, stand) !== 'angenommen' && etikett(k, stand) !== 'abgelehnt';", test: LISTE_TEST },
   'liste-haken-ohne-oauth': { file: LISTE, from: "return schreibenEingerichtet && k.ja === true && etikett(k, stand) === 'vorschlag';", to: "return k.ja === true && etikett(k, stand) === 'vorschlag';", test: LISTE_TEST },

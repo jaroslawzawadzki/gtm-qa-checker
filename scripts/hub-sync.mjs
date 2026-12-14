@@ -21,6 +21,9 @@ const DATEIEN = {
   'markierungen.mjs': 'backend-n8n/agenten/markierungen.mjs',
   // Cleaning before any AI call: the extension cleans before sending, the Hub again before forwarding (plan "KI ein Weg").
   'ki-bereinigung.mjs': 'backend-n8n/agenten/ki-bereinigung.mjs',
+  // AI assessment of a container (2026-12-14): allowlist for the payload, placeholders for measurement ids, the fixed
+  // form of the answer. Imports ./ki-bereinigung.mjs, so both are copied together.
+  'ki-einschaetzung.mjs': 'backend-n8n/agenten/ki-einschaetzung.mjs',
 };
 const ZIEL = resolve('src/hub');
 const sha = (pfad) => createHash('sha256').update(readFileSync(pfad)).digest('hex');

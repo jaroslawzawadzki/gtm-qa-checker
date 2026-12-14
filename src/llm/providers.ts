@@ -11,6 +11,8 @@
 // on the list, every other value as its shape. The Hub cleans it again, the same way, before it forwards it.
 import { defineMessages } from '../i18n';
 import { bereinigeStreng } from '../hub/ki-bereinigung.mjs';
+import { bereinigeAufbau } from '../hub/ki-einschaetzung.mjs';
+import { koerper, MAX_BYTES } from './aufbau';
 
 const t = defineMessages({
   en: {
@@ -59,6 +61,40 @@ function containerOf(input: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Answer of the kind "einschaetzung": the JSON text of the Hub, or the reason there is none (the Hub's own words). */
+export type EinschaetzungAntwort = { ok: true; text: string } | { ok: false; grund: string };
+
+/**
+ * AI assessment of a container (2026-12-14): POST <hubUrl>/ki/v1/einschaetzung, same password as the other kinds.
+ * Body {"container", "inhalt"}; there is no "anweisung", the instruction is fixed on the server. The content is the
+ * cleaned structure (src/llm/aufbau.ts); it is cleaned here once more with the Hub's allowlist, so nothing leaves the
+ * service worker that did not pass it. Not linked, not a valid structure or too large: no request.
+ */
+export async function einschaetzung(hub: HubAi | null, inhalt: string, doFetch: typeof fetch = fetch): Promise<EinschaetzungAntwort> {
+  if (!hub) return { ok: false, grund: 'nicht gekoppelt' };
+  const sauber = bereinigeAufbau(inhalt);
+  if (!sauber) return { ok: false, grund: 'Anfrage ungueltig' };
+  const body = koerper(sauber.container, JSON.stringify(sauber));
+  if (new TextEncoder().encode(body).length > MAX_BYTES) return { ok: false, grund: 'zu gross' };
+  let res: Response;
+  try {
+    res = await doFetch(`${hub.url.replace(/\/+$/, '')}/ki/v1/einschaetzung`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hub.password}` },
+      body,
+    });
+  } catch {
+    return { ok: false, grund: 'keine Verbindung' };
+  }
+  const antwort = (await res.json().catch(() => null)) as { leer?: boolean; text?: unknown; grund?: unknown } | null;
+  if (res.status === 403) return { ok: false, grund: 'KI ist aus' };
+  if (res.status === 401) return { ok: false, grund: 'nicht gekoppelt' };
+  if (res.status === 429) return { ok: false, grund: 'Limit erreicht' };
+  if (res.status === 413) return { ok: false, grund: 'zu gross' };
+  if (res.ok && antwort?.leer === false && typeof antwort.text === 'string' && antwort.text.trim()) return { ok: true, text: antwort.text };
+  return { ok: false, grund: typeof antwort?.grund === 'string' && antwort.grund ? antwort.grund.slice(0, 80) : `HTTP ${res.status}` };
 }
 
 export async function complete(hub: HubAi | null, art: AiArt, system: string, user: string, doFetch: typeof fetch = fetch): Promise<LlmResult> {
