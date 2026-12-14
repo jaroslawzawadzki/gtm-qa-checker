@@ -18,7 +18,13 @@ import { altIstBeschreibung, altText as vorschlagAltText, artLabel, etikettEleme
 import { gewaehlte, gruppen, setzeUm, waehlbar, type UmsetzErgebnis } from '../vorschlagListe';
 import { lokalerStand } from '../vorschlagStand';
 import { SCHREIBTEIL } from '../../shared/fassung';
-import { defineMessages } from '../../i18n';
+import { defineMessages, getLang } from '../../i18n';
+import { baueAufbau, type AufbauEingabe, type AufbauErgebnis } from '../../llm/aufbau';
+import type { EinschaetzungAntwort } from '../../llm/providers';
+import type { RuntimeMsg } from '../../shared/messages';
+import { holeEinschaetzung, type KiZustand } from '../kiEinschaetzung';
+import { kiSchreibenAn, pruefeVorschlag, regelWiderspruch, type PruefKontext } from '../kiPruefung';
+import { kiBlock, regelWiderspruchText } from './kiBlock';
 
 const tq = defineMessages({
   en: {
@@ -124,8 +130,127 @@ export class QaTab {
   /** "Website: host · source" under Check container (filled by the panel). */
   private readonly websiteBox = h('div', { class: 'website-zeile' });
 
+  /** Block "Einschätzung von Claude" (2026-12-14), between the short list and the full list. */
+  private readonly kiBox = h('div', { class: 'ki-box' });
+  /**
+   * The assessment of the last Check container: its state, what the payload was built from, and the placeholder map of
+   * the run (inside bau, memory only). null = no check yet, or a scope that is not sent (imported file).
+   */
+  private ki: { zustand: KiZustand; eingabe: AufbauEingabe; bau: AufbauErgebnis } | null = null;
+  /** Counts the runs, so an answer that arrives after a newer check is dropped. */
+  private kiLauf = 0;
+  /** Ticked suggestions of Claude (kennung). Nothing is ticked by default. */
+  private kiAuswahl = new Set<string>();
+
   constructor(private readonly ctl: Controller) {
-    this.element.append(this.runBox, this.summaryBox, this.more);
+    this.element.append(this.runBox, this.summaryBox, this.kiBox, this.more);
+  }
+
+  /**
+   * After every Check container: asks Claude for an assessment through the Tracking Hub, or shows the stored one when
+   * the container did not change. Read only: nothing here writes to GTM.
+   */
+  private async einschaetzung(r: LintResult): Promise<void> {
+    const lauf = ++this.kiLauf;
+    this.kiAuswahl.clear();
+    const { store } = this.ctl;
+    const snap = store.snapshots.get(r.scope);
+    const [art, id] = r.scope.split(':', 2);
+    // An imported file is not the container of this page: nothing is sent for it.
+    if (!snap || (art !== 'workspace' && art !== 'version')) {
+      this.ki = null;
+      this.renderKi();
+      return;
+    }
+    const eingabe: AufbauEingabe = {
+      container: store.context.publicId,
+      sprache: getLang(),
+      snap,
+      templates: store.templates,
+      // Only what is known: the published version of a workspace is not known here, so it stays null.
+      stand: {
+        version: art === 'version' ? id : null,
+        arbeitsbereich: art === 'workspace' ? id : null,
+        geaendert: (art === 'workspace' ? store.workspaces.get(id)?.modifiedAt : store.versionHeaders.get(id)?.createdAt) ?? null,
+      },
+      findings: r.findings,
+    };
+    const bau = baueAufbau(eingabe);
+    this.ki = { zustand: { art: 'laedt' }, eingabe, bau };
+    this.renderKi();
+    const zustand = await holeEinschaetzung(bau, {
+      // Same condition as the other AI calls: Hub switch on and the profile linked (refreshed by the check itself).
+      gekoppelt: () => hubSyncState.on && !!hubSyncState.linkedAs,
+      lies: async (k) => (await chrome.storage.local.get(k))[k],
+      schreibe: (k, wert) => chrome.storage.local.set({ [k]: wert }),
+      sende: (inhalt) => chrome.runtime.sendMessage({ type: 'ki:einschaetzung', inhalt } satisfies RuntimeMsg) as Promise<EinschaetzungAntwort>,
+      jetzt: () => Date.now(),
+    });
+    if (lauf !== this.kiLauf || !this.ki) return; // a newer check came in meanwhile
+    this.ki.zustand = zustand;
+    this.renderKi();
+    // The rows of the rule suggestions show where a rule and Claude disagree.
+    if (this.shownLint && this.karten.length) this.renderSummary(this.shownLint);
+  }
+
+  /**
+   * What the check program compares against: the structure of the data the extension holds NOW (the store follows
+   * every response of GTM), built with the placeholder map of the run. Without it nothing can be ticked.
+   */
+  private kiKontext(): PruefKontext | null {
+    const ki = this.ki;
+    if (!ki || ki.bau.status !== 'ok') return null;
+    const karte = ki.bau.karte;
+    const snap = this.ctl.store.snapshots.get(ki.eingabe.snap.key) ?? ki.eingabe.snap;
+    const jetzt = baueAufbau({ ...ki.eingabe, snap }, undefined, karte);
+    if (jetzt.status !== 'ok') return null;
+    return {
+      aufbau: jetzt.aufbau,
+      arbeitsbereich: snap.key.startsWith('workspace:'),
+      eingebautBekannt: snap.builtIns !== undefined,
+      kennt: (x) => karte.kennt(x),
+      schreibenAn: kiSchreibenAn(),
+    };
+  }
+
+  /** Rule suggestions and suggestions of Claude for the same field with a different new value. */
+  private kiWiderspruch(): { ki: Set<string>; regel: Set<number> } {
+    const ki = this.ki;
+    if (!ki || ki.zustand.art !== 'ergebnis' || ki.bau.status !== 'ok') return { ki: new Set(), regel: new Set() };
+    const karte = ki.bau.karte;
+    return regelWiderspruch(ki.zustand.antwort.einschaetzung.vorschlaege, this.karten, (s) => karte.setze(s));
+  }
+
+  private renderKi(): void {
+    const ki = this.ki;
+    if (!ki) {
+      this.kiBox.replaceChildren();
+      return;
+    }
+    const kontext = ki.zustand.art === 'ergebnis' ? this.kiKontext() : null;
+    const snap = this.ctl.store.snapshots.get(ki.eingabe.snap.key) ?? ki.eingabe.snap;
+    const element = (art: string, id: string) => (art === 'tag' ? snap.tags[id] : art === 'trigger' ? snap.triggers[id] : art === 'variable' ? snap.variables[id] : undefined);
+    const karte = ki.bau.status === 'ok' ? ki.bau.karte : null;
+    this.kiBox.replaceChildren(
+      kiBlock({
+        zustand: ki.zustand,
+        // No structure to compare against: nothing can be ticked, and the row says the element is not there.
+        pruefung: (v) => (kontext ? pruefeVorschlag(v, kontext) : { haken: false, grund: 'element_fehlt', gruende: ['element_fehlt'] }),
+        widerspruch: this.kiWiderspruch().ki,
+        name: (art, id) => element(art, id)?.name ?? null,
+        zeige: (wert) => (karte ? String(karte.zurueck(wert)) : wert),
+        oeffne: (art, id) => {
+          const e = element(art, id);
+          if (!e || !this.shownLint) return;
+          this.entityFilter = { kind: e.kind, name: e.name, related: [] };
+          this.more.open = true;
+          this.renderResult(this.shownLint);
+          this.revealMore();
+        },
+        auswahl: this.kiAuswahl,
+        neuZeichnen: () => this.renderKi(),
+      }),
+    );
   }
 
   /** New suggestion cards (or none). The short list shows them first, after the mockup of 2026-12-11. */
@@ -178,9 +303,13 @@ export class QaTab {
       if (e === null) return h('div', { class: 'vl-ergebnis' }, tk('laeuft'));
       return e.ok ? null : h('div', { class: 'vl-ergebnis err' }, e.text || tk('fehler', { why: tk('unbekannt') }));
     };
+    // Where a suggestion of Claude names another new value for the same field, both rows say so (display only).
+    const widerspruch = this.kiWiderspruch().regel;
+    const widerspruchZeile = (k: VorschlagKarte): HTMLElement | null =>
+      widerspruch.has(k.vorschlag.vorschlag_id) ? h('div', { class: 'ki-braucht' }, regelWiderspruchText()) : null;
     const zeile = (k: VorschlagKarte): HTMLElement => {
       if (k.vorschlag.vorschlag_id === offen && this.aktionen)
-        return h('li', { class: 'vl-zeile' }, haken(k), h('div', { class: 'vl-inhalt' }, vorschlagKarte(k, this.aktionen, 'kompakt'), ergebnisZeile(k)));
+        return h('li', { class: 'vl-zeile' }, haken(k), h('div', { class: 'vl-inhalt' }, vorschlagKarte(k, this.aktionen, 'kompakt'), ergebnisZeile(k), widerspruchZeile(k)));
       const alt = vorschlagAltText(k);
       const neu = neuText(k);
       return h(
@@ -199,6 +328,7 @@ export class QaTab {
             h('span', { class: `vl-neu${neuIstBeschreibung(k, neu) ? ' beschreibung' : ''}` }, neu),
           ),
           ergebnisZeile(k),
+          widerspruchZeile(k),
         ),
       );
     };
@@ -355,13 +485,23 @@ export class QaTab {
   resetForContainer(): void {
     this.scope = '';
     this.entityFilter = null;
+    this.kiVergessen();
     this.refresh();
+  }
+
+  /** The assessment belongs to one check of one container: dropped with it (the placeholder map too). */
+  private kiVergessen(): void {
+    this.kiLauf++;
+    this.ki = null;
+    this.kiAuswahl.clear();
+    this.renderKi();
   }
 
   /** After a language change: rebuilds the form and the result from ctl.lastLint. */
   refresh(): void {
     this.setStatus('');
     this.renderForm();
+    this.renderKi();
     if (this.ctl.lastLint) this.renderResult(this.ctl.lastLint);
     else this.clearResult();
   }
@@ -515,9 +655,12 @@ export class QaTab {
       this.setStatus(t('qaChecked', { tags: result.checked.tag, triggers: result.checked.trigger, variables: result.checked.variable }), true);
       this.renderResult(result);
       this.onChecked();
+      // In the background: the assessment by Claude for this result (its own block, its own states).
+      void this.einschaetzung(result);
     } catch (err) {
       this.setStatus((err as Error).message, false);
       this.ctl.lastLint = null;
+      this.kiVergessen();
       this.clearResult();
     } finally {
       this.running = false;

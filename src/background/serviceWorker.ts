@@ -1,7 +1,7 @@
 // MV3 service worker: toggles the panel and runs AI calls through the Tracking Hub (host_permissions bypass CORS here,
 // and the device password read from chrome.storage never enters the GTM page context).
 import { setLang } from '../i18n';
-import { complete } from '../llm/providers';
+import { complete, einschaetzung, type EinschaetzungAntwort } from '../llm/providers';
 import { buildPreviewPrompt, buildSystemPrompt } from '../llm/prompt';
 import { effectiveAiRules, hubAiAccess } from '../shared/hubSyncInstance';
 import type { LlmResponse, RuntimeMsg } from '../shared/messages';
@@ -29,7 +29,7 @@ chrome.action.onClicked.addListener((tab) => {
   });
 });
 
-chrome.runtime.onMessage.addListener((msg: RuntimeMsg, sender, sendResponse: (r: LlmResponse | { ok: true } | SchreibErgebnis) => void) => {
+chrome.runtime.onMessage.addListener((msg: RuntimeMsg, sender, sendResponse: (r: LlmResponse | { ok: true } | SchreibErgebnis | EinschaetzungAntwort) => void) => {
   if (msg.type === 'ping') {
     sendResponse({ ok: true });
     return false;
@@ -43,6 +43,14 @@ chrome.runtime.onMessage.addListener((msg: RuntimeMsg, sender, sendResponse: (r:
     schreibenAusfuehren(msg.auftrag)
       .then(sendResponse)
       .catch((e: unknown) => sendResponse({ ok: false, grund: 'fehler', detail: e instanceof Error ? e.message : String(e), geschrieben: false }));
+    return true; // async response
+  }
+  if (msg.type === 'ki:einschaetzung') {
+    // Same access as the other AI kinds: Hub switch on, Hub address set, profile linked. Otherwise no request.
+    hubAiAccess()
+      .then((hub) => einschaetzung(hub, msg.inhalt))
+      .then(sendResponse)
+      .catch(() => sendResponse({ ok: false, grund: 'keine Verbindung' }));
     return true; // async response
   }
   if (msg.type === 'llm:summarize' || msg.type === 'llm:preview') {

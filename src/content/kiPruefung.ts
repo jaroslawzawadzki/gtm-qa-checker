@@ -1,0 +1,172 @@
+// Check program before any tick on a suggestion of Claude (decision Daniel 2026-12-14).
+// Pure: no chrome.*, no DOM. A tick is possible only if every rule below holds, checked against the CURRENT workspace
+// data of the extension (its cleaned structure, built with the placeholder map of the run), never against the model's
+// word. A suggestion that fails is shown as "braucht Entscheidung" with the first reason of the list.
+//
+// Form of a field: <parameter key> for a simple parameter, <parameter key>:<row name> for a row of a table, list or
+// map parameter (src/llm/aufbau.ts describes the row names). The split is at the first colon.
+//
+// Writing suggestions of Claude into GTM is not built. kiSchreibenAn() is the single place the later Hub switch enters.
+import { klassifiziere, NEU_ARTEN, type Aufbau, type AufbauFeld, type KiVorschlag, type Klasse } from '../hub/ki-einschaetzung.mjs';
+import type { VorschlagKarte } from './vorschlagAnzeige';
+
+/**
+ * The AI write switch of the Hub. There is no Hub field for it yet: the Hub contract will deliver it (its own switch,
+ * separate from extension_schreiben). Until then it is off, so no suggestion of Claude can be ticked.
+ */
+export function kiSchreibenAn(): boolean {
+  return false;
+}
+
+/** Why a suggestion cannot be ticked, most specific first (the order of this list is the order shown). */
+export const GRUENDE = [
+  'kein_arbeitsbereich',
+  'element_fehlt',
+  'html_tag',
+  'js_variable',
+  'code_feld',
+  'feld_fehlt',
+  'code_wert',
+  'alt_passt_nicht',
+  'neu_art',
+  'variable_fehlt',
+  'auswahl_form',
+  'text_zeichen',
+  'text_code',
+  'text_laenge',
+  'platzhalter_unbekannt',
+  'leer_form',
+  'schalter_aus',
+] as const;
+export type Grund = (typeof GRUENDE)[number];
+
+export interface PruefKontext {
+  /** Cleaned structure of the data the extension holds NOW (same placeholder map as the request). */
+  aufbau: Aufbau;
+  /** The data is a workspace (a version cannot be changed). */
+  arbeitsbereich: boolean;
+  /** The built-in variables of the container were read. false: nobody can say whether a built-in exists. */
+  eingebautBekannt: boolean;
+  /** Is this placeholder (Property A, ...) known to the map of the run? */
+  kennt: (platzhalter: string) => boolean;
+  /** The AI write switch of the Hub (kiSchreibenAn()). */
+  schreibenAn: boolean;
+}
+
+export type Pruefung = { haken: true } | { haken: false; grund: Grund; gruende: Grund[] };
+
+// With a number after the slash: an id with a suffix (Ads-Konto A/1 is one conversion label of that account).
+const PLATZHALTER = /^(Property|Ads-Konto|Kennung) [A-Z]{1,2}(\/[0-9]{1,3})?$/;
+const BEZUG = /^\{\{[^{}]{1,120}\}\}$/;
+const TOKEN = /^[A-Za-z][A-Za-z_]{0,39}$/;
+const MAX_TEXT = 200;
+
+/** A field name the shared cleaning treats as code (html, javascript, ...), asked from the shared function itself. */
+const codeFeld = (name: string): boolean => klassifiziere(name, 'x').art === 'code';
+/** A text the shared cleaning treats as code. */
+const codeText = (text: string): boolean => klassifiziere('', text).art === 'code';
+
+function element(aufbau: Aufbau, art: string, id: string): { typ: string; felder: AufbauFeld[] } | null {
+  const liste = art === 'tag' ? aufbau.tags : art === 'trigger' ? aufbau.trigger : art === 'variable' ? aufbau.variablen : [];
+  return liste.find((e) => e.id === id) ?? null;
+}
+
+/** The parts of a field form: parameter key and, for a row, its name. */
+export function feldTeile(feld: string): { feld: string; zeile: string | null } {
+  const i = feld.indexOf(':');
+  return i < 0 ? { feld, zeile: null } : { feld: feld.slice(0, i), zeile: feld.slice(i + 1) };
+}
+
+/** The current classified value of a field of an element, or null (the field is not there, or not exactly once). */
+export function feldJetzt(felder: readonly AufbauFeld[], form: string): Klasse | null {
+  const t = feldTeile(form);
+  const treffer = felder.filter((f) => f.feld === t.feld);
+  if (treffer.length !== 1) return null;
+  const f = treffer[0];
+  if (t.zeile === null) return f.zeilen ? null : f;
+  const zeilen = (f.zeilen ?? []).filter((z) => z.name === t.zeile);
+  return zeilen.length === 1 ? zeilen[0] : null;
+}
+
+/** Does this {{Name}} exist exactly once in the container (user-defined, or a built-in that is switched on)? */
+function variableDa(k: PruefKontext, bezug: string): boolean {
+  const namen = [...k.aufbau.variablen.map((v) => v.name), ...(k.eingebautBekannt ? k.aufbau.eingebaut : [])];
+  return namen.filter((n) => `{{${n}}}` === bezug).length === 1;
+}
+
+/** Every reason this suggestion cannot be ticked, in the order of GRUENDE. Empty = it can. */
+export function gruendeVon(v: KiVorschlag, k: PruefKontext): Grund[] {
+  const aus = new Set<Grund>();
+  const teile = feldTeile(v.feld);
+  // The data must be a workspace: a version cannot be changed.
+  if (!k.arbeitsbereich) aus.add('kein_arbeitsbereich');
+  // (a) the element exists (kind + id)
+  const el = element(k.aufbau, v.element_art, v.element_id);
+  if (!el) aus.add('element_fehlt');
+  // (e) nothing touches HTML or JS: no Custom HTML tag, no Custom JavaScript variable, no code field, no code value
+  if (el && v.element_art === 'tag' && el.typ === 'html') aus.add('html_tag');
+  if (el && v.element_art === 'variable' && el.typ === 'jsm') aus.add('js_variable');
+  const istCodeFeld = codeFeld(teile.feld) || (teile.zeile !== null && codeFeld(teile.zeile));
+  if (istCodeFeld) aus.add('code_feld');
+  else if (v.alt.art === 'code') aus.add('code_wert');
+  if (el) {
+    // (b) the field belongs to this element
+    const jetzt = feldJetzt(el.felder, v.feld);
+    if (!jetzt) aus.add('feld_fehlt');
+    // (c) the old value still matches (kind and value, after the same placeholder replacement)
+    else if (jetzt.art !== v.alt.art || (jetzt.wert ?? null) !== v.alt.wert) aus.add('alt_passt_nicht');
+  }
+  // (d) the new value has an allowed form
+  const neu = v.neu;
+  if (!(NEU_ARTEN as readonly string[]).includes(neu.art)) aus.add('neu_art');
+  else if (neu.art === 'variable') {
+    if (typeof neu.wert !== 'string' || !BEZUG.test(neu.wert) || !variableDa(k, neu.wert)) aus.add('variable_fehlt');
+  } else if (neu.art === 'auswahl') {
+    const w = neu.wert;
+    if (typeof w !== 'string' || !(w === 'true' || w === 'false' || TOKEN.test(w)) || klassifiziere(teile.zeile ?? teile.feld, w).art !== 'auswahl') aus.add('auswahl_form');
+  } else if (neu.art === 'text') {
+    const w = typeof neu.wert === 'string' ? neu.wert : '';
+    if (!w.trim() || /[<>]/.test(w) || w.includes('{{')) aus.add('text_zeichen');
+    if (codeText(w)) aus.add('text_code');
+    if (w.length > MAX_TEXT) aus.add('text_laenge');
+    if (PLATZHALTER.test(w.trim()) && !k.kennt(w.trim())) aus.add('platzhalter_unbekannt');
+  } else if (neu.wert !== null) aus.add('leer_form');
+  // (f) the AI write switch of the Hub
+  if (!k.schreibenAn) aus.add('schalter_aus');
+  return GRUENDE.filter((g) => aus.has(g));
+}
+
+/** May this suggestion be ticked? No: with the first (most specific) reason and the whole list. */
+export function pruefeVorschlag(v: KiVorschlag, k: PruefKontext): Pruefung {
+  const gruende = gruendeVon(v, k);
+  return gruende.length ? { haken: false, grund: gruende[0], gruende } : { haken: true };
+}
+
+/** The new value of a rule suggestion (T1, T3) in the form of this module, or null (T2 and others: not comparable). */
+function regelNeu(k: VorschlagKarte, setze: (s: string) => string): Klasse | null {
+  const v = k.vorschlag;
+  const neu = v.neu !== null && typeof v.neu === 'object' ? (v.neu as Record<string, unknown>) : null;
+  if (!neu) return null;
+  if (v.art === 'T1') return neu.entfernen === true ? { art: 'leer' } : null;
+  if (v.art === 'T3') return typeof neu.wert === 'string' ? klassifiziere(feldTeile(v.feld).zeile ?? v.feld, setze(neu.wert)) : null;
+  return null;
+}
+
+/**
+ * Where the fixed rules and Claude disagree, as far as it can be decided without the model's word: a suggestion of
+ * Claude and a rule suggestion (T1, T3) for the same element and field with a different new value.
+ */
+export function regelWiderspruch(ki: readonly KiVorschlag[], karten: readonly VorschlagKarte[], setze: (s: string) => string): { ki: Set<string>; regel: Set<number> } {
+  const aus = { ki: new Set<string>(), regel: new Set<number>() };
+  for (const k of karten) {
+    const neu = regelNeu(k, setze);
+    if (!neu) continue;
+    for (const v of ki) {
+      if (v.element_art !== k.vorschlag.element.art || v.element_id !== k.vorschlag.element.id || v.feld !== k.vorschlag.feld) continue;
+      if (v.neu.art === neu.art && v.neu.wert === (neu.wert ?? null)) continue;
+      aus.ki.add(v.kennung);
+      aus.regel.add(k.vorschlag.vorschlag_id);
+    }
+  }
+  return aus;
+}

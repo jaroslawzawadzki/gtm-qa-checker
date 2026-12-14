@@ -12,7 +12,7 @@ const cfg = await import(pathToFileURL(process.env.BUILD_CONFIG ?? resolve('buil
 
 /** Only the write path contains these (service worker: API, token, message; content: the message, the Yes button). */
 const BACKGROUND = ['tagmanager.googleapis.com/tagmanager/v2/', 'getAuthToken', 'vorschlag:schreiben'];
-const CONTENT = ['vorschlag:schreiben', '"vk-ja"', '"vk-form"', 'vl-haken"', 'vl-umsetzen"', 'ohneReload'];
+const CONTENT = ['vorschlag:schreiben', '"vk-ja"', '"vk-form"', 'vl-haken"', 'vl-umsetzen"', 'ohneReload', 'ki-haken"'];
 
 /** Permissions and hosts of 0.6.0 as it is in the Chrome Web Store (GTM-QA-Checker-Store/paket-0.6.0/manifest.json). */
 const STORE_060 = {

@@ -30,6 +30,12 @@ export { grundText, NEIN_GRUENDE, normHost, leseEinzeltest, vorschlaegeFrisch } 
 export { schreibenEingerichtet, kartenAktionen } from '../src/content/vorschlagAktionen';
 export { lokalerStand } from '../src/content/vorschlagStand';
 export { waehlbar, gruppen, gewaehlte, setzeUm } from '../src/content/vorschlagListe';
+// AI assessment of a container (2026-12-14)
+export { baueAufbau, rohAufbau, merkmaleAusCode, abdruck as kiAbdruck, koerper as kiKoerper, MAX_BYTES as KI_MAX_BYTES } from '../src/llm/aufbau';
+export { bereinigeAufbau, platzhalterKarte, pruefeEinschaetzung, klassifiziere } from '../src/hub/ki-einschaetzung.mjs';
+export { einschaetzung as hubAiEinschaetzung } from '../src/llm/providers';
+export { holeEinschaetzung, leseAntwort as leseKiAntwort, grundAus, speicherSchluessel } from '../src/content/kiEinschaetzung';
+export { pruefeVorschlag, gruendeVon, kiSchreibenAn, regelWiderspruch, feldJetzt, feldTeile, GRUENDE as KI_GRUENDE } from '../src/content/kiPruefung';
 export { tabNachTaste, tabStop } from '../src/content/panel/tabTasten';
 export { breiteBegrenzt, breiteMax, breiteNachTaste, breiteAusZeiger, BREITE_STANDARD } from '../src/content/panel/breite';
 export { nachErweiterungsNeuladen } from '../src/content/testReload';
