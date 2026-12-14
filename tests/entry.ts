@@ -30,5 +30,6 @@ export { grundText, NEIN_GRUENDE, normHost, leseEinzeltest, vorschlaegeFrisch } 
 export { schreibenEingerichtet, kartenAktionen } from '../src/content/vorschlagAktionen';
 export { lokalerStand } from '../src/content/vorschlagStand';
 export { tabNachTaste, tabStop } from '../src/content/panel/tabTasten';
+export { breiteBegrenzt, breiteMax, breiteNachTaste, breiteAusZeiger, BREITE_STANDARD } from '../src/content/panel/breite';
 export { nachErweiterungsNeuladen } from '../src/content/testReload';
 export { quelleLabel, einzeltestText } from '../src/content/panel/websiteZeile';
