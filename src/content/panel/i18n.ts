@@ -5,6 +5,7 @@ export const t = defineMessages({
   en: {
     // Header, nav, shared
     close: 'Close',
+    breiteGriff: 'Panel width: drag, or use the arrow keys. Double-click resets.',
     language: 'Language',
     languageNote: 'Applies to the panel, the report and the AI summary.',
     tabData: 'Data',
@@ -324,6 +325,7 @@ export const t = defineMessages({
   },
   de: {
     close: 'Schließen',
+    breiteGriff: 'Breite des Panels: ziehen oder mit den Pfeiltasten. Doppelklick setzt zurück.',
     language: 'Sprache',
     languageNote: 'Gilt für das Panel, den Bericht und die KI-Zusammenfassung.',
     tabData: 'Daten',
@@ -635,6 +637,7 @@ export const t = defineMessages({
   },
   pl: {
     close: 'Zamknij',
+    breiteGriff: 'Szerokość panelu: przeciągnij lub użyj strzałek. Podwójne kliknięcie przywraca.',
     language: 'Język',
     languageNote: 'Dotyczy panelu, raportu i podsumowania AI.',
     tabData: 'Dane',

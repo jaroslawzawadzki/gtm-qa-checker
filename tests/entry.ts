@@ -29,6 +29,8 @@ export { websiteVorschlaege } from '../src/content/website';
 export { grundText, NEIN_GRUENDE, normHost, leseEinzeltest, vorschlaegeFrisch } from '../src/shared/hubSync';
 export { schreibenEingerichtet, kartenAktionen } from '../src/content/vorschlagAktionen';
 export { lokalerStand } from '../src/content/vorschlagStand';
+export { waehlbar, gruppen, gewaehlte, setzeUm } from '../src/content/vorschlagListe';
 export { tabNachTaste, tabStop } from '../src/content/panel/tabTasten';
+export { breiteBegrenzt, breiteMax, breiteNachTaste, breiteAusZeiger, BREITE_STANDARD } from '../src/content/panel/breite';
 export { nachErweiterungsNeuladen } from '../src/content/testReload';
 export { quelleLabel, einzeltestText } from '../src/content/panel/websiteZeile';

@@ -24,6 +24,7 @@ import { t } from './i18n';
 import { parseSetupText } from '../../shared/hubSync';
 import { effectiveSettings, hubLink, hubTeam } from '../../shared/hubSyncInstance';
 import { BRAND_MARK_SVG, installFonts, styles } from './styles';
+import { griffAnbringen } from './breite';
 
 /**
  * Two tabs. Checker: Check container, numbers, top five, "Show more" (full QA list), "Create report". Settings: language and the
@@ -123,6 +124,7 @@ export class Panel {
   private readonly ctxLine: HTMLElement;
   private readonly langSwitch: HTMLElement;
   private readonly closeBtn: HTMLButtonElement;
+  private readonly breiteGriff: HTMLElement;
   private readonly nav: HTMLElement;
   private readonly main: HTMLElement;
   private tab: TabId = 'checker';
@@ -187,6 +189,8 @@ export class Panel {
       this.nav,
       this.main,
     );
+    // Width grip on the left edge (item 11, Daniel 2026-12-14): 372 px up to half the window, kept per Chrome profile.
+    this.breiteGriff = griffAnbringen(this.panel);
 
     // Floating pill: brand mark + QA, with a red dot while the last QA run has critical findings.
     this.launcherDot = h('span', { class: 'launcher-dot', hidden: true });
@@ -289,6 +293,8 @@ ol.top .vk.kompakt { width: 100%; }
     // The line is cut with an ellipsis when the language switch needs the room: the full context on hover.
     this.ctxLine.title = this.ctxLine.textContent;
     this.closeBtn.title = t('close');
+    this.breiteGriff.setAttribute('aria-label', t('breiteGriff'));
+    this.breiteGriff.title = t('breiteGriff');
     // Context or Checker result may have changed: the report for "Create report" is prepared in the background.
     this.reportTab.stateChanged();
   }

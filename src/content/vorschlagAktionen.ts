@@ -4,6 +4,7 @@
 //  every bolt in src/background/gtmSchreiben.ts); after it went through, the decision goes to the Hub the same way.
 //  After a write the GTM view reloads, so GTM shows the new state.
 import { CLIENT_ID_PLATZHALTER, type SchreibAuftrag, type SchreibErgebnis } from '../background/gtmSchreiben';
+import { SCHREIBTEIL } from '../shared/fassung';
 import { hubSync } from '../shared/hubSyncInstance';
 import type { RuntimeMsg } from '../shared/messages';
 import type { GtmContext } from '../shared/types';
@@ -95,6 +96,12 @@ export function kartenAktionen(
   o: { reload?: () => void; amFeldZeigen?: (k: VorschlagKarte) => void; nachEntscheidung?: () => void } = {},
 ): KartenAktionen {
   const reload = o.reload ?? (() => location.reload());
+  // Store build without the write part (src/shared/fassung.ts): both actions refuse, and the code below is not in the
+  // bundle (the condition is a constant at build time). The cards offer neither button there.
+  if (!SCHREIBTEIL) {
+    const aus = async () => ({ ok: false, text: tk('fehler', { why: g('schalter_aus') }) });
+    return { schreibenEingerichtet: false, stand: lokalerStand, amFeldZeigen: o.amFeldZeigen, nein: aus, ja: aus };
+  }
   return {
     schreibenEingerichtet: schreibenEingerichtet(chrome.runtime.getManifest().oauth2?.client_id),
     stand: lokalerStand,
@@ -106,7 +113,8 @@ export function kartenAktionen(
       o.nachEntscheidung?.();
       return { ok: true, text: r.sent ? '' : tk('wartet') };
     },
-    async ja(k: VorschlagKarte) {
+    neuLaden: () => void setTimeout(reload, 2500),
+    async ja(k: VorschlagKarte, opt?: { ohneReload?: boolean }) {
       if (!ctx.publicId || !ctx.accountId || !ctx.containerId || !workspaceId) return { ok: false, text: tk('fehler', { why: g('ids_aus_adresse') }) };
       const auftrag: SchreibAuftrag = { container: ctx.publicId, accountId: ctx.accountId, containerId: ctx.containerId, workspaceId, vorschlagId: k.vorschlag.vorschlag_id };
       let r: SchreibErgebnis | undefined;
@@ -122,7 +130,7 @@ export function kartenAktionen(
       // The change is made; the decision waits in the outbox if the Hub is unreachable right now.
       await hubSync.entscheiden({ vorschlag: k.vorschlag.vorschlag_id, entscheidung: 'ja', grund: '' });
       o.nachEntscheidung?.();
-      setTimeout(reload, 2500);
+      if (!opt?.ohneReload) setTimeout(reload, 2500);
       return { ok: true, text: '' };
     },
   };

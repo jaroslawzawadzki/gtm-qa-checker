@@ -9,6 +9,7 @@
 // Variant "kompakt" is the open row in the panel: element and label, title, old -> new, Ja / Nein, "am Feld zeigen".
 // Strings from the Hub and the container are always text nodes.
 import { defineMessages, getLang, LOCALE } from '../i18n';
+import { SCHREIBTEIL } from '../shared/fassung';
 import { grundText, NEIN_GRUENDE, type NeinGrund } from '../shared/hubSync';
 import { belegTeile, etikett, type Etikett, type LokalerStand, type VorschlagKarte } from './vorschlagAnzeige';
 import { h } from './panel/dom';
@@ -53,6 +54,7 @@ export const tk = defineMessages({
     hub_sagt_nein: 'The Hub allows no Yes. Text only.',
     riegel: 'Blocked by a safety rule of the extension. Text only.',
     oauth: 'Writing is not set up yet: the OAuth client is missing.',
+    nurLesen: 'View only: this version of the extension changes nothing in the container.',
     angelegt: 'Created in the workspace · {zeit}',
     angelegtOhneZeit: 'Created in the workspace',
     abgelehnt: 'Declined',
@@ -104,6 +106,7 @@ export const tk = defineMessages({
     hub_sagt_nein: 'Der Hub erlaubt kein Ja. Nur Text.',
     riegel: 'Gesperrt durch eine Sicherung der Extension. Nur Text.',
     oauth: 'Schreiben ist noch nicht eingerichtet: der OAuth-Client fehlt.',
+    nurLesen: 'Nur zur Ansicht: diese Fassung der Erweiterung ändert nichts im Container.',
     angelegt: 'Im Arbeitsbereich angelegt · {zeit}',
     angelegtOhneZeit: 'Im Arbeitsbereich angelegt',
     abgelehnt: 'Abgelehnt',
@@ -155,6 +158,7 @@ export const tk = defineMessages({
     hub_sagt_nein: 'Hub nie pozwala na Tak. Tylko tekst.',
     riegel: 'Zablokowane przez zabezpieczenie rozszerzenia. Tylko tekst.',
     oauth: 'Zapis nie jest jeszcze skonfigurowany: brak klienta OAuth.',
+    nurLesen: 'Tylko podgląd: ta wersja rozszerzenia niczego nie zmienia w kontenerze.',
     angelegt: 'Utworzono w obszarze roboczym · {zeit}',
     angelegtOhneZeit: 'Utworzono w obszarze roboczym',
     abgelehnt: 'Odrzucono',
@@ -174,7 +178,10 @@ export interface KartenAktionen {
   schreibenEingerichtet: boolean;
   /** Decision made in this tab, if any. */
   stand(id: number): LokalerStand | null;
-  ja(k: VorschlagKarte): Promise<{ ok: boolean; text: string }>;
+  /** ohneReload: the caller writes several changes and reloads the GTM view once at the end (neuLaden). */
+  ja(k: VorschlagKarte, o?: { ohneReload?: boolean }): Promise<{ ok: boolean; text: string }>;
+  /** Reloads the GTM view after the last write of a list. */
+  neuLaden?(): void;
   nein(k: VorschlagKarte, grund: string): Promise<{ ok: boolean; text: string }>;
   /** Panel only: open the tag and the card at its field. */
   amFeldZeigen?(k: VorschlagKarte): void;
@@ -232,6 +239,9 @@ export const KARTE_CSS = /* css */ `
 .vk.kompakt .vk-el { font-size: 12.5px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .vk.kompakt .vk-titel { margin-top: 3px; font-size: 12.5px; font-weight: 400; color: #374151; }
 .vk.kompakt .vk-wechsel { background: none; padding: 0; margin-top: 3px; font-size: 12px; }
+@container gtmqa-panel (min-width: 520px) {
+  .vk.kompakt .vk-wechsel { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; }
+}
 .vk.kompakt .vk-knoepfe { margin-top: 10px; gap: 6px; }
 .vk.kompakt button { padding: 6px 14px; font-size: 12.5px; }
 .vk .sev { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; }
@@ -291,6 +301,8 @@ export function keinJaText(k: VorschlagKarte, schreibenEingerichtet: boolean): s
   if (k.lage === 'nur_hub') return tk('nurHub');
   if (k.lage === 'wert_geaendert') return tk('wertGeaendert');
   if (k.lage === 'ohne_workspace') return tk('ohneWorkspace');
+  // Store build without the write part: no Yes in any state, one line says why.
+  if (!SCHREIBTEIL) return tk('nurLesen');
   switch (k.keinJa) {
     case null:
       return schreibenEingerichtet ? null : tk('oauth');
@@ -401,20 +413,26 @@ function inhalt(
   const hinweis = keinJaText(k, a.schreibenEingerichtet);
   if (hinweis) nodes.push(h('div', { class: `vk-hinweis${k.lage === 'wert_geaendert' ? ' warn' : ''}` }, hinweis));
 
-  const jaKnopf = k.ja && a.schreibenEingerichtet && !entschieden;
-  const neinMoeglich = v.zustand === 'offen' && k.lage !== 'nur_hub' && !entschieden;
+  // Store build without the write part (SCHREIBTEIL false at build time): neither Yes nor No, whatever the Hub says.
+  const jaKnopf = SCHREIBTEIL && k.ja && a.schreibenEingerichtet && !entschieden;
+  const neinMoeglich = SCHREIBTEIL && v.zustand === 'offen' && k.lage !== 'nur_hub' && !entschieden;
   const knoepfe: HTMLElement[] = [];
 
-  const grundWahl = h('select', { 'aria-label': tk('grund') }, ...NEIN_GRUENDE.map((g) => h('option', { value: g }, tk(g)))) as HTMLSelectElement;
-  grundWahl.value = 'vorschlag_falsch';
-  const frei = h('input', { type: 'text', maxlength: '500', placeholder: tk('freitext'), 'aria-label': tk('freitext') }) as HTMLInputElement;
-  const senden = h('button', { class: 'vk-nein', type: 'button', disabled: busy }, tk('neinSenden')) as HTMLButtonElement;
-  const form = h('div', { class: 'vk-form', hidden: true }, grundWahl, frei, senden);
-  senden.addEventListener('click', async () => {
-    neuZeichnen(undefined, true);
-    const r = await a.nein(k, grundText(grundWahl.value as NeinGrund, frei.value));
-    neuZeichnen(r.ok && r.text ? { ok: true, text: r.text } : r.ok ? undefined : r);
-  });
+  // The No form (reason and free text) exists only where No is possible.
+  const nf = neinMoeglich ? neinForm() : null;
+  function neinForm() {
+    const grundWahl = h('select', { 'aria-label': tk('grund') }, ...NEIN_GRUENDE.map((g) => h('option', { value: g }, tk(g)))) as HTMLSelectElement;
+    grundWahl.value = 'vorschlag_falsch';
+    const frei = h('input', { type: 'text', maxlength: '500', placeholder: tk('freitext'), 'aria-label': tk('freitext') }) as HTMLInputElement;
+    const senden = h('button', { class: 'vk-nein', type: 'button', disabled: busy }, tk('neinSenden')) as HTMLButtonElement;
+    const form = h('div', { class: 'vk-form', hidden: true }, grundWahl, frei, senden);
+    senden.addEventListener('click', async () => {
+      neuZeichnen(undefined, true);
+      const r = await a.nein(k, grundText(grundWahl.value as NeinGrund, frei.value));
+      neuZeichnen(r.ok && r.text ? { ok: true, text: r.text } : r.ok ? undefined : r);
+    });
+    return { form, grundWahl };
+  }
 
   if (jaKnopf) {
     knoepfe.push(
@@ -434,7 +452,8 @@ function inhalt(
       }, kompakt ? tk('jaKurz') : tk('ja')),
     );
   }
-  if (neinMoeglich) {
+  if (nf) {
+    const { form, grundWahl } = nf;
     knoepfe.push(h('button', { class: 'vk-nein', type: 'button', disabled: busy, 'aria-expanded': 'false', title: kompakt ? tk('nein') : null, 'aria-label': kompakt ? tk('nein') : null, onClick: (ev: Event) => {
       form.hidden = !form.hidden;
       (ev.currentTarget as HTMLElement).setAttribute('aria-expanded', String(!form.hidden));
@@ -443,7 +462,7 @@ function inhalt(
   }
   if (kompakt && a.amFeldZeigen) knoepfe.push(h('button', { class: 'vk-link', type: 'button', onClick: () => a.amFeldZeigen!(k) }, tk('amFeld')));
   if (knoepfe.length) nodes.push(h('div', { class: 'vk-knoepfe' }, ...knoepfe));
-  if (neinMoeglich) nodes.push(form);
+  if (nf) nodes.push(nf.form);
   nodes.push(h('div', { class: `vk-status${meldung ? (meldung.ok ? '' : ' err') : ''}`, role: 'status' }, meldung?.text ?? ''));
   return nodes;
 }
