@@ -67,10 +67,49 @@ suggestions ("Vorschlag von Claude", separate from the rule suggestions T1 to T3
   `ki-haken-*`): element exists, field belongs to it (a table row is `<field>:<row name>`), old value still matches
   the workspace, new value has an allowed form, nothing touches HTML or JS, AI write switch on. Otherwise the row says
   "braucht Entscheidung" with the reason.
-- **Deliberately not built yet:** writing a suggestion of Claude into GTM. There is no write call, no apply button and
-  no Hub protocol for it. `kiSchreibenAn()` returns false until the Hub contract delivers its own switch, so no
-  suggestion of Claude can be ticked today. "Rule and Claude contradict each other" is shown only where it can be
-  decided without the model: same element and field as a rule suggestion (T1, T3), different new value.
+- "Rule and Claude contradict each other" is shown only where it can be decided without the model: same element and
+  field as a rule suggestion (T1, T3), different new value.
+
+## 14.12.2026, Entscheidung Daniel: suggestions of Claude are written (Go for `extension_ki_schreiben`)
+
+"Mein Haken im Panel ist die Freigabe." A suggestion of Claude reaches a tick box only through the fixed check program
+and is never pre-ticked; the block "Einschätzung von Claude" has its own footer "Ausgewählte umsetzen (n)" with a
+confirmation in the panel (separate from the rule list: other write path, other Hub protocol). One write after the
+other, a failure does not stop the rest, result per row, the GTM view reloads once at the end.
+- Switch: `kiSchreibenAn(lese, eingerichtet)` in `src/content/kiPruefung.ts` is on only when the Hub answer that loaded
+  the rule suggestions (`agenten_geraet_vorschlaege_lesen`) is fresh and carries `ki_schreiben: true` (Hub: on only
+  when `extension_schreiben` AND `extension_ki_schreiben` are on; missing field = off), and the OAuth client id is set.
+- What can be written (`src/shared/kiFeld.ts`, the same code for the tick and for the write): element kinds **tag and
+  variable** only; a simple parameter `<key>` of type template (any allowed new value) or boolean (only `true` /
+  `false`); a table row `<key>:<row name>` of a list parameter whose map has a label entry (name, parameter, key,
+  fieldName, tagName) equal to the row name and exactly one other entry, of type template, and exactly one such row.
+  New value forms: auswahl (token or true/false), variable (exactly one variable with that cleaned name, user-defined
+  or built-in), text (up to 200 characters, no angle brackets, no braces, not code; a whole placeholder goes back to
+  its id), leer. **Not written** (check program reason `feld_nicht_schreibbar` / `wert_nicht_schreibbar`, "Dieses Feld
+  schreibt die Erweiterung noch nicht"): triggers (conditions and settings), integer and reference parameters, rows
+  with more than one value entry, plain lists, maps, nested tables, a placeholder inside a longer text, a variable
+  name that is not unique after cleaning. Never Custom HTML (html), never Custom JavaScript (jsm), never a field html,
+  javascript or any other code field, never a value of the form code.
+- Placeholders are resolved only in the content script (`src/content/kiUmsetzen.ts`, map of the run): the real old and
+  new value go to the service worker for the comparison with the workspace, never to the Hub.
+- Write module `src/background/kiSchreiben.ts` (message `ki:schreiben`, only with SCHREIBTEIL), the same bolts as the
+  rule suggestions: client id placeholder refused; fresh Hub read, `ki_schreiben` exactly true; Hub protocol
+  `agenten_geraet_ki_aenderung_protokollieren` step `beabsichtigt` first (fails or 55000: nothing written); GET the
+  element in the workspace; old value exactly as resolved, else `abgelehnt_alt_passt_nicht`; exactly one parameter
+  changed; PUT with fingerprint; GET to check; protocol `geschrieben` / `fehler`; then
+  `agenten_geraet_ki_vorschlag_entscheiden` "ja" with `p_aenderung` = the kennung of that change. To the Hub only the
+  suggestion's values (placeholders) plus sha256 of the real values (`abdruck`); an id in clear text refuses the write.
+- Tests `tests/ki-schreiben.test.mjs`, `tests/ki-pruefung.test.mjs`; counter-checks `ki-schreiben-*`, `ki-haken-*`,
+  `ki-wert-*`. The service worker bundle probe (`tests/schreiben-bundle.test.mjs`) covers this module too.
+
+## 14.12.2026, Entscheidung Daniel: one store version 0.9.0 with the write part
+
+`npm run package:store` builds the store package WITH the write part: identity, oauth2 block, host
+`https://tagmanager.googleapis.com/*`, storage and the three hosts of 0.8.2, no `key`, no INSTALL.txt, no stamp file,
+no self reload code, manifest.json in the root of the ZIP (`build.config.mjs` `storeManifest` / `storeMaengel`, test
+`tests/store-fassung.test.mjs`, counter-checks `store-*`). It refuses while `oauth2.client_id` in `public/manifest.json`
+is the placeholder: that is the one place to fill in, then run `npm run package:store` again. The earlier variant
+without the write part stays as a switch: `npm run package:store -- --ohne-schreibteil`. Store texts are Daniel's.
 
 ## Working together with the Tracking Hub: four fixed sentences
 
@@ -156,6 +195,9 @@ On **tagassistant.google.com** (GTM Preview, `src/preview/preview.ts`):
   in GTM's detail view and in the panel (mockup of Daniel), Yes / No with reason, write module (see the dated entry
   above), website line and single onsite test. New permissions: `identity`, `oauth2` block, host
   `https://tagmanager.googleapis.com/*`.
+- 0.9.0 (2026-12-14, branch `claude/store-090`, draft PR on `claude/store-083`, no release): one store version with
+  the write part, assessment by Claude with both sources, list with tick boxes, suggestions of Claude written into
+  the workspace behind `ki_schreiben` (see the dated entries above). Waits for the OAuth client id.
 
 ## Open ideas (not started)
 - Shared team database for exceptions / feedback / AI rules (one page, AI learns from everyone).

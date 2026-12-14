@@ -23,8 +23,11 @@ import { baueAufbau, type AufbauEingabe, type AufbauErgebnis } from '../../llm/a
 import type { EinschaetzungAntwort } from '../../llm/providers';
 import type { RuntimeMsg } from '../../shared/messages';
 import { holeEinschaetzung, type KiZustand } from '../kiEinschaetzung';
-import { kiSchreibenAn, pruefeVorschlag, regelWiderspruch, type PruefKontext } from '../kiPruefung';
-import { kiBlock, regelWiderspruchText } from './kiBlock';
+import { kiGewaehlte, kiSchreibenAn, pruefeVorschlag, regelWiderspruch, type PruefKontext, type Pruefung } from '../kiPruefung';
+import { kiAufloesen, kiAuftrag } from '../kiUmsetzen';
+import { kiSchreibenSenden, schreibenEingerichtetJetzt } from '../vorschlagAktionen';
+import type { KiVorschlag } from '../../hub/ki-einschaetzung.mjs';
+import { kiBilanzText, kiBlock, regelWiderspruchText } from './kiBlock';
 
 const tq = defineMessages({
   en: {
@@ -141,6 +144,13 @@ export class QaTab {
   private kiLauf = 0;
   /** Ticked suggestions of Claude (kennung). Nothing is ticked by default. */
   private kiAuswahl = new Set<string>();
+  /** State of "Ausgewählte umsetzen" for the suggestions of Claude (same form as the rule list). */
+  private kiUmsetzen: { bestaetigen: boolean; laeuft: boolean; bilanz: string | null; ergebnisse: Map<string, UmsetzErgebnis | null> } = {
+    bestaetigen: false,
+    laeuft: false,
+    bilanz: null,
+    ergebnisse: new Map(),
+  };
 
   constructor(private readonly ctl: Controller) {
     this.element.append(this.runBox, this.summaryBox, this.kiBox, this.more);
@@ -153,6 +163,7 @@ export class QaTab {
   private async einschaetzung(r: LintResult): Promise<void> {
     const lauf = ++this.kiLauf;
     this.kiAuswahl.clear();
+    this.kiUmsetzenNeu();
     const { store } = this.ctl;
     const snap = store.snapshots.get(r.scope);
     const [art, id] = r.scope.split(':', 2);
@@ -209,8 +220,59 @@ export class QaTab {
       arbeitsbereich: snap.key.startsWith('workspace:'),
       eingebautBekannt: snap.builtIns !== undefined,
       kennt: (x) => karte.kennt(x),
-      schreibenAn: kiSchreibenAn(),
+      // The answer that loaded the rule suggestions carries ki_schreiben (Hub contract 14.12.2026).
+      schreibenAn: kiSchreibenAn(this.shownLint?.vorschlaege, schreibenEingerichtetJetzt()),
+      // Resolved against the same data, with the same map: only what the write path can write gets a tick.
+      schreibweg: (v) => {
+        const r = kiAufloesen(v, snap, karte);
+        return r.ok ? null : r.grund;
+      },
     };
+  }
+
+  /** A new assessment: no result rows, no open question (a running write keeps its state). */
+  private kiUmsetzenNeu(): void {
+    if (this.kiUmsetzen.laeuft) return;
+    this.kiUmsetzen = { bestaetigen: false, laeuft: false, bilanz: null, ergebnisse: new Map() };
+  }
+
+  /**
+   * After the confirmation: the ticked suggestions of Claude one after the other, each its own write through the
+   * service worker (every bolt there, own Hub protocol). A failure does not stop the rest; the result stands on its
+   * row; the GTM view reloads once at the end.
+   */
+  private async kiAuswahlUmsetzen(wahl: KiVorschlag[]): Promise<void> {
+    if (!SCHREIBTEIL) return;
+    const ki = this.ki;
+    const u = this.kiUmsetzen;
+    if (!ki || ki.bau.status !== 'ok' || u.laeuft || !wahl.length) return;
+    const karte = ki.bau.karte;
+    const ctx = this.ctl.store.context;
+    const scope = ki.eingabe.snap.key;
+    const ws = scope.startsWith('workspace:') ? scope.slice('workspace:'.length) : null;
+    u.laeuft = true;
+    u.bestaetigen = false;
+    u.bilanz = null;
+    u.ergebnisse = new Map();
+    this.renderKi();
+    const { angelegt } = await setzeUm(
+      wahl,
+      (v) => {
+        // Resolved again right before the write, against the data the extension holds at this moment.
+        const snap = this.ctl.store.snapshots.get(scope) ?? ki.eingabe.snap;
+        return kiSchreibenSenden(kiAuftrag(v, ctx, ws, snap, karte));
+      },
+      (v, e) => {
+        u.ergebnisse.set(v.kennung, e);
+        if (e?.ok) this.kiAuswahl.delete(v.kennung);
+        this.renderKi();
+      },
+    );
+    u.laeuft = false;
+    u.bilanz = kiBilanzText(angelegt, wahl.length);
+    this.renderKi();
+    // GTM shows the new state only after a reload; one reload for the whole list.
+    if (angelegt > 0) setTimeout(() => location.reload(), 2500);
   }
 
   /** Rule suggestions and suggestions of Claude for the same field with a different new value. */
@@ -231,11 +293,15 @@ export class QaTab {
     const snap = this.ctl.store.snapshots.get(ki.eingabe.snap.key) ?? ki.eingabe.snap;
     const element = (art: string, id: string) => (art === 'tag' ? snap.tags[id] : art === 'trigger' ? snap.triggers[id] : art === 'variable' ? snap.variables[id] : undefined);
     const karte = ki.bau.status === 'ok' ? ki.bau.karte : null;
+    // No structure to compare against: nothing can be ticked, and the row says the element is not there.
+    const pruefung = (v: KiVorschlag): Pruefung => (kontext ? pruefeVorschlag(v, kontext) : { haken: false, grund: 'element_fehlt', gruende: ['element_fehlt'] });
+    const vorschlaege = ki.zustand.art === 'ergebnis' ? ki.zustand.antwort.einschaetzung.vorschlaege : [];
+    const u = this.kiUmsetzen;
+    const gewaehlt = kiGewaehlte(vorschlaege, this.kiAuswahl, (v) => (u.ergebnisse.get(v.kennung)?.ok === true ? { haken: false, grund: 'alt_passt_nicht', gruende: ['alt_passt_nicht'] } : pruefung(v)));
     this.kiBox.replaceChildren(
       kiBlock({
         zustand: ki.zustand,
-        // No structure to compare against: nothing can be ticked, and the row says the element is not there.
-        pruefung: (v) => (kontext ? pruefeVorschlag(v, kontext) : { haken: false, grund: 'element_fehlt', gruende: ['element_fehlt'] }),
+        pruefung,
         widerspruch: this.kiWiderspruch().ki,
         name: (art, id) => element(art, id)?.name ?? null,
         zeige: (wert) => (karte ? String(karte.zurueck(wert)) : wert),
@@ -249,6 +315,24 @@ export class QaTab {
         },
         auswahl: this.kiAuswahl,
         neuZeichnen: () => this.renderKi(),
+        umsetzen: {
+          an: kontext?.schreibenAn === true,
+          eingerichtet: schreibenEingerichtetJetzt(),
+          gewaehlt,
+          bestaetigen: u.bestaetigen,
+          laeuft: u.laeuft,
+          bilanz: u.bilanz,
+          ergebnisse: u.ergebnisse,
+          fragen: () => {
+            u.bestaetigen = true;
+            this.renderKi();
+          },
+          abbrechen: () => {
+            u.bestaetigen = false;
+            this.renderKi();
+          },
+          ausfuehren: () => void this.kiAuswahlUmsetzen(gewaehlt),
+        },
       }),
     );
   }
@@ -494,6 +578,7 @@ export class QaTab {
     this.kiLauf++;
     this.ki = null;
     this.kiAuswahl.clear();
+    this.kiUmsetzenNeu();
     this.renderKi();
   }
 

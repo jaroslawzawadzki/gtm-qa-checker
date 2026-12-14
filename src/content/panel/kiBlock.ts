@@ -1,7 +1,8 @@
 // Block "Einschätzung von Claude" of the QA tab (decision Daniel 2026-12-14): sources, summary, contradictions,
 // findings by area, suggestions of Claude (separate from the rule suggestions, never pre-ticked) and steps by hand.
 // Draws only: the state comes from src/content/kiEinschaetzung.ts, the tick decision from src/content/kiPruefung.ts.
-// Writing a suggestion of Claude into GTM is not built: there is no apply button here.
+// Writing (Go Daniel 14.12.2026): a footer like the rule list, "Ausgewählte umsetzen (n)" with a confirmation in the
+// panel; the run itself is in panel/qaTab.ts (one write after the other, result per row, one reload at the end).
 import { defineMessages, formatDateTime } from '../../i18n';
 import { BEREICHE, type Bereich, type KiBefund, type KiVorschlag, type KiWert } from '../../hub/ki-einschaetzung.mjs';
 import { SCHREIBTEIL } from '../../shared/fassung';
@@ -94,7 +95,19 @@ const tki = defineMessages({
     g_text_laenge: 'the new text is longer than 200 characters',
     g_platzhalter_unbekannt: 'the placeholder is unknown',
     g_leer_form: 'empty must not carry a value',
+    g_feld_nicht_schreibbar: 'the extension does not write this field yet',
+    g_wert_nicht_schreibbar: 'the extension does not write this value yet',
     g_schalter_aus: 'switch off',
+    umsetzen: 'Apply selected ({n})',
+    bestaetigenFrage: 'Create {n} changes by Claude in the workspace?',
+    bestaetigenHinweis: 'Only the workspace changes. Nothing is published.',
+    bestaetigenJa: 'Yes, create {n}',
+    abbrechen: 'Cancel',
+    laeuft: 'Creating in the workspace, one after the other...',
+    zeileLaeuft: 'Creating in the workspace...',
+    bilanz: '{ok} of {n} created in the workspace.',
+    angelegt: 'Created in the workspace.',
+    oauth: 'Writing is not set up yet: the OAuth client is missing.',
   },
   de: {
     titel: 'Einschätzung von Claude',
@@ -179,7 +192,19 @@ const tki = defineMessages({
     g_text_laenge: 'der neue Text ist länger als 200 Zeichen',
     g_platzhalter_unbekannt: 'der Platzhalter ist unbekannt',
     g_leer_form: 'leer darf keinen Wert tragen',
+    g_feld_nicht_schreibbar: 'dieses Feld schreibt die Erweiterung noch nicht',
+    g_wert_nicht_schreibbar: 'diesen Wert schreibt die Erweiterung noch nicht',
     g_schalter_aus: 'Schalter aus',
+    umsetzen: 'Ausgewählte umsetzen ({n})',
+    bestaetigenFrage: '{n} Änderungen von Claude im Arbeitsbereich anlegen?',
+    bestaetigenHinweis: 'Es ändert sich nur der Arbeitsbereich. Nichts wird veröffentlicht.',
+    bestaetigenJa: 'Ja, {n} anlegen',
+    abbrechen: 'Abbrechen',
+    laeuft: 'Lege im Arbeitsbereich an, eine nach der anderen...',
+    zeileLaeuft: 'Lege im Arbeitsbereich an...',
+    bilanz: '{ok} von {n} im Arbeitsbereich angelegt.',
+    angelegt: 'Im Arbeitsbereich angelegt.',
+    oauth: 'Schreiben ist noch nicht eingerichtet: der OAuth-Client fehlt.',
   },
   pl: {
     titel: 'Ocena Claude',
@@ -264,7 +289,19 @@ const tki = defineMessages({
     g_text_laenge: 'nowy tekst ma więcej niż 200 znaków',
     g_platzhalter_unbekannt: 'symbol zastępczy jest nieznany',
     g_leer_form: 'puste nie może mieć wartości',
+    g_feld_nicht_schreibbar: 'rozszerzenie jeszcze nie zapisuje tego pola',
+    g_wert_nicht_schreibbar: 'rozszerzenie jeszcze nie zapisuje tej wartości',
     g_schalter_aus: 'przełącznik wyłączony',
+    umsetzen: 'Zastosuj zaznaczone ({n})',
+    bestaetigenFrage: 'Utworzyć {n} zmian Claude w obszarze roboczym?',
+    bestaetigenHinweis: 'Zmienia się tylko obszar roboczy. Nic nie jest publikowane.',
+    bestaetigenJa: 'Tak, utwórz {n}',
+    abbrechen: 'Anuluj',
+    laeuft: 'Tworzę w obszarze roboczym, jedna po drugiej...',
+    zeileLaeuft: 'Tworzę w obszarze roboczym...',
+    bilanz: '{ok} z {n} utworzono w obszarze roboczym.',
+    angelegt: 'Utworzono w obszarze roboczym.',
+    oauth: 'Zapis nie jest jeszcze skonfigurowany: brak klienta OAuth.',
   },
 });
 
@@ -290,6 +327,25 @@ export interface KiBlockDaten {
   /** Ticked suggestions (kennung). Nothing is ticked by default. */
   auswahl: Set<string>;
   neuZeichnen: () => void;
+  /** "Ausgewählte umsetzen" for the suggestions of Claude. */
+  umsetzen: KiUmsetzenDaten;
+}
+
+export interface KiUmsetzenDaten {
+  /** Writing suggestions of Claude is on (kiSchreibenAn: Hub switch, fresh answer, OAuth client). */
+  an: boolean;
+  /** Writing is set up in this build (OAuth client id present). */
+  eingerichtet: boolean;
+  /** Ticked rows the check program still allows (kiGewaehlte), in the order shown. */
+  gewaehlt: KiVorschlag[];
+  bestaetigen: boolean;
+  laeuft: boolean;
+  bilanz: string | null;
+  /** Result per suggestion of the last run (null = running). */
+  ergebnisse: ReadonlyMap<string, { ok: boolean; text: string } | null>;
+  fragen: () => void;
+  abbrechen: () => void;
+  ausfuehren: () => void;
 }
 
 const wann = (iso: string | null): string | null => {
@@ -369,21 +425,32 @@ function vorschlag(v: KiVorschlag, d: KiBlockDaten): HTMLElement {
   // Store build without the write part (src/shared/fassung.ts): the tick box is shown, never tickable, with the reason
   // (Daniel 14.12.2026: "Schreiben kommt mit der nächsten Fassung").
   if (!SCHREIBTEIL) box = hakenAus(tki('nurLesen'));
+  const ergebnis = d.umsetzen.ergebnisse.get(v.kennung);
+  // A row that was just written, or a run in progress: no new tick.
+  const frei = p.haken && ergebnis?.ok !== true && !d.umsetzen.laeuft;
   if (SCHREIBTEIL) {
     box = h('input', {
       type: 'checkbox',
       class: 'vl-haken ki-haken',
-      disabled: !p.haken,
+      disabled: !frei,
       'aria-label': tki('waehlen', { name }),
       onChange: () => {
-        if (box!.checked && p.haken) d.auswahl.add(v.kennung);
+        if (box!.checked && frei) d.auswahl.add(v.kennung);
         else d.auswahl.delete(v.kennung);
-        d.neuZeichnen();
+        d.umsetzen.abbrechen();
       },
     }) as HTMLInputElement;
     // Never pre-ticked: only a tick the person set, and only while the check program still allows it.
-    box.checked = p.haken && d.auswahl.has(v.kennung);
+    box.checked = frei && d.auswahl.has(v.kennung);
   }
+  const ergebnisZeile =
+    ergebnis === undefined
+      ? null
+      : ergebnis === null
+        ? h('div', { class: 'vl-ergebnis' }, tki('zeileLaeuft'))
+        : ergebnis.ok
+          ? h('div', { class: 'vl-ergebnis' }, [tki('angelegt'), ergebnis.text].filter(Boolean).join(' '))
+          : h('div', { class: 'vl-ergebnis err' }, ergebnis.text);
   return h(
     'li',
     { class: 'vl-zeile' },
@@ -406,9 +473,50 @@ function vorschlag(v: KiVorschlag, d: KiBlockDaten): HTMLElement {
           ? h('div', { class: 'ki-braucht' }, tki('nurLesen'))
           : h('div', { class: 'ki-braucht' }, tki('braucht', { why: grundText(p.grund) })),
       d.widerspruch.has(v.kennung) ? h('div', { class: 'ki-braucht' }, tki('regelWiderspruch')) : null,
+      ergebnisZeile,
     ),
   );
 }
+
+/** Footer of the suggestions of Claude: the button, the confirmation in the panel, or the line why not. */
+function umsetzFuss(e: { vorschlaege: KiVorschlag[] }, d: KiBlockDaten): Node[] {
+  if (!e.vorschlaege.length) return [h('div', { class: 'vl-hinweis small muted' }, tki('keineVorschlaege'))];
+  // Build without the write part: one line that says so, no button.
+  if (!SCHREIBTEIL) return [h('div', { class: 'vl-hinweis small muted' }, tki('nurLesen'))];
+  const u = d.umsetzen;
+  if (!u.an) return [h('div', { class: 'vl-hinweis small muted' }, tki(u.eingerichtet ? 'umsetzenAus' : 'oauth'))];
+  const n = u.gewaehlt.length;
+  if (u.bestaetigen && n > 0 && !u.laeuft) {
+    const ja = h('button', { class: 'btn primary small', type: 'button', onClick: () => u.ausfuehren() }, tki('bestaetigenJa', { n }));
+    // The question replaces the button: the focus goes to its Yes, not to the page body.
+    setTimeout(() => ja.isConnected && ja.focus(), 0);
+    const zeile = (v: KiVorschlag): string => {
+      const name = d.name(v.element_art, v.element_id) ?? `${v.element_art} ${v.element_id}`;
+      return `${name} · ${v.feld}: ${wertText(v.alt, d.zeige).text} → ${wertText(v.neu, d.zeige).text}`;
+    };
+    return [
+      h(
+        'div',
+        { class: 'vl-bestaetigen', role: 'group', 'aria-label': tki('bestaetigenFrage', { n }) },
+        h('div', { class: 'vl-frage' }, tki('bestaetigenFrage', { n })),
+        h('ul', { class: 'vl-liste' }, ...u.gewaehlt.map((v) => h('li', {}, zeile(v)))),
+        h('div', { class: 'small muted' }, tki('bestaetigenHinweis')),
+        h('div', { class: 'vl-knoepfe' }, ja, h('button', { class: 'btn small', type: 'button', onClick: () => u.abbrechen() }, tki('abbrechen'))),
+      ),
+    ];
+  }
+  return [
+    h(
+      'div',
+      { class: 'vl-knoepfe' },
+      h('button', { class: 'btn primary small vl-umsetzen ki-umsetzen', type: 'button', disabled: n === 0 || u.laeuft, onClick: () => u.fragen() }, tki('umsetzen', { n })),
+    ),
+    h('div', { class: 'vl-hinweis small muted', role: 'status' }, u.laeuft ? tki('laeuft') : u.bilanz ?? ''),
+  ];
+}
+
+/** "{ok} of {n} created in the workspace." in the language of the panel. */
+export const kiBilanzText = (ok: number, n: number): string => tki('bilanz', { ok, n });
 
 const zustandText = (grund: KeinGrund, detail: string | undefined): string => tki(grund, { why: detail ?? '?' });
 
@@ -456,7 +564,7 @@ export function kiBlock(d: KiBlockDaten): HTMLElement {
       { class: 'top ki-vorschlaege' },
       h('li', { class: 'vl-kopf' }, h('span', { class: 'vl-titel' }, tki('vorschlaege', { n: e.vorschlaege.length }))),
       ...e.vorschlaege.map((v) => vorschlag(v, d)),
-      h('li', { class: 'vl-fuss' }, h('div', { class: 'vl-hinweis small muted' }, e.vorschlaege.length ? tki(SCHREIBTEIL ? 'umsetzenAus' : 'nurLesen') : tki('keineVorschlaege'))),
+      h('li', { class: 'vl-fuss' }, ...umsetzFuss(e, d)),
     ),
     e.von_hand.length
       ? h(

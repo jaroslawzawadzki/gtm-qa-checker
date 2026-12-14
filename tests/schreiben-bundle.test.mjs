@@ -17,4 +17,6 @@ test('service worker bundle: no versions, create_version, publish, quick_preview
 test('service worker bundle: the write module is in it (the probe looks at the right file)', () => {
   assert.ok(code.includes('tagmanager.googleapis.com/tagmanager/v2/'), 'API address missing');
   assert.ok(code.includes('fingerprint='), 'fingerprint missing');
+  // The write module for suggestions of Claude (2026-12-14) is in the same bundle, so the probe above covers it too.
+  assert.ok(code.includes('ki:schreiben') && code.includes('kennung_im_protokoll'), 'write module for suggestions of Claude missing');
 });

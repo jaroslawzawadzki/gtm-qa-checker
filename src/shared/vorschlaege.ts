@@ -61,6 +61,11 @@ export interface Einzeltest {
 /** Answer of agenten_geraet_vorschlaege_lesen. */
 export interface VorschlaegeAntwort {
   schreiben_an: boolean;
+  /**
+   * Writing suggestions of Claude (Hub contract 14.12.2026): true only when extension_schreiben AND
+   * extension_ki_schreiben are on. A Hub without the field (older one) means false.
+   */
+  ki_schreiben: boolean;
   regelstand: string;
   faelle: Fall[];
   website: Website;
@@ -76,6 +81,7 @@ const zahl = (v: unknown): number | null => (typeof v === 'number' && Number.isF
 /** An empty answer: nothing to show, no Yes, no write. */
 export const LEERE_ANTWORT: VorschlaegeAntwort = {
   schreiben_an: false,
+  ki_schreiben: false,
   regelstand: '',
   faelle: [],
   website: { host: null, quelle: null, stufe: null, datum: null },
@@ -83,7 +89,7 @@ export const LEERE_ANTWORT: VorschlaegeAntwort = {
 };
 
 /**
- * Reads the Hub answer defensively. Anything that grants something (schreiben_an, ja_erlaubt, einzeltest.erlaubt) is
+ * Reads the Hub answer defensively. Anything that grants something (schreiben_an, ki_schreiben, ja_erlaubt, einzeltest.erlaubt) is
  * true only when the Hub sent exactly true. A suggestion without an id, kind, element or field is dropped.
  */
 export function leseAntwort(raw: unknown): VorschlaegeAntwort {
@@ -123,6 +129,7 @@ export function leseAntwort(raw: unknown): VorschlaegeAntwort {
   const e = isObj(raw.einzeltest) ? raw.einzeltest : {};
   return {
     schreiben_an: raw.schreiben_an === true,
+    ki_schreiben: raw.ki_schreiben === true,
     regelstand: text(raw.regelstand),
     faelle,
     website: { host: textOderNull(w.host), quelle: textOderNull(w.quelle), stufe: zahl(w.stufe), datum: textOderNull(w.datum) },

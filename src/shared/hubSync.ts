@@ -436,6 +436,9 @@ const DEVICE_FUNCTION: Record<string, string> = {
   agenten_vorschlaege_lesen: 'agenten_geraet_vorschlaege_lesen',
   agenten_vorschlag_entscheiden: 'agenten_geraet_vorschlag_entscheiden',
   agenten_aenderung_protokollieren: 'agenten_geraet_aenderung_protokollieren',
+  // Suggestions of Claude written into the workspace (Hub contract 14.12.2026, src/background/kiSchreiben.ts).
+  agenten_ki_aenderung_protokollieren: 'agenten_geraet_ki_aenderung_protokollieren',
+  agenten_ki_vorschlag_entscheiden: 'agenten_geraet_ki_vorschlag_entscheiden',
   agenten_website_melden: 'agenten_geraet_website_melden',
   agenten_einzeltest_anfordern: 'agenten_geraet_einzeltest_anfordern',
   agenten_einzeltest_lesen: 'agenten_geraet_einzeltest_lesen',

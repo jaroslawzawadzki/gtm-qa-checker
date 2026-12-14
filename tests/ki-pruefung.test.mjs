@@ -9,8 +9,14 @@ import { eingabe } from './ki-fixture.mjs';
 
 const qa = await import(pathToFileURL(resolve(process.env.QA_BUNDLE ?? 'tests/.build/qa.mjs')).href);
 
-const bau = qa.baueAufbau(eingabe());
-const kontext = (mehr = {}) => ({ aufbau: bau.aufbau, arbeitsbereich: true, eingebautBekannt: true, kennt: (x) => bau.karte.kennt(x), schreibenAn: true, ...mehr });
+const roh = eingabe();
+const bau = qa.baueAufbau(roh);
+/** The write path asked as the panel asks it: resolved against the same snapshot with the same map. */
+const schreibweg = (snap = roh.snap, karte = bau.karte) => (v) => {
+  const r = qa.kiAufloesen(v, snap, karte);
+  return r.ok ? null : r.grund;
+};
+const kontext = (mehr = {}) => ({ aufbau: bau.aufbau, arbeitsbereich: true, eingebautBekannt: true, kennt: (x) => bau.karte.kennt(x), schreibenAn: true, schreibweg: schreibweg(), ...mehr });
 /** A suggestion every rule accepts: one choice field of the GA4 tag. */
 const v = (mehr = {}) => ({
   kennung: 'v1', befund: null, element_art: 'tag', element_id: '10', feld: 'eventName',
@@ -93,10 +99,50 @@ test('(e) never a code field (by its name)', () => {
 
 test('(e) never a value that is code', () => nur('code_wert', v({ element_id: '12', feld: 'note', alt: { art: 'code', wert: null }, neu: { art: 'leer', wert: null } })));
 
-test('(f) the AI write switch of the Hub: off until the Hub contract delivers it', () => {
+test('(f) the AI write switch: ki_schreiben exactly true in a fresh Hub answer, and writing set up', () => {
   nur('schalter_aus', v(), kontext({ schreibenAn: false }));
-  assert.equal(qa.kiSchreibenAn(), false);
-  assert.deepEqual(qa.pruefeVorschlag(v(), kontext({ schreibenAn: qa.kiSchreibenAn() })), { haken: false, grund: 'schalter_aus', gruende: ['schalter_aus'] });
+  const lese = (raw, fresh = true) => ({ antwort: qa.leseAntwort({ schreiben_an: true, faelle: [], ...raw }), fresh });
+  assert.equal(qa.kiSchreibenAn(lese({ ki_schreiben: true }), true), true, 'control: on');
+  assert.equal(qa.kiSchreibenAn(lese({}), true), false, 'older Hub without the field');
+  assert.equal(qa.kiSchreibenAn(lese({ ki_schreiben: false }), true), false);
+  assert.equal(qa.kiSchreibenAn(lese({ ki_schreiben: 'true' }), true), false, 'only exactly true');
+  assert.equal(qa.kiSchreibenAn(lese({ ki_schreiben: true }, false), true), false, 'a remembered answer is not enough');
+  assert.equal(qa.kiSchreibenAn(lese({ ki_schreiben: true }), false), false, 'OAuth client not set up');
+  assert.equal(qa.kiSchreibenAn(null, true), false, 'no Hub answer');
+  assert.deepEqual(qa.pruefeVorschlag(v(), kontext({ schreibenAn: qa.kiSchreibenAn(lese({}), true) })), { haken: false, grund: 'schalter_aus', gruende: ['schalter_aus'] });
+});
+
+test('(g) a field the write path cannot write: own reason, no tick (trigger, integer, row with more entries)', () => {
+  // Trigger: never written, even when its field and old value match.
+  const mitTrigger = eingabe();
+  mitTrigger.snap.triggers['30'].parameters = [{ type: 'template', key: 'eventName', value: 'purchase' }];
+  const bauT = qa.baueAufbau(mitTrigger);
+  const kT = kontext({ aufbau: bauT.aufbau, schreibweg: schreibweg(mitTrigger.snap, bauT.karte) });
+  nur('feld_nicht_schreibbar', v({ element_art: 'trigger', element_id: '30' }), kT);
+  // An integer parameter of a variable.
+  nur('feld_nicht_schreibbar', v({ element_art: 'variable', element_id: '21', feld: 'dataLayerVersion', alt: { art: 'zahl', wert: '2' }, neu: { art: 'auswahl', wert: 'true' } }));
+  // A table row with more than one value entry (row name <label>.<entry key>).
+  const mehr = eingabe({ mehr: [{ type: 'list', key: 'userProperties', list: [{ type: 'map', map: [{ type: 'template', key: 'name', value: 'tier' }, { type: 'template', key: 'value', value: 'gold' }, { type: 'template', key: 'extra', value: 'x' }] }] }] });
+  const bauM = qa.baueAufbau(mehr);
+  nur('feld_nicht_schreibbar', v({ feld: 'userProperties:tier.value', alt: { art: 'auswahl', wert: 'gold' } }), kontext({ aufbau: bauM.aufbau, schreibweg: schreibweg(mehr.snap, bauM.karte) }));
+  // Without the write path the program never allows a tick.
+  nur('feld_nicht_schreibbar', v(), kontext({ schreibweg: undefined }));
+});
+
+test('(g) a value the write path cannot put back without guessing: own reason, no tick', () => {
+  // A placeholder inside a longer text.
+  nur('wert_nicht_schreibbar', v({ neu: { art: 'text', wert: 'Kauf fuer Property A' } }));
+});
+
+test('never pre-ticked: only rows the person ticked AND the check program allows count for the write', () => {
+  const vs = [v({ kennung: 'v1' }), v({ kennung: 'v2' }), v({ kennung: 'v3', element_id: '999' })];
+  const p = (x) => qa.pruefeVorschlag(x, kontext());
+  assert.deepEqual(qa.kiGewaehlte(vs, new Set(), p), [], 'nothing ticked: nothing to write');
+  assert.deepEqual(qa.kiGewaehlte(vs, new Set(['v2']), p).map((x) => x.kennung), ['v2']);
+  // A tick on a row the program refuses (element missing) does not count.
+  assert.deepEqual(qa.kiGewaehlte(vs, new Set(['v1', 'v3']), p).map((x) => x.kennung), ['v1']);
+  // Switch off: no row counts, whatever is ticked.
+  assert.deepEqual(qa.kiGewaehlte(vs, new Set(['v1', 'v2']), (x) => qa.pruefeVorschlag(x, kontext({ schreibenAn: false }))), []);
 });
 
 test('the most specific reason is shown first; the switch comes last', () => {
