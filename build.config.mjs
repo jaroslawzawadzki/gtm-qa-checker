@@ -40,14 +40,36 @@ export async function idAusKey(key) {
   return [...hex].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join('');
 }
 
-/** Vite config of one entry point, bundled as a standalone IIFE. */
-export function entryConfig(name, entry, { outDir, prod = false, watch = false, test = false, publicDir = false, plugins = [] }) {
+/**
+ * Store build without the write part (npm run package:store, Daniel 14.12.2026): proposal cards stay, read only.
+ * Version above 0.6.0 (Web Store); the later store version with the write part goes above it (0.9.0 or higher).
+ */
+export const STORE_VERSION = '0.8.1';
+/** Description of the Web Store listing, as in 0.6.0. */
+export const STORE_DESCRIPTION = 'Finds tracking errors in Google Tag Manager containers and Preview, shows how to fix them and builds a change report.';
+const WRITE_HOST = 'https://tagmanager.googleapis.com/';
+
+/** The manifest of the store build: no oauth2 block, no identity permission, no Tag Manager API host, STORE_VERSION. */
+export function storeManifest(m) {
+  const { oauth2: _oauth2, ...rest } = m;
+  return {
+    ...rest,
+    version: STORE_VERSION,
+    description: STORE_DESCRIPTION,
+    permissions: (m.permissions ?? []).filter((p) => p !== 'identity'),
+    host_permissions: (m.host_permissions ?? []).filter((h) => !h.startsWith(WRITE_HOST)),
+  };
+}
+
+/** Vite config of one entry point, bundled as a standalone IIFE. schreibteil false: store build without the write part. */
+export function entryConfig(name, entry, { outDir, prod = false, watch = false, test = false, schreibteil = true, publicDir = false, plugins = [] }) {
   return {
     configFile: false,
     logLevel: 'warn',
     publicDir,
-    // Compile-time switch: false drops src/background/testReload.ts from the bundle (dead branch, unused module).
-    define: { __TESTFASSUNG__: JSON.stringify(test) },
+    // Compile-time switches: false drops src/background/testReload.ts (test build) and the write path (store build,
+    // src/shared/fassung.ts) from the bundle (dead branches, unused modules).
+    define: { __TESTFASSUNG__: JSON.stringify(test), __SCHREIBTEIL__: JSON.stringify(schreibteil) },
     plugins,
     build: {
       outDir,

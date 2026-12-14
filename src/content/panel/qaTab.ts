@@ -17,6 +17,7 @@ import { etikett, fundDesFalls, kartenReihenfolge, type VorschlagKarte } from '.
 import { altIstBeschreibung, altText as vorschlagAltText, artLabel, etikettElement, neuIstBeschreibung, neuText, tk, vorschlagKarte, type KartenAktionen } from '../vorschlagKarte';
 import { gewaehlte, gruppen, setzeUm, waehlbar, type UmsetzErgebnis } from '../vorschlagListe';
 import { lokalerStand } from '../vorschlagStand';
+import { SCHREIBTEIL } from '../../shared/fassung';
 import { defineMessages } from '../../i18n';
 
 const tq = defineMessages({
@@ -151,7 +152,9 @@ export class QaTab {
     const sortiert = kartenReihenfolge(this.karten, lokalerStand);
     const offen = this.offeneKarte ?? sortiert[0]?.vorschlag.vorschlag_id ?? null;
     const eingerichtet = this.aktionen?.schreibenEingerichtet === true;
-    const haken = (k: VorschlagKarte): HTMLElement => {
+    const haken = (k: VorschlagKarte): HTMLElement | null => {
+      // Store build without the write part (src/shared/fassung.ts): the list is read only, no tick box at all.
+      if (!SCHREIBTEIL) return null;
       const id = k.vorschlag.vorschlag_id;
       const frei = waehlbar(k, lokalerStand(id), eingerichtet) && !this.umsetzen.laeuft;
       const box = h('input', {
@@ -212,6 +215,8 @@ export class QaTab {
 
   /** Button "Ausgewählte umsetzen (n)", the confirmation in the panel, and the result of the last run. */
   private umsetzFuss(r: LintResult, sortiert: VorschlagKarte[], eingerichtet: boolean): Node[] {
+    // Store build without the write part: no button, one line that says so.
+    if (!SCHREIBTEIL) return [h('div', { class: 'vl-hinweis small muted' }, tk('nurLesen'))];
     const u = this.umsetzen;
     const wahl = gewaehlte(sortiert, this.auswahl, lokalerStand, eingerichtet);
     const n = wahl.length;
@@ -271,6 +276,8 @@ export class QaTab {
 
   /** After the confirmation: one write after the other through the Yes action of the single card. */
   private async setzeAuswahlUm(r: LintResult, wahl: VorschlagKarte[]): Promise<void> {
+    // Not in the store build without the write part (constant at build time, the code below leaves the bundle).
+    if (!SCHREIBTEIL) return;
     const a = this.aktionen;
     const u = this.umsetzen;
     if (!a || u.laeuft || !wahl.length) return;
