@@ -122,6 +122,8 @@ export const MUTATIONEN = {
   'ki-fehler-gemerkt': { file: KOMPAKT, from: "if (r.ai.state === 'failed') forget();", to: "if (false) forget();", test: KOMPAKT_TEST },
   // Test build with auto-reload (2026-12-11): never in the default build or the package
   'testfassung-standard': { file: 'build.config.mjs', from: "env.TESTFASSUNG === '1'", to: 'true', test: 'tests/testfassung.test.mjs' },
+  'testfassung-key-ueberall': { file: 'build.config.mjs', from: 'return test ? { ...manifest, key: STORE_KEY } : manifest;', to: 'return { ...manifest, key: STORE_KEY };', test: 'tests/testfassung.test.mjs' },
+  'testfassung-key-falsch': { file: 'build.config.mjs', from: "'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv5Az", to: "'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv5Ay", test: 'tests/testfassung.test.mjs' },
   // AI through the Hub (2026-12-11): form of the call, cleaning, the three messages
   'ki-kennwort': { file: KI, from: 'Authorization: `Bearer ${hub.password}`', to: 'Authorization: `Bearer`', test: KI_TEST },
   'ki-bereinigung': { file: KI, from: 'inhalt: bereinigeStreng(user)', to: 'inhalt: user', test: KI_TEST },
