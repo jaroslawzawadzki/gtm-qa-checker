@@ -14,7 +14,7 @@ import { elementLine, fixLine, TOP_N, topFindings } from './compact';
 import { h } from './dom';
 import { t } from './i18n';
 import { etikett, fundDesFalls, kartenReihenfolge, type VorschlagKarte } from '../vorschlagAnzeige';
-import { altIstBeschreibung, altText as vorschlagAltText, artLabel, etikettElement, neuIstBeschreibung, neuText, tk, vorschlagKarte, type KartenAktionen } from '../vorschlagKarte';
+import { altIstBeschreibung, altText as vorschlagAltText, artLabel, etikettElement, hakenAus, neuIstBeschreibung, neuText, tk, vorschlagKarte, type KartenAktionen } from '../vorschlagKarte';
 import { gewaehlte, gruppen, setzeUm, waehlbar, type UmsetzErgebnis } from '../vorschlagListe';
 import { lokalerStand } from '../vorschlagStand';
 import { SCHREIBTEIL } from '../../shared/fassung';
@@ -278,8 +278,8 @@ export class QaTab {
     const offen = this.offeneKarte ?? sortiert[0]?.vorschlag.vorschlag_id ?? null;
     const eingerichtet = this.aktionen?.schreibenEingerichtet === true;
     const haken = (k: VorschlagKarte): HTMLElement | null => {
-      // Store build without the write part (src/shared/fassung.ts): the list is read only, no tick box at all.
-      if (!SCHREIBTEIL) return null;
+      // Store build without the write part (src/shared/fassung.ts): the box is shown, never tickable, with the reason.
+      if (!SCHREIBTEIL) return hakenAus(tk('nurLesen'));
       const id = k.vorschlag.vorschlag_id;
       const frei = waehlbar(k, lokalerStand(id), eingerichtet) && !this.umsetzen.laeuft;
       const box = h('input', {

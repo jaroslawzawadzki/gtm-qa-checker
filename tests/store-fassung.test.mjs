@@ -42,6 +42,7 @@ test('store manifest: permissions and hosts as 0.6.0 in the store, no oauth2, ve
   const quelle = JSON.parse(readFileSync('public/manifest.json', 'utf8'));
   const m = cfg.storeManifest(quelle);
   assert.equal('oauth2' in m, false);
+  assert.equal('key' in cfg.storeManifest({ ...quelle, key: 'x' }), false, 'store manifest carries a key');
   assert.deepEqual(m.permissions, STORE_060.permissions);
   assert.deepEqual(m.host_permissions, STORE_060.host_permissions);
   assert.equal(m.version, cfg.STORE_VERSION);
@@ -63,4 +64,7 @@ test('store build: no bundle has the write path, the normal package has it', asy
     assert.equal(voll.content.includes(m), true, `normal content.js misses ${m} (the check would be empty)`);
   }
   for (const [name, code] of Object.entries(store)) assert.equal(code.includes('__SCHREIBTEIL__'), false, `${name}.js: the switch is replaced at build time`);
+  // Suggestions stay visible with a box that cannot be ticked, and the reason next to it (Daniel 14.12.2026).
+  assert.ok(store.content.includes('vl-haken-aus'), 'store content.js misses the disabled tick box');
+  assert.ok(store.content.includes('Schreiben kommt mit der nächsten Fassung'), 'store content.js misses the reason');
 });

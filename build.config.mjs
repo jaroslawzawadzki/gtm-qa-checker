@@ -44,14 +44,14 @@ export async function idAusKey(key) {
  * Store build without the write part (npm run package:store, Daniel 14.12.2026): proposal cards stay, read only.
  * Version above 0.6.0 (Web Store); the later store version with the write part goes above it (0.9.0 or higher).
  */
-export const STORE_VERSION = '0.8.2';
+export const STORE_VERSION = '0.8.3';
 /** Description of the Web Store listing, as in 0.6.0. */
 export const STORE_DESCRIPTION = 'Finds tracking errors in Google Tag Manager containers and Preview, shows how to fix them and builds a change report.';
 const WRITE_HOST = 'https://tagmanager.googleapis.com/';
 
-/** The manifest of the store build: no oauth2 block, no identity permission, no Tag Manager API host, STORE_VERSION. */
+/** The manifest of the store build: no oauth2 block, no key, no identity permission, no Tag Manager API host, STORE_VERSION. */
 export function storeManifest(m) {
-  const { oauth2: _oauth2, ...rest } = m;
+  const { oauth2: _oauth2, key: _key, ...rest } = m;
   return {
     ...rest,
     version: STORE_VERSION,

@@ -54,7 +54,7 @@ export const tk = defineMessages({
     hub_sagt_nein: 'The Hub allows no Yes. Text only.',
     riegel: 'Blocked by a safety rule of the extension. Text only.',
     oauth: 'Writing is not set up yet: the OAuth client is missing.',
-    nurLesen: 'View only: this version of the extension changes nothing in the container.',
+    nurLesen: 'View only. Writing comes with the next version.',
     angelegt: 'Created in the workspace · {zeit}',
     angelegtOhneZeit: 'Created in the workspace',
     abgelehnt: 'Declined',
@@ -106,7 +106,7 @@ export const tk = defineMessages({
     hub_sagt_nein: 'Der Hub erlaubt kein Ja. Nur Text.',
     riegel: 'Gesperrt durch eine Sicherung der Extension. Nur Text.',
     oauth: 'Schreiben ist noch nicht eingerichtet: der OAuth-Client fehlt.',
-    nurLesen: 'Nur zur Ansicht: diese Fassung der Erweiterung ändert nichts im Container.',
+    nurLesen: 'Nur Ansicht. Schreiben kommt mit der nächsten Fassung.',
     angelegt: 'Im Arbeitsbereich angelegt · {zeit}',
     angelegtOhneZeit: 'Im Arbeitsbereich angelegt',
     abgelehnt: 'Abgelehnt',
@@ -158,7 +158,7 @@ export const tk = defineMessages({
     hub_sagt_nein: 'Hub nie pozwala na Tak. Tylko tekst.',
     riegel: 'Zablokowane przez zabezpieczenie rozszerzenia. Tylko tekst.',
     oauth: 'Zapis nie jest jeszcze skonfigurowany: brak klienta OAuth.',
-    nurLesen: 'Tylko podgląd: ta wersja rozszerzenia niczego nie zmienia w kontenerze.',
+    nurLesen: 'Tylko podgląd. Zapis pojawi się w następnej wersji.',
     angelegt: 'Utworzono w obszarze roboczym · {zeit}',
     angelegtOhneZeit: 'Utworzono w obszarze roboczym',
     abgelehnt: 'Odrzucono',
@@ -294,6 +294,15 @@ export function altIstBeschreibung(k: Pick<VorschlagKarte, 'vorschlag' | 'altLok
 /** Whether neuText() is a description ((empty), (row removed), [?]) and not a value. Follows the branches of neuText(). */
 export function neuIstBeschreibung(k: Pick<VorschlagKarte, 'vorschlag'>, text: string): boolean {
   return k.vorschlag.art === 'T1' || text === tk('unbekannt');
+}
+
+/**
+ * Store build without the write part (Daniel 14.12.2026): the tick box is visible but can never be ticked; the reason
+ * is its tooltip and the line next to it. Own class, so the bundle check (tests/store-fassung.test.mjs) still finds no
+ * tickable box.
+ */
+export function hakenAus(grund: string): HTMLInputElement {
+  return h('input', { type: 'checkbox', class: 'vl-haken vl-haken-aus', disabled: true, title: grund, 'aria-label': grund }) as HTMLInputElement;
 }
 
 /** The line that says why there is no Yes (or nothing). */
