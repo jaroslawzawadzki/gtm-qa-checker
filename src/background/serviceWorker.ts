@@ -5,6 +5,7 @@ import { complete } from '../llm/providers';
 import { buildPreviewPrompt, buildSystemPrompt } from '../llm/prompt';
 import { effectiveAiRules, hubAiAccess } from '../shared/hubSyncInstance';
 import type { LlmResponse, RuntimeMsg } from '../shared/messages';
+import { SCHREIBTEIL } from '../shared/fassung';
 import { loadSettings, purgeLegacyAiSettings } from '../shared/storage';
 import type { SchreibErgebnis } from './gtmSchreiben';
 import { erlaubterAbsender, schreibenAusfuehren } from './schreibenChrome';
@@ -33,7 +34,8 @@ chrome.runtime.onMessage.addListener((msg: RuntimeMsg, sender, sendResponse: (r:
     sendResponse({ ok: true });
     return false;
   }
-  if (msg.type === 'vorschlag:schreiben') {
+  // Store build without the write part: no handler, the write module is not in the bundle (src/shared/fassung.ts).
+  if (SCHREIBTEIL && msg.type === 'vorschlag:schreiben') {
     if (!erlaubterAbsender(sender)) {
       sendResponse({ ok: false, grund: 'absender', geschrieben: false });
       return false;
