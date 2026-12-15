@@ -207,6 +207,13 @@ nicht_erfuellt, trifft_nicht_zu or unklar; "x von y" counts only erfuellt, y lea
   `chrome.storage.local` `kartenIgnoriert:GTM-XXXX`; Claude cards also send `ignoriert` (no reason, no text) to the
   Hub, rule cards only locally. "n ignoriert / Wieder einblenden" brings them back.
 - Tests `tests/ki-zielzustand.test.mjs`; counter-checks `ki-schritt-*`, `ki-anlegen-*`, `karten-*`, `ki-karte-*`.
+- **GTM terms on the card** (Daniel 15.12.2026, next package): the card line, the steps and the confirmation show the
+  field as GTM names it ("Parameter currency", "Trigger-Bedingung: Ereignisname"), never the internal name
+  (`eventSettingsTable:currency`, `customEventFilter:1:rechts`). The internal names stay in the details only ("Interne
+  Namen"). Display only (`src/content/feldAnzeige.ts`, EN/DE/PL); check program and write path keep the internal name.
+  A field whose GTM label is not known here shows "Feld <key>", never a guess. Tests `tests/feld-anzeige.test.mjs`,
+  counter-checks `feld-anzeige-*`. The DOM lines (`schrittZeile`, line 2 of a rule card) have no node test; they are
+  checked by the card images.
 
 ## Working together with the Tracking Hub: four fixed sentences
 

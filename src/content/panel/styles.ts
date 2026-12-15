@@ -539,6 +539,7 @@ details.kz-mehr[open] > summary::after { transform: rotate(90deg); }
 .kk-neu-kurz { color: var(--ok); font-weight: 500; }
 .kk-wechsel { padding: 0; }
 .kk-betroffen { padding: 0; font-weight: 500; color: var(--text-2); }
+.kk-intern { font: 11.5px/1.4 ui-monospace, Consolas, monospace; color: var(--text-2); overflow-wrap: anywhere; }
 .kk-hand-label { font-weight: 700; color: var(--text); }
 .kk-wer { color: var(--text-2); font-weight: 600; }
 .kk-widerspruch { padding: 0; margin-left: 21px; }

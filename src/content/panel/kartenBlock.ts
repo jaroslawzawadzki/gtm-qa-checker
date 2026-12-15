@@ -9,6 +9,7 @@ import type { Karte, KarteClaude, KartenStand, KartenWahl } from '../karten';
 import { offenePunkte, zielzustandZahl } from '../karten';
 import type { BetroffenerTag } from '../kiUmsetzen';
 import { altText as regelAltText, neuText as regelNeuText } from '../vorschlagKarte';
+import { feldAnzeige } from '../feldAnzeige';
 import { betroffenText, kiWertAnzeige } from './kiBlock';
 import { h } from './dom';
 
@@ -26,6 +27,7 @@ const tc = defineMessages({
     zustaendig_wir: 'us',
     wer: 'Who: {wer}',
     details: 'Details',
+    intern: 'Internal names',
     warum: 'Why',
     wasTun: 'What to do',
     begruendung: 'Reason',
@@ -92,6 +94,7 @@ const tc = defineMessages({
     zustaendig_wir: 'wir',
     wer: 'Zuständig: {wer}',
     details: 'Details',
+    intern: 'Interne Namen',
     warum: 'Warum',
     wasTun: 'Was tun',
     begruendung: 'Begründung',
@@ -158,6 +161,7 @@ const tc = defineMessages({
     zustaendig_wir: 'my',
     wer: 'Odpowiada: {wer}',
     details: 'Szczegóły',
+    intern: 'Nazwy wewnętrzne',
     warum: 'Dlaczego',
     wasTun: 'Co zrobić',
     begruendung: 'Uzasadnienie',
@@ -287,7 +291,7 @@ function schrittZeile(s: KiSchritt, i: number, k: KarteClaude, d: KartenDaten, m
   return h(
     'li',
     { class: 'kk-schritt' },
-    h('span', { class: 'kk-el' }, tc('einsetzen', { element, feld: s.feld })),
+    h('span', { class: 'kk-el' }, tc('einsetzen', { element, feld: feldAnzeige(s.element_art, s.feld) })),
     mitWechsel ? wechsel(wertText(s.alt, d.zeige), wertText(s.neu, d.zeige)) : h('span', { class: 'kk-neu-kurz' }, ` → ${wertText(s.neu, d.zeige)}`),
     betroffen ? h('div', { class: 'ki-betroffen kk-betroffen' }, betroffenText(betroffen)) : null,
   );
@@ -306,7 +310,7 @@ function zeile2(k: Karte, d: KartenDaten): HTMLElement {
   if (k.quelle === 'regel') {
     const r = k.regel;
     const name = r.vorschlag.element.name || r.vorschlag.element.id;
-    return h('div', { class: 'kk-vorschlag' }, h('ul', { class: 'kk-schritte kk-schritte--eins' }, h('li', { class: 'kk-schritt' }, h('span', { class: 'kk-el' }, `${name}: ${r.vorschlag.feld}`), wechsel(regelAltText(r), regelNeuText(r)))));
+    return h('div', { class: 'kk-vorschlag' }, h('ul', { class: 'kk-schritte kk-schritte--eins' }, h('li', { class: 'kk-schritt' }, h('span', { class: 'kk-el' }, `${name}: ${feldAnzeige('tag', r.vorschlag.feld)}`), wechsel(regelAltText(r), regelNeuText(r)))));
   }
   if (k.aktion.art === 'vorschlag') return vorschlagZeile(k.aktion.v, k, d);
   const x = k.aktion.h;
@@ -343,6 +347,9 @@ function details(k: Karte, d: KartenDaten): HTMLElement | null {
     const v = k.regel.vorschlag;
     if (v.text && v.text !== v.titel) paar(tc('warum'), v.text);
   }
+  // The card shows GTM terms; the internal field names stay here, for whoever checks against the API (Daniel 15.12.2026).
+  const intern = interneNamen(k);
+  if (intern.length) paar(tc('intern'), h('span', { class: 'kk-intern' }, intern.join(', ')));
   if (!zeilen.length) return null;
   return h('details', { class: 'kk-mehr' }, h('summary', {}, tc('details')), h('dl', { class: 'ki-zeilen' }, ...zeilen));
 }
@@ -478,18 +485,25 @@ export function kartenListe(d: KartenDaten): HTMLElement {
   );
 }
 
+/** The internal field names of a card (step order, each once): only in the details, never on the card itself. */
+export function interneNamen(k: Karte): string[] {
+  if (k.quelle === 'regel') return [k.regel.vorschlag.feld];
+  if (k.aktion.art !== 'vorschlag') return [];
+  return [...new Set(k.aktion.v.schritte.flatMap((s) => (s.art === 'aendern' ? [s.feld] : [])))];
+}
+
 /** One line per change of a card, for the confirmation before "Umsetzen" (real names only locally). */
 export function bestaetigenZeilen(k: Karte, d: Pick<KartenDaten, 'name' | 'zeige' | 'betroffen'>): string[] {
   if (k.quelle === 'regel') {
     const r = k.regel;
-    return [`${r.vorschlag.element.name || r.vorschlag.element.id} · ${r.vorschlag.feld}: ${regelAltText(r)} → ${regelNeuText(r)}`];
+    return [`${r.vorschlag.element.name || r.vorschlag.element.id} · ${feldAnzeige('tag', r.vorschlag.feld)}: ${regelAltText(r)} → ${regelNeuText(r)}`];
   }
   if (k.aktion.art !== 'vorschlag') return [];
   return k.aktion.v.schritte.map((s, i) => {
     if (s.art === 'variable_anlegen') return tc('anlegen', { name: s.name });
     const element = d.name(s.element_art, s.element_id) ?? `${s.element_art} ${s.element_id}`;
     const betroffen = s.element_art === 'trigger' ? d.betroffen(k, i) : null;
-    return `${element} · ${s.feld}: ${wertText(s.alt, d.zeige)} → ${wertText(s.neu, d.zeige)}${betroffen ? ` (${betroffenText(betroffen)})` : ''}`;
+    return `${element} · ${feldAnzeige(s.element_art, s.feld)}: ${wertText(s.alt, d.zeige)} → ${wertText(s.neu, d.zeige)}${betroffen ? ` (${betroffenText(betroffen)})` : ''}`;
   });
 }
 

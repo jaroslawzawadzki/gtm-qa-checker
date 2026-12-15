@@ -37,6 +37,9 @@ const STORE = (from, to = '') => ({ file: 'build.config.mjs', from, to, test: 't
 const KI_ANLEGEN = 'src/background/kiAnlegen.ts';
 const KARTEN = 'src/content/karten.ts';
 const ziel = (file, from, to = '') => ({ file, from, to, test: 'tests/ki-zielzustand.test.mjs' });
+const FELD_ANZEIGE = 'src/content/feldAnzeige.ts';
+const KARTEN_BLOCK = 'src/content/panel/kartenBlock.ts';
+const anzeige = (file, from, to = '') => ({ file, from, to, test: 'tests/feld-anzeige.test.mjs' });
 
 export const MUTATIONEN = {
   // Check program before any tick on a suggestion of Claude (2026-12-14): one counter-check per rule
@@ -350,4 +353,13 @@ export const MUTATIONEN = {
   'karten-schreiben-ohne-pruefung': ziel(KARTEN, ' && !this.ignoriert.has(k.id) && erlaubt(k));', ' && !this.ignoriert.has(k.id));'),
   'ki-karte-ohne-grund': ziel(HUB_SYNC, "    if (input.p_entscheidung === 'abgelehnt' && !(ABLEHN_GRUENDE as readonly string[]).includes(input.p_grund ?? '')) return { queued: false, sent: false, why: 'no reason' };\n"),
   'ki-karte-ignorieren-mit-urteil': ziel(HUB_SYNC, "? { ...input, p_grund: null, p_text: null, p_kennung: this.uuid() }", '? { ...input, p_kennung: this.uuid() }'),
+  // GTM terms on the cards (Daniel 15.12.2026): each counter-check puts an internal name or a wrong term back.
+  'feld-anzeige-ereignisname': anzeige(FELD_ANZEIGE, "    if (gruppe === 'customEventFilter') {", "    if (gruppe === 'nie') {"),
+  'feld-anzeige-tabelle': anzeige(FELD_ANZEIGE, "  eventSettingsTable: 'parameter',", "  eventSettingsTable: 'konfiguration',"),
+  'feld-anzeige-zeile-intern': anzeige(FELD_ANZEIGE, "  if (z) return tf(TABELLEN[z[1]] ?? 'parameter', { name: z[2] });", "  if (z) return tf('feld', { name: feld });"),
+  'feld-anzeige-variable': anzeige(FELD_ANZEIGE, "  if (art === 'variable' && (VARIABLE", "  if (art === 'variable' && false && (VARIABLE"),
+  'feld-anzeige-bestaetigen-schritt': anzeige(KARTEN_BLOCK, '${feldAnzeige(s.element_art, s.feld)}: ${wertText(s.alt, d.zeige)}', '${s.feld}: ${wertText(s.alt, d.zeige)}'),
+  'feld-anzeige-bestaetigen-regel': anzeige(KARTEN_BLOCK, " · ${feldAnzeige('tag', r.vorschlag.feld)}: ${regelAltText(r)}", ' · ${r.vorschlag.feld}: ${regelAltText(r)}'),
+  'feld-anzeige-intern-doppelt': anzeige(KARTEN_BLOCK, "return [...new Set(k.aktion.v.schritte.flatMap((s) => (s.art === 'aendern' ? [s.feld] : [])))];", "return k.aktion.v.schritte.flatMap((s) => (s.art === 'aendern' ? [s.feld] : []));"),
+  'feld-anzeige-intern-regel': anzeige(KARTEN_BLOCK, '  if (k.quelle === \'regel\') return [k.regel.vorschlag.feld];', '  if (k.quelle === \'regel\') return [];'),
 };

@@ -55,3 +55,5 @@ export { tabNachTaste, tabStop } from '../src/content/panel/tabTasten';
 export { breiteBegrenzt, breiteMax, breiteNachTaste, breiteAusZeiger, BREITE_STANDARD } from '../src/content/panel/breite';
 export { nachErweiterungsNeuladen } from '../src/content/testReload';
 export { quelleLabel, einzeltestText } from '../src/content/panel/websiteZeile';
+export { feldAnzeige } from '../src/content/feldAnzeige';
+export { interneNamen, bestaetigenZeilen } from '../src/content/panel/kartenBlock';
