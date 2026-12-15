@@ -49,8 +49,10 @@ test('store manifest 0.9.0: identity, oauth2, Tag Manager host, storage, the thr
 });
 
 test('store package refused while oauth2.client_id is the placeholder; the message names the place', () => {
-  const m = cfg.storeManifest(quelle());
-  // The source manifest still carries the placeholder until Daniel sends the client id.
+  // The source manifest carries the real client id since 15.12.2026 (Daniel); the placeholder case is built here.
+  assert.equal(cfg.clientIdGesetzt(cfg.storeManifest(quelle())), true);
+  const roh = quelle();
+  const m = cfg.storeManifest({ ...roh, oauth2: { ...roh.oauth2, client_id: `${cfg.CLIENT_ID_PLATZHALTER}.apps.googleusercontent.com` } });
   assert.equal(cfg.clientIdGesetzt(m), false);
   assert.equal(cfg.clientIdGesetzt(mitId(m)), true);
   assert.equal(cfg.clientIdGesetzt({ ...m, oauth2: { ...m.oauth2, client_id: '' } }), false);

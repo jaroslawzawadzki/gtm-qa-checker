@@ -14,7 +14,7 @@
     "https://tagmanager.googleapis.com/*"
   ],
   "oauth2": {
-    "client_id": "OAUTH_CLIENT_ID_FEHLT_BITTE_EINTRAGEN.apps.googleusercontent.com",
+    "client_id": "927249486103-usj7922h5fo0ioud1ngvols7m8s2mats.apps.googleusercontent.com",
     "scopes": [
       "https://www.googleapis.com/auth/tagmanager.edit.containers"
     ]
