@@ -8,7 +8,7 @@
 //
 // Stored per container in chrome.storage.local under kiEinschaetzung:<GTM-...>: fingerprint, time, answer. The
 // placeholder map is never stored: it lives in the memory of the content script for one run.
-import { pruefeEinschaetzung, zeit, type Einschaetzung } from '../hub/ki-einschaetzung.mjs';
+import { pruefeEinschaetzung, zeit, type Einschaetzung, type KiGesperrt } from '../hub/ki-einschaetzung.mjs';
 import { abdruck, type AufbauErgebnis } from '../llm/aufbau';
 import type { EinschaetzungAntwort } from '../llm/providers';
 
@@ -22,6 +22,11 @@ export interface Quellen {
 export interface KiAntwort {
   einschaetzung: Einschaetzung;
   quellen: Quellen;
+  /**
+   * Suggestions with a step this version does not know (0.9.3, Daniel 15.12.2026): shown, locked with one sentence,
+   * every other card stays usable. Never a reason to discard the whole answer.
+   */
+  gesperrt: KiGesperrt[];
 }
 
 /** Why there is no assessment to show. Each one is a calm line in the panel, never an empty block. */
@@ -108,9 +113,12 @@ function leseQuellen(q: unknown): Quellen | null {
 
 /**
  * Reads the answer of the Hub ({ einschaetzung, quellen } as object or JSON text) and checks it again with the shared
- * form. Anything that deviates discards the whole answer.
+ * form, forward compatible (0.9.3): a step this version does not know locks only its suggestion (antwort.gesperrt), an
+ * unknown area of a finding becomes sonstiges. Anything else that deviates, and every hard limit, discards the whole
+ * answer. roh is the answer as it came, the form that is stored (a stored answer is read again with this function, so
+ * a locked suggestion stays locked).
  */
-export function leseAntwort(x: unknown): { ok: true; antwort: KiAntwort } | { ok: false; grund: string } {
+export function leseAntwort(x: unknown): { ok: true; antwort: KiAntwort; roh: unknown } | { ok: false; grund: string } {
   let j = x;
   if (typeof x === 'string') {
     try {
@@ -122,8 +130,9 @@ export function leseAntwort(x: unknown): { ok: true; antwort: KiAntwort } | { ok
   if (!obj(j)) return { ok: false, grund: 'kein Objekt' };
   const quellen = leseQuellen(j.quellen);
   if (!quellen) return { ok: false, grund: 'quellen' };
-  const p = pruefeEinschaetzung(j.einschaetzung, { mitWebsite: !quellen.ohne_website });
-  return p.ok ? { ok: true, antwort: { einschaetzung: p.wert, quellen } } : { ok: false, grund: p.grund };
+  const p = pruefeEinschaetzung(j.einschaetzung, { mitWebsite: !quellen.ohne_website, unbekanntSperren: true });
+  if (!p.ok) return { ok: false, grund: p.grund };
+  return { ok: true, antwort: { einschaetzung: p.wert, quellen, gesperrt: p.gesperrt ?? [] }, roh: { einschaetzung: j.einschaetzung, quellen: j.quellen } };
 }
 
 /** The Hub's reason for "no answer" as one of the states the panel knows. */
@@ -156,7 +165,8 @@ interface Gespeichert {
   abdruck: string;
   zeit: number;
   gekuerzt: number;
-  antwort: KiAntwort;
+  /** The answer as the Hub sent it (leseAntwort().roh), read again with leseAntwort when it is used. */
+  antwort: unknown;
 }
 
 export interface HolOptionen {
@@ -192,7 +202,7 @@ export async function holeEinschaetzung(bau: AufbauErgebnis, u: KiUmwelt, opt: H
   if (!g.ok) return { art: 'kein', grund: 'verworfen', detail: g.grund };
   const zeitpunkt = u.jetzt();
   const dauer = Math.max(0, zeitpunkt - seit);
-  const neu: Gespeichert = { abdruck: fingerabdruck, zeit: zeitpunkt, gekuerzt: bau.gekuerzt, antwort: g.antwort };
+  const neu: Gespeichert = { abdruck: fingerabdruck, zeit: zeitpunkt, gekuerzt: bau.gekuerzt, antwort: g.roh };
   // Not being able to store costs a request next time, nothing else. The duration counts for the usual one: only a
   // real run with a valid answer is added (a stored answer, a failure, a discarded answer never).
   await u.schreibe(schluessel, neu).catch(() => undefined);

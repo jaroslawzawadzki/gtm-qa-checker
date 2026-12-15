@@ -23,7 +23,7 @@ import type { EinschaetzungAntwort } from '../../llm/providers';
 import type { RuntimeMsg } from '../../shared/messages';
 import { DAUER_SCHLUESSEL, holeEinschaetzung, ueblicheDauer, type KiZustand } from '../kiEinschaetzung';
 import { kiAnlage, kiEinzelne, kiSchreibenAn, pruefeKiVorschlag, regelWiderspruch, type PruefKontext } from '../kiPruefung';
-import { betroffeneTags, kiAnlageAuftrag, kiAufloesen, kiAuftrag } from '../kiUmsetzen';
+import { betroffeneTags, kiAnlageAuftrag, kiAufloesen, kiAuftrag, umstellenTags } from '../kiUmsetzen';
 import { kiSchrittSenden, schreibenEingerichtetJetzt } from '../vorschlagAktionen';
 import type { AblehnGrund } from '../../hub/ki-einschaetzung.mjs';
 import { kartenAus, KartenWahl, ordne, type Karte, type KarteClaude, type KartenStand } from '../karten';
@@ -297,6 +297,8 @@ export class QaTab {
       betroffen: (id) => betroffeneTags(snap, id),
       // The website check does not measure user data in the data layer yet ([?]): Enhanced Conversions stays by hand.
       nutzerdaten: null,
+      // Suggestions with a step this version does not know: shown, locked with one sentence (0.9.3).
+      gesperrt: new Map((ki.zustand.art === 'ergebnis' ? ki.zustand.antwort.gesperrt : []).map((g) => [g.kennung, g.schritt])),
     };
   }
 
@@ -474,6 +476,11 @@ export class QaTab {
       betroffen: (k, i) => {
         const s = k.aktion.art === 'vorschlag' ? k.aktion.v.schritte[i] : undefined;
         return s && s.art === 'aendern' && s.element_art === 'trigger' && snap ? betroffeneTags(snap, s.element_id) : null;
+      },
+      umstellen: (k, i) => {
+        const s = k.aktion.art === 'vorschlag' ? k.aktion.v.schritte[i] : undefined;
+        const am = s && s.art === 'aendern' && s.alt.art === 'trigger' && snap ? umstellenTags(snap, s) : null;
+        return am ? { amAlten: am.amAlten, amNeuen: am.amNeuen } : null;
       },
       widerspruch: (k) =>
         (k.quelle === 'claude' && k.aktion.art === 'vorschlag' && widerspruch.ki.has(k.aktion.v.kennung)) ||

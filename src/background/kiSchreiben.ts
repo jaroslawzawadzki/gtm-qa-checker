@@ -24,8 +24,8 @@
 //    trigger p_element carries betroffene_tags [{id, name}] with the names as in the structure (placeholders).
 //  - The only API paths built here are the one of a single tag, trigger or variable in a workspace (kiElementPfad)
 //    and the tag list of that workspace (kiTagListePfad).
-import { klassifiziere } from '../hub/ki-einschaetzung.mjs';
-import { enthaeltKennung, istCodeFeld, istCodeTyp, KI_ELEMENT_ARTEN, KI_NEU_ARTEN, kiElementFuerHub, kiFeldTeile, kiOrt, kiTriggerFeldFehler, kiWertPasst } from '../shared/kiFeld';
+import { klassifiziere, MUSTER_AUSLOESER } from '../hub/ki-einschaetzung.mjs';
+import { enthaeltKennung, istCodeFeld, istCodeTyp, KI_ELEMENT_ARTEN, KI_NEU_ARTEN, kiElementFuerHub, kiElementUmstellen, kiFeldTeile, kiOrt, kiTriggerFeldFehler, kiWertPasst } from '../shared/kiFeld';
 import type { VorschlaegeAntwort } from '../shared/vorschlaege';
 import { CLIENT_ID_PLATZHALTER, type ApiAntwort, type Schritt } from './gtmSchreiben';
 
@@ -55,6 +55,11 @@ export interface KiSchreibAuftrag {
    * (placeholders). Missing on a trigger: refused.
    */
   betroffen?: BetroffenerTagHub[];
+  /**
+   * Moving a trigger of a tag only (field ausloeser:<n> / sperren:<n>): the tags at the old and at the new trigger as
+   * shown at the tick (firing or blocking), names as in the structure. betroffen is then exactly the tag itself.
+   */
+  umstellen?: { amAlten: BetroffenerTagHub[]; amNeuen: BetroffenerTagHub[] };
 }
 
 /** A tag that uses the trigger, for the Hub: its id and its name as in the structure (placeholders, never an id). */
@@ -69,7 +74,15 @@ export interface KiProtokollArgs {
   p_schritt: Schritt;
   p_container: string;
   p_workspace: string;
-  p_element: { art: string; id: string; typ: string; name: string; betroffene_tags?: { id: string; name?: string }[] };
+  p_element: {
+    art: string;
+    id: string;
+    typ: string;
+    name: string;
+    betroffene_tags?: { id: string; name?: string }[];
+    tags_am_alten?: { id: string; name?: string }[];
+    tags_am_neuen?: { id: string; name?: string }[];
+  };
   p_feld: string;
   p_alt: { art: string; wert: string | null; abdruck: string };
   p_neu: { art: string; wert: string | null; abdruck: string };
@@ -164,6 +177,29 @@ function betroffenForm(x: unknown): BetroffenerTagHub[] | null {
   return new Set(aus.map((t) => t.id)).size === aus.length ? aus : null;
 }
 
+/**
+ * The bolts of an order that moves a trigger of a tag (field ausloeser:<n> / sperren:<n>, Hub contract 2026-12-15c), or
+ * null. Only at a tag; old is the number of the field, new another trigger number, both art trigger and the real values
+ * the same numbers (trigger numbers are no placeholders); betroffen exactly the tag, both lists of tags in the Hub form;
+ * the element fits the Hub contract; no id in clear text in any name.
+ */
+function umstellenRiegel(a: KiSchreibAuftrag, alt: string, typ: string): string | null {
+  const v = a.vorschlag;
+  if (v.element_art !== 'tag') return 'feld_nicht_schreibbar';
+  const nummer = (x: unknown): x is string => typeof x === 'string' && /^[0-9]{1,12}$/.test(x);
+  if (v.alt.art !== 'trigger' || v.neu.art !== 'trigger' || v.alt.wert !== alt || !nummer(v.neu.wert) || v.neu.wert === alt) return 'wert_nicht_schreibbar';
+  if (a.altRoh !== v.alt.wert || a.neuRoh !== v.neu.wert) return 'wert_nicht_schreibbar';
+  const tag = betroffenForm(a.betroffen);
+  const u = istObj(a.umstellen) ? a.umstellen : null;
+  const amAlten = u ? betroffenForm(u.amAlten) : null;
+  const amNeuen = u ? betroffenForm(u.amNeuen) : null;
+  if (!tag || tag.length !== 1 || tag[0].id !== v.element_id || !amAlten || !amNeuen) return 'betroffene_tags_fehlen';
+  if (!kiElementUmstellen({ art: 'tag', id: v.element_id, typ, name: a.element.name ?? '' }, tag[0], amAlten, amNeuen)) return 'zu_viele_betroffene_tags';
+  if (typeof v.kennung !== 'string' || !/^[a-z][0-9]{1,3}(\/[0-9]{1,2})?$/.test(v.kennung)) return 'ki_kennung';
+  if (enthaeltKennung(JSON.stringify([a.element.name ?? '', tag, amAlten, amNeuen]))) return 'kennung_im_protokoll';
+  return null;
+}
+
 /** Why this order may never be written, or null. Checked before anything is fetched. */
 export function kiRiegel(a: KiSchreibAuftrag): string | null {
   const v = a.vorschlag;
@@ -175,6 +211,9 @@ export function kiRiegel(a: KiSchreibAuftrag): string | null {
   if (istCodeTyp(typ)) return v.element_art === 'variable' ? 'js_variable' : 'html_tag';
   if (istCodeFeld(v.feld)) return 'code_feld';
   if (v.alt.art === 'code' || v.neu.art === 'code') return 'code_wert';
+  // Moving a trigger of a tag: its own bolts (values of art trigger exist only there).
+  const umstellen = MUSTER_AUSLOESER.exec(v.feld);
+  if (umstellen) return umstellenRiegel(a, umstellen[2], typ);
   if (!KI_NEU_ARTEN.includes(v.neu.art)) return 'neu_art';
   // A trigger: only a condition part or a setting in the form of the Hub contract, and the list of the tags it acts on.
   if (v.element_art === 'trigger' && kiTriggerFeldFehler(v.feld, v.neu) !== null) return 'feld_nicht_schreibbar';
@@ -254,7 +293,14 @@ export async function schreibeKiVorschlag(a: KiSchreibAuftrag, d: KiSchreibDeps)
   const kennung = d.uuid();
   const betroffen = v.element_art === 'trigger' ? betroffenForm(a.betroffen)! : null;
   // kiRiegel has checked that it fits; the list goes with names, or with ids only when the names do not fit.
-  const element: KiProtokollArgs['p_element'] = kiElementFuerHub({ art: v.element_art, id: v.element_id, typ: a.element.typ, name: a.element.name ?? '' }, betroffen)!;
+  // Moving a trigger of a tag: the tag itself, and the tags at the old and the new trigger (umstellenRiegel checked them).
+  const umstellen = MUSTER_AUSLOESER.exec(v.feld);
+  const tagsAlt = umstellen ? betroffenForm(a.umstellen?.amAlten)! : null;
+  const tagsNeu = umstellen ? betroffenForm(a.umstellen?.amNeuen)! : null;
+  const element: KiProtokollArgs['p_element'] =
+    umstellen && tagsAlt && tagsNeu
+      ? kiElementUmstellen({ art: 'tag', id: v.element_id, typ: a.element.typ, name: a.element.name ?? '' }, betroffenForm(a.betroffen)![0], tagsAlt, tagsNeu)!
+      : kiElementFuerHub({ art: v.element_art, id: v.element_id, typ: a.element.typ, name: a.element.name ?? '' }, betroffen)!;
   const alt = { art: v.alt.art, wert: v.alt.wert, abdruck: await d.sha256(a.altRoh) };
   const neuWert = { art: v.neu.art, wert: v.neu.wert, abdruck: await d.sha256(a.neuRoh) };
   const zeile = (schritt: Schritt, detail: string): KiProtokollArgs => ({
@@ -292,6 +338,23 @@ export async function schreibeKiVorschlag(a: KiSchreibAuftrag, d: KiSchreibDeps)
     if (!jetzt) return ende('fehler', 'tags_lesen_fehlgeschlagen', 'tags_lesen_fehlgeschlagen');
     const gezeigt = betroffen.map((t) => t.id).sort();
     if (jetzt.length !== gezeigt.length || jetzt.some((id, i) => id !== gezeigt[i])) return ende('fehler', 'betroffene_tags_geaendert', 'betroffene_tags_geaendert');
+  }
+
+  // 6b. Moving a trigger of a tag: the tags at the old and at the new trigger are counted anew; another set than shown
+  // at the tick means: not written.
+  if (umstellen && tagsAlt && tagsNeu) {
+    const liste = kiTagListePfad(a);
+    for (const [trigger, gezeigtAm] of [[umstellen[2], tagsAlt], [v.neu.wert ?? '', tagsNeu]] as const) {
+      let nun: string[] | null;
+      try {
+        nun = liste ? await betroffeneImArbeitsbereich(liste, trigger, token, d.http) : null;
+      } catch {
+        nun = null;
+      }
+      if (!nun) return ende('fehler', 'tags_lesen_fehlgeschlagen', 'tags_lesen_fehlgeschlagen');
+      const soll = gezeigtAm.map((t) => t.id).sort();
+      if (nun.join(',') !== soll.join(',')) return ende('fehler', 'betroffene_tags_geaendert', 'betroffene_tags_geaendert');
+    }
   }
 
   // 7. The element as it is in the workspace now.
@@ -336,7 +399,9 @@ export async function schreibeKiVorschlag(a: KiSchreibAuftrag, d: KiSchreibDeps)
   } catch (e) {
     return ende('fehler', 'kontrolle_fehlgeschlagen', e instanceof Error ? e.message : String(e));
   }
-  const nOrt = kiOrt(v.element_art, nachher.body, v.feld, v.neu);
+  // A moved trigger is checked at its new number, and the old number must be gone from that list.
+  const nOrt = kiOrt(v.element_art, nachher.body, umstellen ? `${umstellen[1]}:${a.neuRoh}` : v.feld, v.neu);
+  if (umstellen && kiOrt(v.element_art, nachher.body, v.feld, v.neu)) return ende('fehler', 'kontrolle_fehlgeschlagen', 'alter Trigger noch da');
   if (nachher.status !== 200 || !nOrt || nOrt.wert !== a.neuRoh) return ende('fehler', 'kontrolle_fehlgeschlagen', `HTTP ${nachher.status}`);
 
   // 11. Result into the Hub, then the decision "ja" for exactly this change. The change is made; a missing row is

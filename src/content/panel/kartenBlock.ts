@@ -10,7 +10,7 @@ import { offenePunkte, zielzustandZahl } from '../karten';
 import type { BetroffenerTag } from '../kiUmsetzen';
 import { altText as regelAltText, neuText as regelNeuText } from '../vorschlagKarte';
 import { feldAnzeige } from '../feldAnzeige';
-import { betroffenText, kiWertAnzeige } from './kiBlock';
+import { betroffenText, kiWertAnzeige, tagNamen } from './kiBlock';
 import { h } from './dom';
 
 const tc = defineMessages({
@@ -37,6 +37,8 @@ const tc = defineMessages({
     claude: 'Claude',
     anlegen: 'Create variable {name}',
     einsetzen: '{element}: {feld}',
+    tagsAm: 'Tags at {trigger}: {namen}',
+    tagsAm0: 'No tag at {trigger}',
     geschrieben: 'Changed, waiting for publication.',
     laeuft: 'Writing to the workspace...',
     abgelehnt: 'Declined: {grund}.',
@@ -104,6 +106,8 @@ const tc = defineMessages({
     claude: 'Claude',
     anlegen: 'Variable {name} anlegen',
     einsetzen: '{element}: {feld}',
+    tagsAm: 'Tags an {trigger}: {namen}',
+    tagsAm0: 'Kein Tag an {trigger}',
     geschrieben: 'Geändert, wartet auf Veröffentlichung.',
     laeuft: 'Schreibe in den Arbeitsbereich...',
     abgelehnt: 'Abgelehnt: {grund}.',
@@ -171,6 +175,8 @@ const tc = defineMessages({
     claude: 'Claude',
     anlegen: 'Utwórz zmienną {name}',
     einsetzen: '{element}: {feld}',
+    tagsAm: 'Tagi przy {trigger}: {namen}',
+    tagsAm0: 'Brak tagów przy {trigger}',
     geschrieben: 'Zmieniono, czeka na publikację.',
     laeuft: 'Zapisuję w obszarze roboczym...',
     abgelehnt: 'Odrzucono: {grund}.',
@@ -235,6 +241,11 @@ export interface KartenDaten {
   oeffne: ((art: string, id: string) => void) | null;
   /** Trigger step: the tags that use the trigger (real names, only locally), or null when not known. */
   betroffen: (k: KarteClaude, schritt: number) => readonly BetroffenerTag[] | null;
+  /**
+   * Step that moves a trigger of a tag: the tags at the old and at the new trigger (real names, only locally), or null
+   * when not known. Shown before the tick (Daniel 15.12.2026, "betroffene Tags sichtbar").
+   */
+  umstellen: (k: KarteClaude, schritt: number) => { amAlten: readonly BetroffenerTag[]; amNeuen: readonly BetroffenerTag[] } | null;
   /** Rule and Claude contradict each other on this card. */
   widerspruch: (k: Karte) => string | null;
   akzeptieren: (k: Karte) => void;
@@ -287,16 +298,29 @@ function wechsel(alt: string, neu: string): HTMLElement {
   return h('div', { class: 'vl-wechsel kk-wechsel' }, h('span', { class: 'vl-alt' }, alt), h('span', { class: 'vl-pfeil', 'aria-hidden': 'true' }, '→'), h('span', { class: 'vl-neu' }, neu));
 }
 
+/**
+ * A step that moves a trigger of a tag: the tags at the old and at the new trigger, one sentence each, with the
+ * trigger names as GTM shows them ("Tags an ce - purchase: GA4 - Kauf, Ads - Kauf (Ausnahme)").
+ */
+export function umstellenZeilen(s: KiSchritt, am: { amAlten: readonly BetroffenerTag[]; amNeuen: readonly BetroffenerTag[] }, d: Pick<KartenDaten, 'name' | 'zeige'>): string[] {
+  if (s.art !== 'aendern') return [];
+  const satz = (w: { art: string; wert: string | null }, l: readonly BetroffenerTag[]) =>
+    l.length ? tc('tagsAm', { trigger: wertText(w, d), namen: tagNamen(l) }) : tc('tagsAm0', { trigger: wertText(w, d) });
+  return [satz(s.alt, am.amAlten), satz(s.neu, am.amNeuen)];
+}
+
 function schrittZeile(s: KiSchritt, i: number, k: KarteClaude, d: KartenDaten, mitWechsel: boolean): HTMLElement {
   if (s.art === 'variable_anlegen') return h('li', { class: 'kk-schritt' }, tc('anlegen', { name: s.name }));
   const element = d.name(s.element_art, s.element_id) ?? `${s.element_art} ${s.element_id}`;
   const betroffen = s.element_art === 'trigger' ? d.betroffen(k, i) : null;
+  const am = s.alt.art === 'trigger' ? d.umstellen(k, i) : null;
   return h(
     'li',
     { class: 'kk-schritt' },
     h('span', { class: 'kk-el' }, tc('einsetzen', { element, feld: feldAnzeige(s.element_art, s.feld) })),
     mitWechsel ? wechsel(wertText(s.alt, d), wertText(s.neu, d)) : h('span', { class: 'kk-neu-kurz' }, ` → ${wertText(s.neu, d)}`),
     betroffen ? h('div', { class: 'ki-betroffen kk-betroffen' }, betroffenText(betroffen)) : null,
+    ...(am ? umstellenZeilen(s, am, d).map((z) => h('div', { class: 'ki-betroffen kk-betroffen' }, z)) : []),
   );
 }
 
@@ -496,7 +520,7 @@ export function interneNamen(k: Karte): string[] {
 }
 
 /** One line per change of a card, for the confirmation before "Umsetzen" (real names only locally). */
-export function bestaetigenZeilen(k: Karte, d: Pick<KartenDaten, 'name' | 'zeige' | 'betroffen'>): string[] {
+export function bestaetigenZeilen(k: Karte, d: Pick<KartenDaten, 'name' | 'zeige' | 'betroffen'> & Partial<Pick<KartenDaten, 'umstellen'>>): string[] {
   if (k.quelle === 'regel') {
     const r = k.regel;
     return [`${r.vorschlag.element.name || r.vorschlag.element.id} · ${feldAnzeige('tag', r.vorschlag.feld)}: ${regelAltText(r)} → ${regelNeuText(r)}`];
@@ -506,7 +530,9 @@ export function bestaetigenZeilen(k: Karte, d: Pick<KartenDaten, 'name' | 'zeige
     if (s.art === 'variable_anlegen') return tc('anlegen', { name: s.name });
     const element = d.name(s.element_art, s.element_id) ?? `${s.element_art} ${s.element_id}`;
     const betroffen = s.element_art === 'trigger' ? d.betroffen(k, i) : null;
-    return `${element} · ${feldAnzeige(s.element_art, s.feld)}: ${wertText(s.alt, d)} → ${wertText(s.neu, d)}${betroffen ? ` (${betroffenText(betroffen)})` : ''}`;
+    const am = s.alt.art === 'trigger' && d.umstellen ? d.umstellen(k, i) : null;
+    const tags = am ? ` (${umstellenZeilen(s, am, d).join('; ')})` : '';
+    return `${element} · ${feldAnzeige(s.element_art, s.feld)}: ${wertText(s.alt, d)} → ${wertText(s.neu, d)}${betroffen ? ` (${betroffenText(betroffen)})` : ''}${tags}`;
   });
 }
 

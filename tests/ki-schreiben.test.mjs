@@ -456,6 +456,146 @@ test('panel side, trigger: the order carries the tags shown (names with placehol
   assert.deepEqual(qa.kiAufloesen({ ...v, feld: 'filter:1:operator', neu: { art: 'auswahl', wert: 'isNot' } }, e.snap, bau.karte), { ok: false, grund: 'feld_nicht_schreibbar' });
 });
 
+// --- 0.9.3: moving a trigger of a tag (field ausloeser:<n> / sperren:<n>, Hub contract 2026-12-15c) -----------------
+// TAGS(): at trigger 30 tags 10 (firing) and 12 (exception), at trigger 31 tags 11 and 12.
+const AM30 = () => [{ id: '10', name: 'GA4 - purchase Property A' }, { id: '12', name: 'Ads - Kauf' }];
+const AM31 = () => [{ id: '11', name: 'cHTML - Pixel' }, { id: '12', name: 'Ads - Kauf' }];
+const UAUFTRAG = (o = {}) =>
+  AUFTRAG({
+    vorschlag: { feld: 'ausloeser:30', alt: { art: 'trigger', wert: '30' }, neu: { art: 'trigger', wert: '31' }, ...o.vorschlag },
+    rest: { altRoh: '30', neuRoh: '31', betroffen: [{ id: '10', name: 'GA4 - purchase Property A' }], umstellen: { amAlten: AM30(), amNeuen: AM31() }, ...o.rest },
+  });
+const uTag = (o = {}) => apiTag({ mehr: { firingTriggerId: ['30'], ...o } });
+
+test('Ausloeser umstellen: protocol first, tags at both triggers counted, GET, one id swapped, PUT, GET; the Hub gets both lists', async () => {
+  const w = welt({ el: uTag() });
+  const r = await qa.schreibeKiVorschlag(UAUFTRAG(), w.d);
+  assert.deepEqual(r, { ok: true, schritt: 'geschrieben', protokollNachtrag: false, entscheidungNachtrag: false });
+  assert.deepEqual(w.log, ['clientId', 'hub GTM-TEST000', 'token', 'protokoll beabsichtigt', `GET ${PFAD_TAGS}`, `GET ${PFAD_TAGS}`, `GET ${PFAD_TAG}`, `PUT ${PFAD_TAG}?fingerprint=fp10`, `GET ${PFAD_TAG}`, 'protokoll geschrieben', 'entscheiden']);
+  // Exactly that one id: everything else in the tag as before.
+  const { firingTriggerId, ...rest } = w.body();
+  assert.deepEqual(firingTriggerId, ['31']);
+  assert.deepEqual(rest, { ...apiTag(), fingerprint: 'neu' });
+  const element = { art: 'tag', id: '10', typ: 'gaawe', name: 'GA4 - purchase Property A', betroffene_tags: [{ id: '10', name: 'GA4 - purchase Property A' }], tags_am_alten: AM30(), tags_am_neuen: AM31() };
+  for (const zeile of w.protokoll) assert.deepEqual(zeile.p_element, element);
+  assert.deepEqual(w.entscheidungen[0].p_element, element);
+  assert.deepEqual([w.protokoll[0].p_feld, w.protokoll[0].p_alt, w.protokoll[0].p_neu.wert], ['ausloeser:30', { art: 'trigger', wert: '30', abdruck: await qa.sha256Hex('30') }, '31']);
+});
+
+test('Ausloeser umstellen: an exception (blockingTriggerId) moves in its own list, the firing list stays', async () => {
+  const tags = [{ tagId: '10', firingTriggerId: ['30'], blockingTriggerId: ['32'] }, ...TAGS().slice(1)];
+  const w = welt({ el: uTag({ blockingTriggerId: ['32'] }), tagSeiten: [tags] });
+  const r = await qa.schreibeKiVorschlag(UAUFTRAG({ vorschlag: { feld: 'sperren:32', alt: { art: 'trigger', wert: '32' } }, rest: { altRoh: '32', umstellen: { amAlten: [{ id: '10', name: 'GA4 - purchase Property A' }], amNeuen: AM31() } } }), w.d);
+  assert.equal(r.ok, true, r.grund);
+  assert.deepEqual([w.body().firingTriggerId, w.body().blockingTriggerId], [['30'], ['31']]);
+});
+
+test('Ausloeser umstellen: the tags at the old or the new trigger changed since the tick: not written, own reason', async () => {
+  // Tag 11 now fires on the old trigger as well.
+  const w1 = welt({ el: uTag(), tagSeiten: [[TAGS()[0], { tagId: '11', firingTriggerId: ['30', '31'] }, TAGS()[2]]] });
+  assert.equal((await qa.schreibeKiVorschlag(UAUFTRAG(), w1.d)).grund, 'betroffene_tags_geaendert');
+  OHNE_SCHREIBEN(w1);
+  assert.deepEqual(w1.log.filter((x) => x.startsWith('GET')), [`GET ${PFAD_TAGS}`], 'the tag itself is not even read');
+  assert.deepEqual(w1.protokoll.map((x) => [x.p_schritt, x.p_detail]), [['beabsichtigt', ''], ['fehler', 'betroffene_tags_geaendert']]);
+  // Tag 12 no longer at the new trigger (the old one is as shown).
+  const w2 = welt({ el: uTag(), tagSeiten: [[TAGS()[0], TAGS()[1], { tagId: '12', blockingTriggerId: ['30'] }]] });
+  assert.equal((await qa.schreibeKiVorschlag(UAUFTRAG(), w2.d)).grund, 'betroffene_tags_geaendert');
+  OHNE_SCHREIBEN(w2);
+  assert.equal(w2.log.filter((x) => x === `GET ${PFAD_TAGS}`).length, 2, 'both triggers were counted');
+  // The list cannot be read.
+  const w3 = welt({ el: uTag(), listeStatus: 500 });
+  assert.equal((await qa.schreibeKiVorschlag(UAUFTRAG(), w3.d)).grund, 'tags_lesen_fehlgeschlagen');
+  OHNE_SCHREIBEN(w3);
+});
+
+test('Ausloeser umstellen: bolts of the order, refused before anything is fetched', async () => {
+  const faelle = [
+    [{ vorschlag: { element_art: 'trigger', element_id: '30' } }, 'feld_nicht_schreibbar'],
+    [{ vorschlag: { element_art: 'variable', element_id: '21' } }, 'feld_nicht_schreibbar'],
+    [{ vorschlag: { neu: { art: 'auswahl', wert: '31' } } }, 'wert_nicht_schreibbar'],
+    [{ vorschlag: { neu: { art: 'trigger', wert: '30' } }, rest: { neuRoh: '30' } }, 'wert_nicht_schreibbar'],
+    [{ vorschlag: { neu: { art: 'trigger', wert: 'abc' } }, rest: { neuRoh: 'abc' } }, 'wert_nicht_schreibbar'],
+    [{ vorschlag: { alt: { art: 'trigger', wert: '32' } }, rest: { altRoh: '32' } }, 'wert_nicht_schreibbar'],
+    [{ rest: { neuRoh: '32' } }, 'wert_nicht_schreibbar'],
+    [{ rest: { betroffen: undefined } }, 'betroffene_tags_fehlen'],
+    [{ rest: { betroffen: [{ id: '11', name: 'x' }] } }, 'betroffene_tags_fehlen'],
+    [{ rest: { betroffen: [{ id: '10', name: 'a' }, { id: '12', name: 'b' }] } }, 'betroffene_tags_fehlen'],
+    [{ rest: { umstellen: undefined } }, 'betroffene_tags_fehlen'],
+    [{ rest: { umstellen: { amAlten: AM30() } } }, 'betroffene_tags_fehlen'],
+    [{ rest: { umstellen: { amAlten: AM30(), amNeuen: [{ id: 'x', name: 'a' }] } } }, 'betroffene_tags_fehlen'],
+    [{ rest: { umstellen: { amAlten: Array.from({ length: 101 }, (_, i) => ({ id: String(i + 1), name: 't' })), amNeuen: [] } } }, 'zu_viele_betroffene_tags'],
+    [{ rest: { umstellen: { amAlten: AM30(), amNeuen: [{ id: '11', name: `Pixel ${MARKER.ads}` }] } } }, 'kennung_im_protokoll'],
+  ];
+  for (const [o, grund] of faelle) {
+    const w = welt({ el: uTag() });
+    const r = await qa.schreibeKiVorschlag(UAUFTRAG(o), w.d);
+    assert.equal(r.grund, grund, JSON.stringify(o));
+    assert.deepEqual(w.log, ['clientId'], JSON.stringify(o));
+  }
+});
+
+test('Ausloeser umstellen: the tag in the workspace decides; a write Google did not keep is an error', async () => {
+  // The old trigger is not (or twice) in the list of the tag now: no place, not written.
+  for (const firingTriggerId of [['31'], ['30', '30'], ['30', 'x']]) {
+    const w = welt({ el: uTag({ firingTriggerId }) });
+    assert.equal((await qa.schreibeKiVorschlag(UAUFTRAG(), w.d)).grund, 'feld_nicht_schreibbar', JSON.stringify(firingTriggerId));
+    OHNE_SCHREIBEN(w);
+  }
+  // Google keeps the old list: the check after the write says so.
+  const w = welt({ el: uTag(), putBehaelt: true });
+  const r = await qa.schreibeKiVorschlag(UAUFTRAG(), w.d);
+  assert.deepEqual([r.ok, r.grund], [false, 'kontrolle_fehlgeschlagen']);
+  assert.equal(w.protokoll.at(-1).p_detail, 'alter Trigger noch da');
+  assert.deepEqual(w.entscheidungen, []);
+});
+
+test('Ausloeser umstellen: exactly one entry of one list changes, the new number once in the list', () => {
+  const el = { tagId: '10', type: 'gaawe', firingTriggerId: ['30', '33'], blockingTriggerId: ['32'], parameter: [p('eventName', 'purchase')] };
+  const ort = qa.kiAusloeserOrt(el, 'ausloeser:30');
+  assert.deepEqual([ort.wert, ort.typ], ['30', 'trigger']);
+  const neu = ort.setze('31');
+  assert.deepEqual(neu.firingTriggerId, ['31', '33']);
+  assert.equal(ort.nurEins(neu), true);
+  assert.equal(ort.nurEins({ ...neu, blockingTriggerId: ['31'] }), false, 'the other list changed too');
+  assert.equal(ort.nurEins({ ...neu, firingTriggerId: ['31', '34'] }), false, 'two entries changed');
+  assert.equal(ort.nurEins({ ...neu, firingTriggerId: ['33', '33'] }), false, 'the new number twice in the list');
+  assert.equal(ort.nurEins({ ...neu, firingTriggerId: ['31'] }), false, 'an entry deleted');
+  assert.equal(ort.nurEins({ ...neu, name: 'x' }), false, 'another field');
+  assert.equal(ort.nurEins(structuredClone(el)), false, 'nothing changed');
+  assert.equal(qa.kiAusloeserOrt(el, 'sperren:30'), null, '30 is no exception');
+  assert.equal(qa.kiAusloeserOrt({ ...el, firingTriggerId: ['30', '30'] }, 'ausloeser:30'), null, 'twice');
+  assert.equal(qa.kiOrt('trigger', el, 'ausloeser:30', { art: 'trigger', wert: '31' }), null, 'only at a tag');
+  assert.equal(qa.kiOrt('tag', el, 'ausloeser:30', { art: 'auswahl', wert: '31' }), null, 'only a value of art trigger');
+});
+
+test('Ausloeser umstellen: the element fits the Hub contract (names dropped first, at most 100 per list)', () => {
+  const el = { art: 'tag', id: '10', typ: 'gaawe', name: 'GA4 - Kauf' };
+  const tag = { id: '10', name: 'GA4 - Kauf' };
+  assert.deepEqual(qa.kiElementUmstellen(el, tag, AM30(), []), { ...el, betroffene_tags: [tag], tags_am_alten: AM30(), tags_am_neuen: [] });
+  const lang = Array.from({ length: 60 }, (_, i) => ({ id: String(100 + i), name: `GA4 - Ereignis mit einem langen Namen ${i}` }));
+  const kurz = qa.kiElementUmstellen(el, tag, lang, []);
+  assert.deepEqual([kurz.betroffene_tags, kurz.tags_am_alten[0]], [[{ id: '10' }], { id: '100' }]);
+  assert.ok(new TextEncoder().encode(JSON.stringify(kurz)).length <= qa.KI_ELEMENT_MAX_BYTES);
+  const viele = (n) => Array.from({ length: n }, (_, i) => ({ id: String(i + 1), name: 't' }));
+  assert.ok(qa.kiElementUmstellen(el, tag, viele(100), []));
+  assert.equal(qa.kiElementUmstellen(el, tag, [], viele(101)), null);
+});
+
+test('panel side, Ausloeser umstellen: the order carries the tag and the tags at both triggers (placeholders), else none', () => {
+  const e = eingabe();
+  e.snap.triggers[31] = { kind: 'trigger', id: '31', name: `ce - kauf ${MARKER.property}`, type: 'customEvent', parameters: [], paramsComplete: true, raw: null, filters: { filter: [], customEventFilter: [], autoEventFilter: [] } };
+  const bau = qa.baueAufbau(e);
+  const ctx = { publicId: 'GTM-TEST000', accountId: '1000', containerId: '2000' };
+  const v = { kennung: 'v1/1', befund: null, element_art: 'tag', element_id: '10', feld: 'ausloeser:30', alt: { art: 'trigger', wert: '30' }, neu: { art: 'trigger', wert: '31' }, begruendung: 'x' };
+  const a = qa.kiAuftrag(v, ctx, '7', e.snap, bau.karte);
+  assert.deepEqual([a.altRoh, a.neuRoh, a.betroffen.map((t) => t.id), a.umstellen.amAlten.map((t) => t.id), a.umstellen.amNeuen], ['30', '31', ['10'], ['10', '11', '12'], []]);
+  assert.equal(JSON.stringify([a.betroffen, a.umstellen, a.element]).includes(MARKER.property), false, 'an id in clear text in a name');
+  assert.equal(qa.kiRiegel(a), null, 'the order the panel builds passes the bolts of the service worker');
+  // The new trigger not in the data, or the tag list not known: no order.
+  assert.equal(qa.kiAuftrag({ ...v, neu: { art: 'trigger', wert: '99' } }, ctx, '7', e.snap, bau.karte), null);
+  assert.equal(qa.kiAuftrag(v, ctx, '7', { ...e.snap, complete: false }, bau.karte), null, 'tag list not read whole');
+});
+
 test('field forms the writer cannot map: integer, row with more entries, missing field: refused after the GET', async () => {
   const wInt = welt({ el: apiVar() });
   const a = AUFTRAG({ vorschlag: { element_art: 'variable', element_id: '21', feld: 'dataLayerVersion', alt: { art: 'zahl', wert: '2' }, neu: { art: 'auswahl', wert: 'true' } }, element: { typ: 'v', name: 'DLV' }, rest: { altRoh: '2', neuRoh: 'true' } });

@@ -116,6 +116,8 @@ const tki = defineMessages({
     g_leer_form: 'empty must not carry a value',
     g_feld_nicht_schreibbar: 'the extension does not write this field yet',
     g_wert_nicht_schreibbar: 'the extension does not write this value yet',
+    g_schritt_unbekannt: 'the extension does not know this kind of change yet; update the extension to use it',
+    g_trigger_fehlt: 'the new trigger is not in this container, is the same as the old one or is already set at this tag',
     g_betroffene_tags_fehlen: 'it is not known which tags use this trigger',
     g_zu_viele_betroffene_tags: 'more than 100 tags use this trigger; change it in GTM by hand',
     g_schalter_aus: 'switch off',
@@ -245,6 +247,8 @@ const tki = defineMessages({
     g_leer_form: 'leer darf keinen Wert tragen',
     g_feld_nicht_schreibbar: 'dieses Feld schreibt die Erweiterung noch nicht',
     g_wert_nicht_schreibbar: 'diesen Wert schreibt die Erweiterung noch nicht',
+    g_schritt_unbekannt: 'diese Art von Änderung kennt die Erweiterung noch nicht; nach einem Update der Erweiterung geht sie',
+    g_trigger_fehlt: 'der neue Trigger fehlt in diesem Container, ist derselbe wie der alte oder hängt schon an diesem Tag',
     g_betroffene_tags_fehlen: 'welche Tags diesen Trigger nutzen, ist nicht bekannt',
     g_zu_viele_betroffene_tags: 'mehr als 100 Tags nutzen diesen Trigger; bitte in GTM von Hand ändern',
     g_schalter_aus: 'Schalter aus',
@@ -374,6 +378,8 @@ const tki = defineMessages({
     g_leer_form: 'puste nie może mieć wartości',
     g_feld_nicht_schreibbar: 'rozszerzenie jeszcze nie zapisuje tego pola',
     g_wert_nicht_schreibbar: 'rozszerzenie jeszcze nie zapisuje tej wartości',
+    g_schritt_unbekannt: 'rozszerzenie jeszcze nie zna tego rodzaju zmiany; zadziała po aktualizacji rozszerzenia',
+    g_trigger_fehlt: 'nowego wyzwalacza nie ma w tym kontenerze, jest taki sam jak stary albo jest już ustawiony przy tym tagu',
     g_betroffene_tags_fehlen: 'nie wiadomo, które tagi używają tego wyzwalacza',
     g_zu_viele_betroffene_tags: 'ponad 100 tagów używa tego wyzwalacza; zmień go ręcznie w GTM',
     g_schalter_aus: 'przełącznik wyłączony',
@@ -414,6 +420,11 @@ export function betroffenText(liste: readonly BetroffenerTag[]): string {
   const { zeigen, weitere } = betroffenKurz(liste);
   const namen = zeigen.map((t) => (t.sperrt ? `${t.name} (${tki('ausnahme')})` : t.name)).join(', ') + (weitere ? ` ${tki('weitere', { k: weitere })}` : '');
   return liste.length === 1 ? tki('betrifft1', { namen }) : tki('betrifft', { n: liste.length, namen });
+}
+/** The names of a list of tags as betroffenText writes them (exceptions marked, from 5 names on "and k more"). */
+export function tagNamen(liste: readonly BetroffenerTag[]): string {
+  const { zeigen, weitere } = betroffenKurz(liste);
+  return zeigen.map((t) => (t.sperrt ? `${t.name} (${tki('ausnahme')})` : t.name)).join(', ') + (weitere ? ` ${tki('weitere', { k: weitere })}` : '');
 }
 /** "Rule and Claude contradict each other" (also shown on the row of the rule suggestion). */
 export const regelWiderspruchText = (): string => tki('regelWiderspruch');

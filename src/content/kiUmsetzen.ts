@@ -11,7 +11,7 @@
 //
 // Several steps (Daniel 15.12.2026): a step that creates a variable becomes its own order (kiAnlageAuftrag) with the
 // real values for the API; a later step may name that variable as {{Name}} (it is passed in as neue).
-import { aufbauName, MUSTER_BEDINGUNG_TEIL, TRIGGER_OPERATOREN, type KiSchrittAnlegen, type PlatzhalterKarte } from '../hub/ki-einschaetzung.mjs';
+import { aufbauName, MUSTER_AUSLOESER, MUSTER_BEDINGUNG_TEIL, TRIGGER_OPERATOREN, type KiSchrittAnlegen, type PlatzhalterKarte } from '../hub/ki-einschaetzung.mjs';
 import type { KiAnlageAuftrag } from '../background/kiAnlegen';
 import type { KiSchreibAuftrag } from '../background/kiSchreiben';
 import type { KiEinzel } from './kiPruefung';
@@ -42,6 +42,20 @@ export function betroffeneTags(snap: Snapshot, triggerId: string): BetroffenerTa
   return tags
     .filter((t) => t.firingTriggerIds.includes(triggerId) || t.blockingTriggerIds.includes(triggerId))
     .map((t) => ({ id: t.id, name: t.name, sperrt: t.blockingTriggerIds.includes(triggerId) }));
+}
+
+/**
+ * Moving a trigger of a tag (field ausloeser:<n> / sperren:<n>, Daniel 15.12.2026 "betroffene Tags sichtbar"): the tags
+ * at the old trigger <n> and at the new trigger, each firing or blocking, from the same data. null when either list is
+ * not known, or the step is no such move.
+ */
+export function umstellenTags(snap: Snapshot, s: { feld: string; neu: { art: string; wert: string | null } }): { alt: string; neu: string; amAlten: BetroffenerTag[]; amNeuen: BetroffenerTag[] } | null {
+  const m = MUSTER_AUSLOESER.exec(s.feld);
+  const neu = s.neu.art === 'trigger' && typeof s.neu.wert === 'string' ? s.neu.wert : null;
+  if (!m || !neu) return null;
+  const amAlten = betroffeneTags(snap, m[2]);
+  const amNeuen = betroffeneTags(snap, neu);
+  return amAlten && amNeuen ? { alt: m[2], neu, amAlten, amNeuen } : null;
 }
 
 /** At most this many names in the line "affects n tags"; from MAX_NAMEN + 1 names on the rest is "and k more". */
@@ -95,8 +109,24 @@ function triggerStelle(tr: GtmTrigger, v: KiEinzel): { alt: string; typ: string 
   return { alt: (c.negate ? 'not_' : '') + c.op, typ: 'operator' };
 }
 
+/**
+ * Moving a trigger of a tag (field ausloeser:<n> / sperren:<n>): the old trigger <n> is in that list of the tag exactly
+ * once, the new one exists in the data, is another one and is not in that list yet. Trigger numbers are real ids and
+ * no placeholders: old and new go as they are. null = not writable (with the reason).
+ */
+function ausloeserAufloesen(v: KiEinzel, snap: Snapshot, karte: PlatzhalterKarte): Aufloesung {
+  const m = MUSTER_AUSLOESER.exec(v.feld)!;
+  const tag = v.element_art === 'tag' ? snap.tags[v.element_id] : undefined;
+  const liste = tag ? (m[1] === 'sperren' ? tag.blockingTriggerIds : tag.firingTriggerIds) : undefined;
+  if (!tag || istCodeTyp(tag.type) || !Array.isArray(liste) || liste.filter((x) => x === m[2]).length !== 1) return { ok: false, grund: 'feld_nicht_schreibbar' };
+  const neu = v.neu.art === 'trigger' && typeof v.neu.wert === 'string' ? v.neu.wert : null;
+  if (!neu || !/^[0-9]{1,12}$/.test(neu) || neu === m[2] || !snap.triggers[neu] || liste.includes(neu)) return { ok: false, grund: 'wert_nicht_schreibbar' };
+  return { ok: true, element: { typ: tag.type, name: aufbauName(karte.setze(tag.name)) }, altRoh: m[2], neuRoh: neu };
+}
+
 /** Can this suggestion be written, and with which real values? Checked against the data the extension holds NOW. */
 export function kiAufloesen(v: KiEinzel, snap: Snapshot, karte: PlatzhalterKarte, neue: readonly string[] = []): Aufloesung {
+  if (MUSTER_AUSLOESER.test(v.feld)) return ausloeserAufloesen(v, snap, karte);
   let el: { type: string; name: string } | undefined;
   let stelle: { alt: string; typ: string } | null = null;
   if (v.element_art === 'trigger') {
@@ -169,6 +199,25 @@ export function kiAuftrag(
   if (v.element_art === 'trigger' && !betroffen) return null;
   const r = kiAufloesen(v, snap, karte, neue);
   if (!r.ok) return null;
+  // Moving a trigger of a tag: the order carries the tag itself and the tags at both triggers, as the card showed them.
+  const m = MUSTER_AUSLOESER.exec(v.feld);
+  if (m) {
+    const am = umstellenTags(snap, v);
+    if (!am) return null;
+    const hub = (l: readonly BetroffenerTag[]) => l.map((t) => ({ id: t.id, name: aufbauName(karte.setze(t.name)) }));
+    return {
+      container: ctx.publicId,
+      accountId: ctx.accountId,
+      containerId: ctx.containerId,
+      workspaceId,
+      vorschlag: { kennung: v.kennung, element_art: v.element_art, element_id: v.element_id, feld: v.feld, alt: { ...v.alt }, neu: { ...v.neu } },
+      element: r.element,
+      altRoh: r.altRoh,
+      neuRoh: r.neuRoh,
+      betroffen: [{ id: v.element_id, name: r.element.name }],
+      umstellen: { amAlten: hub(am.amAlten), amNeuen: hub(am.amNeuen) },
+    };
+  }
   return {
     container: ctx.publicId,
     accountId: ctx.accountId,

@@ -22,6 +22,13 @@
 // <v>/<n>); a {{Name}} of the variable the suggestion creates counts as existing for the later steps. The variable to
 // create runs through the Hub's anlageFehler (type, prefix, fields, never code) and must not exist yet. The suggestion
 // can be accepted only when every step holds; the reason is the one of the first step that fails.
+//
+// 0.9.3 (Daniel 15.12.2026, Hub contract 2026-12-15c): moving a trigger of a tag (field ausloeser:<n> or sperren:<n>,
+// values of art trigger) has its own check, gruendeAusloeser: only at a tag that is no Custom HTML, the old number is
+// the number of the field and still in that list of the tag, the new number another trigger of this container not yet
+// in that list (else trigger_fehlt), and the tags at BOTH triggers known (betroffene_tags_fehlen, at most 100 each).
+// A suggestion with a step this version does not know (answer read with unbekanntSperren) is shown and never accepted:
+// reason schritt_unbekannt, every other card stays usable.
 import {
   anlageFehler,
   klassifiziere,
@@ -77,6 +84,7 @@ export function kiGewaehlte<T extends { kennung: string }>(vorschlaege: readonly
 
 /** Why a suggestion cannot be ticked, most specific first (the order of this list is the order shown). */
 export const GRUENDE = [
+  'schritt_unbekannt',
   'kein_arbeitsbereich',
   'anlage_nicht_zuerst',
   'anlage_typ',
@@ -102,6 +110,7 @@ export const GRUENDE = [
   'leer_form',
   'feld_nicht_schreibbar',
   'wert_nicht_schreibbar',
+  'trigger_fehlt',
   'betroffene_tags_fehlen',
   'zu_viele_betroffene_tags',
   'schalter_aus',
@@ -136,6 +145,11 @@ export interface PruefKontext {
    * not known for any trigger, so no trigger suggestion gets a tick.
    */
   betroffen?: (triggerId: string) => readonly unknown[] | null;
+  /**
+   * The suggestions the answer locked because a step is unknown to this version (KiAntwort.gesperrt, 0.9.3): kennung ->
+   * number of the unknown step (from 1). Shown, never accepted.
+   */
+  gesperrt?: ReadonlyMap<string, number>;
 }
 
 export type Pruefung = { haken: true } | { haken: false; grund: Grund; gruende: Grund[] };
@@ -192,13 +206,54 @@ function variableDa(k: PruefKontext, bezug: string): boolean {
   return namen.filter((n) => `{{${n}}}` === bezug).length === 1;
 }
 
+/**
+ * Moving the firing trigger or the exception of a tag (Hub contract 2026-12-15c: field ausloeser:<n> / sperren:<n> of a
+ * tag, old and new of art trigger; Daniel 15.12.2026 "mit derselben Pruefung wie bei Trigger-Aenderungen, betroffene
+ * Tags sichtbar"). Every reason, in the order of GRUENDE:
+ *  - only at a tag that exists, never Custom HTML; the data must be a workspace;
+ *  - the old trigger is still on the tag in that list (firing or exception), and old is exactly the number of the field;
+ *  - the new trigger exists, is another one and is not in that list of the tag yet;
+ *  - the tags at the old and at the new trigger are known (a known empty list counts), each at most KI_BETROFFEN_MAX;
+ *  - the write path can write it, and the AI write switch is on.
+ */
+// Written in its own words on purpose: a line copied from gruendeVon would double the anchor of its counter-checks
+// (ki-haken-*), and the counter-check would then hit this function instead of the one it guards.
+export function gruendeAusloeser(v: KiEinzel, k: PruefKontext): Grund[] {
+  const gruende: Grund[] = [];
+  const m = MUSTER_AUSLOESER.exec(v.feld)!;
+  if (k.arbeitsbereich !== true) gruende.push('kein_arbeitsbereich');
+  const tag = v.element_art === 'tag' ? k.aufbau.tags.find((t) => t.id === v.element_id) ?? null : null;
+  if (v.element_art !== 'tag') gruende.push('feld_nicht_schreibbar');
+  else if (!tag) gruende.push('element_fehlt');
+  else if (tag.typ === 'html') gruende.push('html_tag');
+  const liste = tag ? (m[1] === 'sperren' ? tag.sperren : tag.ausloeser) : [];
+  // The old trigger: the number of the field, and still in that list of the tag.
+  if (v.alt.art !== 'trigger' || v.alt.wert !== m[2]) gruende.push('alt_passt_nicht');
+  else if (tag && !liste.includes(m[2])) gruende.push('alt_passt_nicht');
+  // The new trigger: a trigger number that exists in the container, another one, not at the tag in that list yet.
+  const neu = v.neu.art === 'trigger' && typeof v.neu.wert === 'string' && /^[0-9]{1,12}$/.test(v.neu.wert) ? v.neu.wert : null;
+  if (v.neu.art !== 'trigger') gruende.push('neu_art');
+  else if (!neu || neu === m[2] || !k.aufbau.trigger.some((t) => t.id === neu) || liste.includes(neu)) gruende.push('trigger_fehlt');
+  // The tags at both triggers must be known before the tick; the write path counts them again before it writes.
+  const amAlten = k.betroffen ? k.betroffen(m[2]) : null;
+  const amNeuen = neu && k.betroffen ? k.betroffen(neu) : null;
+  if (!amAlten || (neu && !amNeuen)) gruende.push('betroffene_tags_fehlen');
+  else if (amAlten.length > KI_BETROFFEN_MAX || (amNeuen?.length ?? 0) > KI_BETROFFEN_MAX) gruende.push('zu_viele_betroffene_tags');
+  // Only when nothing else stands in the way: can the write path write it? No write path known: no tick.
+  if (!gruende.length) {
+    const weg = typeof k.schreibweg === 'function' ? k.schreibweg(v, k.neueVariablen ?? []) : 'feld_nicht_schreibbar';
+    if (weg) gruende.push(weg);
+  }
+  if (k.schreibenAn !== true) gruende.push('schalter_aus');
+  return GRUENDE.filter((g) => gruende.includes(g));
+}
+
 /** Every reason this change step cannot be ticked, in the order of GRUENDE. Empty = it can. */
 export function gruendeVon(v: KiEinzel, k: PruefKontext): Grund[] {
+  // Moving a trigger of a tag has its own check (field ausloeser:<n> / sperren:<n>, values of art trigger).
+  const umstellen = MUSTER_AUSLOESER.exec(v.feld);
+  if (umstellen !== null) return gruendeAusloeser(v, k);
   const aus = new Set<Grund>();
-  // Moving the firing trigger or exception of a tag (Hub contract since #325: field ausloeser:<n> / sperren:<n>, values
-  // of art trigger): the extension does not write it yet. The card is shown, locked with this one reason (15.12.2026).
-  // (Own wording on purpose: the counter-checks ki-haken-* anchor on the lines of the full check further down.)
-  if (MUSTER_AUSLOESER.test(v.feld)) return k.schreibenAn ? ['feld_nicht_schreibbar'] : ['feld_nicht_schreibbar', 'schalter_aus'];
   const teile = feldTeile(v.feld);
   // The data must be a workspace: a version cannot be changed.
   if (!k.arbeitsbereich) aus.add('kein_arbeitsbereich');
@@ -294,6 +349,10 @@ export type VorschlagPruefung = { haken: true } | { haken: false; grund: Grund; 
  */
 export function pruefeKiVorschlag(v: KiVorschlag, k: PruefKontext, ec = false): VorschlagPruefung {
   const nein = (gruende: Grund[], schritt: number): VorschlagPruefung => ({ haken: false, grund: gruende[0], gruende, schritt });
+  // A suggestion with a step this version does not know (answer read with unbekanntSperren): shown, never accepted.
+  // Checked first: the contract keeps only the known steps, so a suggestion of unknown steps alone has none left.
+  const unbekannt = k.gesperrt?.get(v.kennung);
+  if (unbekannt !== undefined) return nein(['schritt_unbekannt', ...(k.schreibenAn ? [] : (['schalter_aus'] as Grund[]))], unbekannt);
   if (!v.schritte.length) return nein(['feld_fehlt'], 1);
   if (ec && k.nutzerdaten !== true) return nein(['ec_ohne_nutzerdaten', ...(k.schreibenAn ? [] : (['schalter_aus'] as Grund[]))], 1);
   const neue: string[] = [];

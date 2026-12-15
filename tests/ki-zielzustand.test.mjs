@@ -355,13 +355,143 @@ test('Hub-Vertrag: eine Antwort mit "Ausloeser umstellen" wird angenommen, nicht
   assert.equal(p.ok, true, p.grund);
 });
 
-test('Ausloeser umstellen: die Karte steht da, gesperrt mit "schreibt die Erweiterung noch nicht"', () => {
-  for (const feld of ['ausloeser:30', 'sperren:30']) {
-    const p = pruefe([umhaengen(feld)]);
-    assert.deepEqual([p.haken, p.grund, p.schritt], [false, 'feld_nicht_schreibbar', 1], feld);
+// --- 0.9.3: moving a trigger of a tag is written (Daniel 15.12.2026, Hub contract 2026-12-15c) ------------------------
+/** The fixture plus trigger 31 (no tag) and 32 (exception of tag 12): tag 10 fires on 30, tag 12 fires on 30 and blocks on 32. */
+const mitTriggern = (ueber = (e) => e) => {
+  const e = eingabe();
+  const leer = { filter: [], customEventFilter: [{ op: 'equals', negate: false, left: '{{_event}}', right: 'kauf' }], autoEventFilter: [] };
+  e.snap.triggers[31] = { kind: 'trigger', id: '31', name: 'ce - kauf', type: 'customEvent', parameters: [], paramsComplete: true, raw: null, filters: leer };
+  e.snap.triggers[32] = { kind: 'trigger', id: '32', name: 'ce - intern', type: 'customEvent', parameters: [], paramsComplete: true, raw: null, filters: leer };
+  e.snap.tags[12].blockingTriggerIds = ['32'];
+  return ueber(e);
+};
+/** The check as the panel asks it, with the list of the tags at a trigger from the same data. */
+const kontextU = (e, mehr = {}) => {
+  const b = qa.baueAufbau(e);
+  return kontext({
+    aufbau: b.aufbau,
+    kennt: (x) => b.karte.kennt(x),
+    schreibweg: (x, neue) => {
+      const r = qa.kiAufloesen(x, e.snap, b.karte, neue);
+      return r.ok ? null : r.grund;
+    },
+    betroffen: (id) => qa.betroffeneTags(e.snap, id),
+    ...mehr,
+  });
+};
+const umstellen = (o = {}) => ({ art: 'aendern', element_art: 'tag', element_id: '10', feld: 'ausloeser:30', alt: { art: 'trigger', wert: '30' }, neu: { art: 'trigger', wert: '31' }, ...o });
+
+test('Ausloeser umstellen: control, firing trigger and exception can be accepted when every condition holds', () => {
+  const e = mitTriggern();
+  assert.deepEqual(pruefe([umstellen()], kontextU(e)), { haken: true });
+  assert.deepEqual(pruefe([umstellen({ element_id: '12', feld: 'sperren:32', alt: { art: 'trigger', wert: '32' } })], kontextU(e)), { haken: true });
+});
+
+test('PFLICHT: Ausloeser umstellen ohne die Tags an beiden Triggern bekommt keinen Haken', () => {
+  const e = mitTriggern();
+  // Without the list function, the list of the old trigger unknown, or the list of the new one unknown.
+  for (const betroffen of [undefined, () => null, (id) => (id === '31' ? null : qa.betroffeneTags(e.snap, id))]) {
+    const p = pruefe([umstellen()], kontextU(e, { betroffen }));
+    assert.deepEqual([p.haken, p.gruende], [false, ['betroffene_tags_fehlen']], String(betroffen));
   }
-  // In a card with other steps the other steps are not the reason.
-  assert.equal(pruefe([aendern({ feld: 'eventName', alt: { art: 'auswahl', wert: 'purchase' }, neu: { art: 'auswahl', wert: 'x' } }), umhaengen()]).schritt, 2);
+  // More than 100 tags at one of the two triggers.
+  const viele = Array.from({ length: 101 }, (_, i) => ({ id: String(100 + i), name: 't', sperrt: false }));
+  assert.deepEqual(pruefe([umstellen()], kontextU(e, { betroffen: (id) => (id === '31' ? viele : qa.betroffeneTags(e.snap, id)) })).gruende, ['zu_viele_betroffene_tags']);
+});
+
+test('Ausloeser umstellen: every reason of the check, each from an input only that reason meets', () => {
+  const e = mitTriggern();
+  const g = (s, mehr = {}, ee = e) => pruefe([umstellen(s)], kontextU(ee, mehr)).gruende;
+  assert.deepEqual(g({}, { arbeitsbereich: false }), ['kein_arbeitsbereich']);
+  assert.deepEqual(g({ element_art: 'trigger', element_id: '30' }), ['feld_nicht_schreibbar'], 'only at a tag');
+  assert.deepEqual(g({ element_id: '99' }), ['element_fehlt']);
+  assert.deepEqual(g({ element_id: '11' }), ['html_tag']);
+  assert.deepEqual(g({ alt: { art: 'trigger', wert: '32' } }), ['alt_passt_nicht'], 'old value is not the number of the field');
+  assert.deepEqual(g({ feld: 'ausloeser:32', alt: { art: 'trigger', wert: '32' } }), ['alt_passt_nicht'], 'tag 10 does not fire on 32');
+  assert.deepEqual(g({ feld: 'sperren:30' }), ['alt_passt_nicht'], 'trigger 30 is no exception of tag 10');
+  assert.deepEqual(g({ neu: { art: 'auswahl', wert: '31' } }), ['neu_art']);
+  assert.deepEqual(g({ neu: { art: 'trigger', wert: '99' } }), ['trigger_fehlt'], 'not in the container');
+  assert.deepEqual(g({ neu: { art: 'trigger', wert: '30' } }), ['trigger_fehlt'], 'the same as the old one');
+  const zwei = mitTriggern((x) => ((x.snap.tags[10].firingTriggerIds = ['30', '31']), x));
+  assert.deepEqual(g({}, {}, zwei), ['trigger_fehlt'], 'already at the tag in that list');
+  assert.deepEqual(g({}, { schreibenAn: false }), ['schalter_aus']);
+  // The write path decides last; without a write path there is no tick.
+  assert.deepEqual(g({}, { schreibweg: () => 'wert_nicht_schreibbar' }), ['wert_nicht_schreibbar']);
+  assert.deepEqual(g({}, { schreibweg: undefined }), ['feld_nicht_schreibbar']);
+  // In a card with other steps the step that fails is named.
+  const p = pruefe([aendern({ feld: 'eventName', alt: { art: 'auswahl', wert: 'purchase' }, neu: { art: 'auswahl', wert: 'x' } }), umstellen({ neu: { art: 'trigger', wert: '99' } })], kontextU(e));
+  assert.deepEqual([p.grund, p.schritt], ['trigger_fehlt', 2]);
+});
+
+test('Ausloeser umstellen: the tags at both triggers, and the lines of the card and the confirmation', () => {
+  const e = mitTriggern();
+  const am = qa.umstellenTags(e.snap, umstellen());
+  assert.deepEqual([am.alt, am.neu, am.amAlten.map((t) => t.id), am.amNeuen.map((t) => t.id)], ['30', '31', ['10', '11', '12'], []]);
+  const ex = qa.umstellenTags(e.snap, umstellen({ element_id: '12', feld: 'sperren:32', alt: { art: 'trigger', wert: '32' }, neu: { art: 'trigger', wert: '30' } }));
+  assert.deepEqual(ex.amAlten.map((t) => [t.id, t.sperrt]), [['12', true]]);
+  assert.equal(qa.umstellenTags(e.snap, umstellen({ feld: 'eventName' })), null, 'no such move');
+  qa.setLang('de');
+  try {
+    const namen = { 'tag/10': 'GA4 - Kauf', 'trigger/30': 'ce - purchase', 'trigger/31': 'ce - kauf' };
+    const d = { name: (a, id) => namen[`${a}/${id}`] ?? null, zeige: (s) => s, betroffen: () => null };
+    const tags = { amAlten: [{ id: '10', name: 'GA4 - Kauf', sperrt: false }, { id: '12', name: 'Ads - Kauf', sperrt: true }], amNeuen: [] };
+    assert.deepEqual(qa.umstellenZeilen(umstellen(), tags, d), ['Tags an ce - purchase: GA4 - Kauf, Ads - Kauf (Ausnahme)', 'Kein Tag an ce - kauf']);
+    const k = { quelle: 'claude', id: 'c:b1', rolle: 'kern', wirkung: 'hoch', stufe: 'warnung', befund: antwort().einschaetzung.befunde[0], aktion: { art: 'vorschlag', v: vorschlag([umstellen()]) } };
+    assert.deepEqual(qa.bestaetigenZeilen(k, { ...d, umstellen: () => tags }), [
+      'GA4 - Kauf · Trigger (Auslösung): ce - purchase → ce - kauf (Tags an ce - purchase: GA4 - Kauf, Ads - Kauf (Ausnahme); Kein Tag an ce - kauf)',
+    ]);
+    assert.equal(qa.kiGrundText('trigger_fehlt').length > 0, true);
+  } finally {
+    qa.setLang('en');
+  }
+});
+
+// --- 0.9.3: an unknown step locks only its own card (Daniel 15.12.2026) -------------------------------------------
+const TAG_ANLEGEN = { art: 'tag_anlegen', typ: 'gaawe', name: 'GA4 - Kauf', felder: [{ feld: 'eventName', art: 'text', wert: 'purchase' }], ausloeser: ['30'] };
+
+test('unknown step: the stored answer keeps the lock after a reload (the raw answer is stored, read again)', async () => {
+  const roh = antwort();
+  roh.einschaetzung.vorschlaege[0].schritte.push(TAG_ANLEGEN);
+  const speicher = new Map();
+  const u = {
+    gekoppelt: () => true,
+    lies: async (k) => speicher.get(k),
+    schreibe: async (k, v) => void speicher.set(k, JSON.parse(JSON.stringify(v))),
+    sende: async () => ({ ok: true, text: JSON.stringify(roh) }),
+    jetzt: () => 1765706400000,
+  };
+  const erst = await qa.holeEinschaetzung(qa.baueAufbau(eingabe()), u);
+  const wieder = await qa.holeEinschaetzung(qa.baueAufbau(eingabe()), u);
+  assert.deepEqual([erst.art, wieder.art, wieder.gespeichert], ['ergebnis', 'ergebnis', true]);
+  for (const r of [erst, wieder]) assert.deepEqual(r.antwort.gesperrt.map((x) => [x.kennung, x.schritt, x.art]), [['v1', 2, 'tag_anlegen']]);
+});
+
+test('unknown step (tag_anlegen, an invented future kind): the answer stays, that card is locked with its reason, the rest is usable', () => {
+  const roh = antwort();
+  roh.einschaetzung.befunde.push({ ...structuredClone(roh.einschaetzung.befunde[0]), kennung: 'b9', punkt: 'ga4_ereignisse', was: 'Ein Kauf-Tag fehlt.' });
+  roh.einschaetzung.vorschlaege.push({ kennung: 'v9', befund: 'b9', kurz: 'Kauf-Tag anlegen', begruendung: 'Darum.', schritte: [TAG_ANLEGEN] });
+  const g = qa.leseKiAntwort(roh);
+  assert.equal(g.ok, true, g.grund);
+  assert.deepEqual(g.antwort.gesperrt.map((x) => [x.kennung, x.schritt, x.art, x.grund]), [['v9', 1, 'tag_anlegen', 'schritt_unbekannt']]);
+  const gesperrt = new Map(g.antwort.gesperrt.map((x) => [x.kennung, x.schritt]));
+  const v9 = g.antwort.einschaetzung.vorschlaege.find((v) => v.kennung === 'v9');
+  assert.deepEqual(qa.pruefeKiVorschlag(v9, kontext({ gesperrt })), { haken: false, grund: 'schritt_unbekannt', gruende: ['schritt_unbekannt'], schritt: 1 });
+  // A known step next to the unknown one does not unlock the card; the other suggestion stays as it was.
+  const v1 = g.antwort.einschaetzung.vorschlaege.find((v) => v.kennung === 'v1');
+  assert.deepEqual(qa.pruefeKiVorschlag(v1, kontext({ gesperrt })), qa.pruefeKiVorschlag(v1, kontext()));
+  // The stored form is the raw answer: read again (a stored answer after a reload), the card is still locked.
+  const wieder = qa.leseKiAntwort(JSON.stringify(g.roh));
+  assert.deepEqual(wieder.antwort.gesperrt, g.antwort.gesperrt);
+  // The sentence of the reason in all three languages.
+  for (const l of ['en', 'de', 'pl']) {
+    qa.setLang(l);
+    assert.ok(qa.kiGrundText('schritt_unbekannt').length > 10, l);
+  }
+  qa.setLang('en');
+  // Outside the hard limits the whole answer is still discarded.
+  const hart = antwort();
+  hart.einschaetzung.vorschlaege[0].schritte = [{ ...TAG_ANLEGEN, html: '<script>x</script>' }];
+  assert.equal(qa.leseKiAntwort(hart).ok, false);
 });
 
 test('Ausloeser umstellen: GTM-Begriff und Name des Triggers auf der Karte', () => {

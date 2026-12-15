@@ -17,7 +17,11 @@
 //  - trigger, a setting <key>: exactly once in the real trigger as a parameter of type template or boolean, either an
 //    entry of its list parameter or a top-level field of TRIGGER_OBERSTE. Never name, type, a group name alone,
 //    uniqueTriggerId, never a new or a deleted condition;
-//  - never a field whose key or row name is code (html, javascript, js, code, script, customScript).
+//  - never a field whose key or row name is code (html, javascript, js, code, script, customScript);
+//  - tag, moving a trigger (0.9.3, Hub contract 2026-12-15c): field ausloeser:<n> (firingTriggerId) or sperren:<n>
+//    (blockingTriggerId), new value of art trigger. <n> is in that list exactly once; exactly that one entry becomes the
+//    new trigger number, which must not be in the list yet; every other field of the tag stays (kiAusloeserOrt). To
+//    the Hub the element carries betroffene_tags (the tag itself), tags_am_alten and tags_am_neuen (kiElementUmstellen).
 // Not writable: integer and reference parameters, rows with more than one value entry, plain lists, maps, nested
 // tables, a condition with more parameters (ignore_case) or with an operator not in TRIGGER_OPERATOREN (no part of it).
 // The check program gives those the reason feld_nicht_schreibbar.
@@ -25,7 +29,7 @@
 // The new value (as the content script resolved it, placeholders back to ids, only locally):
 //  leer: empty text; auswahl: the token itself (true, false or a short word); variable: one {{Name}};
 //  text: plain text up to 200 characters, no angle brackets, no variable braces, nothing that looks like code.
-import { klassifiziere, MUSTER_BEDINGUNG_TEIL, TRIGGER_OPERATOREN, triggerFeldFehler } from '../hub/ki-einschaetzung.mjs';
+import { klassifiziere, MUSTER_AUSLOESER, MUSTER_BEDINGUNG_TEIL, TRIGGER_OPERATOREN, triggerFeldFehler } from '../hub/ki-einschaetzung.mjs';
 import type { ApiParam } from './vorschlaege';
 
 /** Element kinds whose fields can be written. */
@@ -165,6 +169,8 @@ export function kiSetzen(params: readonly ApiParam[], s: KiStelle, wert: string)
  */
 export function kiWertPasst(typ: string, neu: { art: string; wert: string | null }, roh: string): boolean {
   if (typeof roh !== 'string' || /[<>]/.test(roh) || klassifiziere('', roh).art === 'code') return false;
+  // A trigger number (moving a trigger of a tag) only at that place, and that place only takes a trigger number.
+  if (typ === 'trigger' || neu.art === 'trigger') return typ === 'trigger' && neu.art === 'trigger' && roh === neu.wert && TRIGGER_NUMMER.test(roh);
   if (typ === 'boolean' && !(neu.art === 'auswahl' && (roh === 'true' || roh === 'false'))) return false;
   // Trigger condition: the operator only from the list of the API v2 (not_ = negated), links only a variable.
   if (typ === 'operator' && !(neu.art === 'auswahl' && TRIGGER_OPERATOREN.includes(roh.replace(/^not_/, '')))) return false;
@@ -342,9 +348,70 @@ export interface KiOrt {
   nurEins(nachher: Obj): boolean;
 }
 
+/** A trigger number as the API v2 writes it in firingTriggerId / blockingTriggerId. */
+const TRIGGER_NUMMER = /^[0-9]{1,12}$/;
+
+/**
+ * Moving a trigger of a tag (Hub contract 2026-12-15c, field ausloeser:<n> or sperren:<n>): the place is the one entry
+ * <n> in firingTriggerId (ausloeser) or blockingTriggerId (sperren) of the real API v2 tag. null: the list is missing,
+ * holds something else than trigger numbers, or holds <n> not exactly once. The value is the trigger number; setze
+ * swaps exactly that entry; nurEins accepts only that one entry swapped, nothing else in the tag.
+ */
+export function kiAusloeserOrt(el: Obj, feld: string): KiOrt | null {
+  const m = MUSTER_AUSLOESER.exec(feld);
+  if (!m) return null;
+  const key = m[1] === 'sperren' ? 'blockingTriggerId' : 'firingTriggerId';
+  const liste = el[key];
+  if (!Array.isArray(liste) || !liste.every((x) => typeof x === 'string' && TRIGGER_NUMMER.test(x))) return null;
+  const stellen = liste.map((x, i) => (x === m[2] ? i : -1)).filter((i) => i >= 0);
+  if (stellen.length !== 1) return null;
+  const i = stellen[0];
+  return {
+    wert: m[2],
+    typ: 'trigger',
+    setze: (w) => {
+      const out = JSON.parse(JSON.stringify(el)) as Obj;
+      (out[key] as string[])[i] = w;
+      return out;
+    },
+    nurEins: (n) => {
+      if (!istObj(n)) return false;
+      for (const k of new Set([...Object.keys(el), ...Object.keys(n)])) if (k !== key && JSON.stringify(el[k]) !== JSON.stringify(n[k])) return false;
+      const b = n[key];
+      if (!Array.isArray(b) || b.length !== liste.length) return false;
+      const anders = b.map((x, j) => (x === liste[j] ? -1 : j)).filter((j) => j >= 0);
+      // The new number is a trigger number, and it is in the list only once (no trigger twice at the tag).
+      return anders.length === 1 && anders[0] === i && typeof b[i] === 'string' && TRIGGER_NUMMER.test(b[i]) && b.filter((x) => x === b[i]).length === 1;
+    },
+  };
+}
+
+/**
+ * The element of a tag whose trigger moves, as it goes to the Hub (contract 2026-12-15c): betroffene_tags is exactly
+ * the tag, tags_am_alten and tags_am_neuen the tags at the old and at the new trigger. With names; when that does not
+ * fit into the 2000 bytes, with ids only. null: over KI_BETROFFEN_MAX in a list, or not even the ids fit.
+ */
+export function kiElementUmstellen<E extends Record<string, unknown>>(
+  element: E,
+  tag: { id: string; name: string },
+  amAlten: readonly { id: string; name: string }[],
+  amNeuen: readonly { id: string; name: string }[],
+): (E & { betroffene_tags: { id: string; name?: string }[]; tags_am_alten: { id: string; name?: string }[]; tags_am_neuen: { id: string; name?: string }[] }) | null {
+  const passt = (x: unknown): boolean => new TextEncoder().encode(JSON.stringify(x)).length <= KI_ELEMENT_MAX_BYTES;
+  if (amAlten.length > KI_BETROFFEN_MAX || amNeuen.length > KI_BETROFFEN_MAX) return null;
+  const form = (l: readonly { id: string; name: string }[], namen: boolean) => l.map((t) => (namen ? { id: t.id, name: t.name } : { id: t.id }));
+  for (const namen of [true, false]) {
+    const x = { ...element, betroffene_tags: form([tag], namen), tags_am_alten: form(amAlten, namen), tags_am_neuen: form(amNeuen, namen) };
+    if (passt(x)) return x;
+  }
+  return null;
+}
+
 /** The writable place of a field in a real API v2 element (tag, trigger or variable), or null. */
 export function kiOrt(art: string, el: unknown, feld: string, neu: { art: string; wert: string | null }): KiOrt | null {
   if (!istObj(el)) return null;
+  // A trigger of a tag moves: its own place (one entry of firingTriggerId or blockingTriggerId), only at a tag.
+  if (MUSTER_AUSLOESER.test(feld)) return art === 'tag' && neu.art === 'trigger' ? kiAusloeserOrt(el, feld) : null;
   if (art === 'trigger') {
     const s = kiTriggerStelle(el, feld, neu);
     if (!s) return null;

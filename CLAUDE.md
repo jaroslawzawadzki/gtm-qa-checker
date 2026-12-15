@@ -311,6 +311,22 @@ On **tagassistant.google.com** (GTM Preview, `src/preview/preview.ts`):
   `ausloeser:<n>` / `sperren:<n>`, values of art `trigger`) no longer discards the whole answer; the card shows
   "Trigger (Auslösung)" / "Ausnahme" with the trigger names and is locked with `feld_nicht_schreibbar` (not written
   yet). Counter-checks `ausloeser-*`.
+- 0.9.3 (2026-12-15, same branch, store submission in January; Hub contract 2026-12-15c, Hub PR #334): the version
+  goes with every Hub request (header, `src/shared/erweiterungVersion.ts`). An unknown step kind (for example a future
+  "Tag anlegen") no longer discards the answer: `pruefeEinschaetzung(..., { unbekanntSperren: true })` keeps it, the
+  card of that suggestion stays visible and locked with `schritt_unbekannt` ("this kind of change is not known yet"),
+  every other card stays usable; the raw answer is stored, so the lock survives a reload. Outside the hard limits
+  (size, depth, code) the whole answer is still discarded. "Auslöser umstellen" is written: field `ausloeser:<n>` /
+  `sperren:<n>` at a tag, check `gruendeAusloeser` (reasons `alt_passt_nicht`, `trigger_fehlt`,
+  `betroffene_tags_fehlen`, `zu_viele_betroffene_tags`); the card and the confirmation show the tag, old and new
+  trigger by name and the tags at both triggers. **Affected tags of a move:** `betroffene_tags` = exactly the tag
+  itself, `tags_am_alten` / `tags_am_neuen` = the tags at the old and the new trigger, firing or exception, both
+  required and known (snapshot complete), at most 100 each, may be empty. Write path in `kiSchreiben.ts`: before the
+  write both lists are counted anew from the workspace (another set: `betroffene_tags_geaendert`, unreadable:
+  `tags_lesen_fehlgeschlagen`), GET the tag, exactly one id swapped in `firingTriggerId` or `blockingTriggerId`
+  (`kiAusloeserOrt`), PUT with fingerprint, GET to check (old number still there: `kontrolle_fehlgeschlagen`), Hub
+  protocol with both lists (`kiElementUmstellen`). Counter-checks `ausloeser-*`, `ki-schreiben-umstellen-*`,
+  `ki-ausloeser-*`, `unbekannt-*`.
 
 ## Open ideas (not started)
 - Shared team database for exceptions / feedback / AI rules (one page, AI learns from everyone).

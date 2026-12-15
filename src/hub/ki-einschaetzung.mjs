@@ -523,6 +523,35 @@ function aendernFehler(s) {
   return null;
 }
 
+/** Grund, mit dem eine Erweiterung einen Vorschlag sperrt, dessen Schritt sie nicht kennt (unbekanntSperren). */
+export const GESPERRT_UNBEKANNT = "schritt_unbekannt";
+const MUSTER_ART = /^[a-z][a-z_]{0,39}$/;
+const SCHRITT_HOECHSTENS = 4000;
+
+/**
+ * Die harten Grenzen eines Schritts, die auch eine kuenftige Form nie ueberschreiten darf (Lesart unbekanntSperren): ein
+ * Objekt, als JSON hoechstens 4000 Zeichen, hoechstens vier Ebenen und 20 Eintraege je Liste; jeder Text hoechstens 200
+ * Zeichen, ohne Steuerzeichen und ohne Code; kein Schluessel und kein Feld html oder javascript; kein neuer Wert der Art
+ * code. true, wenn der Schritt darin bleibt.
+ */
+function schrittInGrenzen(s) {
+  if (!istObjekt(s)) return false;
+  let json;
+  try { json = JSON.stringify(s); } catch { return false; }
+  if (json.length > SCHRITT_HOECHSTENS) return false;
+  const geht = (x, tiefe) => {
+    if (tiefe > 4) return false;
+    if (typeof x === "string") return x.length <= MAX.wert && !STEUER.test(x) && !CODE_TEXT.test(x);
+    if (x === null || typeof x === "boolean" || typeof x === "number") return true;
+    if (Array.isArray(x)) return x.length <= 20 && x.every((y) => geht(y, tiefe + 1));
+    if (!istObjekt(x)) return false;
+    return Object.entries(x).every(([k, y]) => !CODE_FELDNAME.test(k) && geht(y, tiefe + 1));
+  };
+  if (!geht(s, 0)) return false;
+  if (typeof s.feld === "string" && CODE_FELDNAME.test(s.feld.split(":")[0])) return false;
+  return !(istObjekt(s.neu) && s.neu.art === "code");
+}
+
 /**
  * Prueft eine Antwort gegen die feste Form (Zielzustand-Fassung, Auftrag Daniel 15.12.2026). { ok: true, wert } mit einer
  * Kopie, die nur die bekannten Felder traegt, oder { ok: false, grund }. Eine Antwort, die auch nur an einer Stelle
@@ -530,8 +559,16 @@ function aendernFehler(s) {
  * genau eine Aktion (ein Vorschlag oder eine Aufgabe von Hand); nicht_erfuellt braucht einen Befund mit diesem Punkt,
  * erfuellt und trifft_nicht_zu haben keinen; variable_anlegen hoechstens einmal je Vorschlag und dann als Schritt 1;
  * Enhanced Conversions als Vorschlag nur mit nutzerdatenInDatenschicht === true (misst der Hub heute nicht: null).
+ *
+ * unbekanntSperren (Auftrag Daniel 15.12.2026, Extension ab 0.9.3): die vorwaerts vertraegliche Lesart der Extension.
+ * Eine kuenftige Hub-Fassung kann Schritt-Arten, Feldformen, Wertarten oder Bereiche einfuehren, die diese Kopie nicht
+ * kennt. Dann verwirft das die Antwort nicht mehr ganz: ein Vorschlag mit so einem Schritt bleibt stehen, steht in
+ * gesperrt ({ kennung, grund: GESPERRT_UNBEKANNT, schritt, art, detail }) und traegt nur seine bekannten Schritte; ein
+ * Befund mit unbekanntem Bereich steht als sonstiges da. Die harten Grenzen (schrittInGrenzen: Laenge, kein Code, kein
+ * HTML oder JS) gelten weiter fuer jeden Schritt, und alles andere wird so streng geprueft wie ohne die Option. Der Hub
+ * selbst prueft die Antwort des Modells immer ohne sie.
  */
-export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatenschicht = null, bereich = null } = {}) {
+export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatenschicht = null, bereich = null, unbekanntSperren = false } = {}) {
   const nein = (grund) => ({ ok: false, grund });
   let j = x;
   if (typeof x === "string") {
@@ -597,14 +634,16 @@ export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatensc
     if (b.punkt !== null ? b.rolle !== "kern" : !["optional", "aufraeumen"].includes(b.rolle)) return nein("Rolle eines Befunds (Punkt: kern, ohne Punkt: optional oder aufraeumen)");
     if (!WIRKUNGEN.includes(b.wirkung)) return nein("Wirkung eines Befunds");
     if (!QUELLEN.includes(b.quelle) || (!mitWebsite && b.quelle !== "container")) return nein("Quelle eines Befunds");
-    if (!BEREICHE.includes(b.bereich) || !STUFEN.includes(b.stufe)) return nein("Bereich oder Stufe eines Befunds");
+    // Ein Bereich, den diese Kopie nicht kennt, ist in der vorwaerts vertraeglichen Lesart sonstiges (Lehre aus einwilligung).
+    const befundBereich = unbekanntSperren && bereich === null && typeof b.bereich === "string" && MUSTER_ART.test(b.bereich) && !BEREICHE.includes(b.bereich) ? "sonstiges" : b.bereich;
+    if (!BEREICHE.includes(befundBereich) || !STUFEN.includes(b.stufe)) return nein("Bereich oder Stufe eines Befunds");
     if (!text(b.was, MAX.kurz) || /[\r\n]/.test(b.was) || !text(b.warum, MAX.satz) || !text(b.was_tun, MAX.satz)) return nein("Text eines Befunds");
     const w = b.wo;
     if (!genau(w, ["element_art", "element_id", "feld"]) || ![...ELEMENT_ARTEN, "container"].includes(w.element_art)) return nein("Ort eines Befunds");
     if (w.element_art === "container" ? w.element_id !== null : typeof w.element_id !== "string" || !MUSTER_ID.test(w.element_id)) return nein("Element eines Befunds");
     if (w.feld !== null && (typeof w.feld !== "string" || !MUSTER_FELD.test(w.feld))) return nein("Feld eines Befunds");
     punktVon.set(b.kennung, b.punkt);
-    befunde.push({ kennung: b.kennung, punkt: b.punkt, rolle: b.rolle, wirkung: b.wirkung, quelle: b.quelle, bereich: b.bereich, stufe: b.stufe, was: b.was,
+    befunde.push({ kennung: b.kennung, punkt: b.punkt, rolle: b.rolle, wirkung: b.wirkung, quelle: b.quelle, bereich: befundBereich, stufe: b.stufe, was: b.was,
       wo: { element_art: w.element_art, element_id: w.element_id, feld: w.feld }, warum: b.warum, was_tun: b.was_tun });
   }
   for (const p of punkte) {
@@ -615,6 +654,7 @@ export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatensc
   const aktionen = new Map();
   const zaehle = (k) => aktionen.set(k, (aktionen.get(k) ?? 0) + 1);
   const vorschlaege = [];
+  const gesperrt = [];
   const vKennungen = new Set();
   for (const v of j.vorschlaege) {
     if (!genau(v, ["kennung", "befund", "kurz", "begruendung", "schritte"])) return nein("Felder eines Vorschlags");
@@ -624,19 +664,27 @@ export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatensc
     if (!Array.isArray(v.schritte) || v.schritte.length < 1 || v.schritte.length > MAX.schritte) return nein("Schritte eines Vorschlags (1 bis 10)");
     if (punktVon.get(v.befund) === "enhanced_conversions" && nutzerdatenInDatenschicht !== true) return nein("Enhanced Conversions als Vorschlag ohne Nutzerdaten in der Datenschicht (nur von Hand)");
     const schritte = [];
+    let sperre = null;
     for (const [i, s] of v.schritte.entries()) {
+      let f = null;
       if (s?.art === "variable_anlegen") {
-        if (i !== 0) return nein("variable_anlegen nur als Schritt 1 und hoechstens einmal je Vorschlag");
-        if (!genau(s, ["art", "typ", "name", "felder"])) return nein("Felder eines Schritts variable_anlegen");
-        const f = anlageFehler({ typ: s.typ, name: s.name, felder: s.felder });
-        if (f) return nein(`variable_anlegen: ${f}`);
-        schritte.push({ art: s.art, typ: s.typ, name: s.name, felder: s.felder.map((x) => ({ feld: x.feld, art: x.art, wert: x.wert })) });
+        if (i !== 0) f = "variable_anlegen nur als Schritt 1 und hoechstens einmal je Vorschlag";
+        else if (!genau(s, ["art", "typ", "name", "felder"])) f = "Felder eines Schritts variable_anlegen";
+        else {
+          const a = anlageFehler({ typ: s.typ, name: s.name, felder: s.felder });
+          if (a) f = `variable_anlegen: ${a}`;
+          else schritte.push({ art: s.art, typ: s.typ, name: s.name, felder: s.felder.map((x) => ({ feld: x.feld, art: x.art, wert: x.wert })) });
+        }
       } else if (s?.art === "aendern") {
-        const f = aendernFehler(s);
-        if (f) return nein(f);
-        schritte.push({ art: s.art, element_art: s.element_art, element_id: s.element_id, feld: s.feld, alt: { art: s.alt.art, wert: s.alt.wert }, neu: { art: s.neu.art, wert: s.neu.wert } });
-      } else return nein("Art eines Schritts (aendern oder variable_anlegen)");
+        f = aendernFehler(s);
+        if (!f) schritte.push({ art: s.art, element_art: s.element_art, element_id: s.element_id, feld: s.feld, alt: { art: s.alt.art, wert: s.alt.wert }, neu: { art: s.neu.art, wert: s.neu.wert } });
+      } else f = "Art eines Schritts (aendern oder variable_anlegen)";
+      if (!f) continue;
+      // Ohne die vorwaerts vertraegliche Lesart, oder ausserhalb der harten Grenzen: die ganze Antwort faellt.
+      if (!unbekanntSperren || !schrittInGrenzen(s)) return nein(f);
+      sperre ??= { kennung: v.kennung, grund: GESPERRT_UNBEKANNT, schritt: i + 1, art: typeof s.art === "string" && MUSTER_ART.test(s.art) ? s.art : null, detail: f };
     }
+    if (sperre) gesperrt.push(sperre);
     vKennungen.add(v.kennung);
     zaehle(v.befund);
     vorschlaege.push({ kennung: v.kennung, befund: v.befund, kurz: v.kurz, begruendung: v.begruendung, schritte });
@@ -653,7 +701,8 @@ export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatensc
     vonHand.push({ kennung: h.kennung, befund: h.befund, was: h.was, schritte: [...h.schritte], wo: h.wo, zustaendig: h.zustaendig });
   }
   for (const b of befunde) if (aktionen.get(b.kennung) !== 1) return nein(`Befund ${b.kennung} ohne genau eine Aktion`);
-  return { ok: true, wert: { zusammenfassung: j.zusammenfassung, zielzustand, widersprueche, befunde, vorschlaege, von_hand: vonHand, ...(mitPflicht ? { pflicht } : {}) } };
+  return { ok: true, wert: { zusammenfassung: j.zusammenfassung, zielzustand, widersprueche, befunde, vorschlaege, von_hand: vonHand, ...(mitPflicht ? { pflicht } : {}) },
+    ...(unbekanntSperren ? { gesperrt } : {}) };
 }
 
 /**
@@ -751,7 +800,7 @@ export function zielzustandBlock(bereich = null) {
 const FOKUS = Object.freeze({
   fast: "Dein Bereich ist FAST, das cookielose Messen von Smarketer: es braucht keine Einwilligung. Ein FAST-Tag, das selbst eine Einwilligung verlangt (einwilligung needed) oder direkt, ueber eine Trigger-Gruppe oder ueber eine Sperre an einem Einwilligungs-Trigger haengt (an_einwilligungs_trigger in der Faktentabelle), ist ein Fehler. FAST-Tag heisst: die Vorlage traegt das Wort FAST; der Name des Tags zaehlt nicht. Gibt es kein FAST-Tag, ist der Punkt nicht erfuellt, und der Befund bekommt eine Aufgabe von Hand.",
   sst: "Dein Bereich ist das serverseitige Tracking: hat jeder aktive Google-Tag eine Server-URL (server_url in der Faktentabelle), ist es ueberall dieselbe, und sendet ein aktives GA4- oder Ads-Tag an eine Kennung, fuer die es keinen aktiven Google-Tag mit Server-URL gibt (ziele und alle_google_tags). Stimmt der Messweg im Container mit dem ueberein, was die Website zeigt.",
-  google_ads: "Dein Bereich ist Google Ads: gehoert jede Conversion-ID zu einem aktiven Google-Tag mit Server-URL (ziele in der Faktentabelle), kommen Bestellnummer, Wert und Waehrung der Conversion-Tags aus einer Variable, sind erweiterte Conversions eingerichtet, und gibt es einen aktiven Conversion Linker.",
+  google_ads: "Dein Bereich ist Google Ads: gehoert jede Conversion-ID zu einem aktiven Google-Tag mit Server-URL (ziele in der Faktentabelle), kommen Bestellnummer, Wert und Waehrung der Conversion-Tags aus einer Variable, sind erweiterte Conversions eingerichtet, und gibt es einen aktiven Conversion Linker. Die Faktentabelle fuehrt je Conversion-ID eine feste Zeile (conversion_ids): steht dort google_tag nein oder server_url nein, ist das ein Befund, auch wenn kein Tag-Name darauf hinweist.",
   microsoft_ads: "Dein Bereich ist Microsoft Ads (UET) und, wo genutzt, OpenAI Ads: laedt der Basis-Tag ueberall dort, wo ein Conversion- oder Ereignis-Tag feuert (vergleiche ausloeser_aufgeloest der Tags), welchen Stand hat die Einwilligung beim Start (ein Tag, das sie auf erteilt setzt, ist ein Befund), kommen Kauf-Ereignis und Wert aus einer Variable, und sind die uebergebenen Nutzerdaten wirklich Nutzerdaten: steht im Feld fuer E-Mail oder Telefon eine Variable, die dem Namen oder Typ nach etwas anderes liefert, etwa eine Einstellungs-Variable, ist das ein Befund. Nutzt der Kunde weder Microsoft Ads noch OpenAI Ads (keine Tags), trifft der Punkt nicht zu.",
   ga4: "Dein Bereich ist GA4: haengen Konfiguration (Google-Tag) und Ereignisse an derselben Einwilligung und am selben Ziel, stimmen Ereignisse und Parameter, und liefern Felder wie country, region oder city inhaltlich das Richtige: eine Variable, die das Land aus einem Anzeigetext der Seite liest (merkmale dom_text) oder die Region aus der Stadt, ist ein Befund.",
   einwilligung: "Dein Bereich ist die Einwilligung (Consent Mode Advanced). Pruefe, ob der Container in sich stimmig ist: haengt in einem Bereich ein Teil der aktiven Tags an einem Einwilligungs-Trigger und ein anderer nicht (alle_tags in der Faktentabelle), setzt ein Tag den Start-Zustand der Einwilligung, bevor Mess-Tags feuern, und setzt ein Tag sie beim Start auf erteilt.",

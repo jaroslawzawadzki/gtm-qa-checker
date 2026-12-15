@@ -40,9 +40,9 @@ export { KI_ZEITLIMIT_MS } from '../src/llm/aufbau';
 export { pruefeVorschlag, gruendeVon, kiSchreibenAn, kiGewaehlte, regelWiderspruch, feldJetzt, feldTeile, bedingungJetzt, GRUENDE as KI_GRUENDE } from '../src/content/kiPruefung';
 // Writing suggestions of Claude (2026-12-14), triggers by the correction of the same day
 export { schreibeKiVorschlag, kiRiegel, kiElementPfad, kiTagListePfad, betroffeneImArbeitsbereich } from '../src/background/kiSchreiben';
-export { kiStelle, kiWert, kiSetzen, kiWertPasst, nurEinParameter, istCodeFeld as kiIstCodeFeld, enthaeltKennung, kiOrt, kiTriggerStelle, nurEineTriggerStelle, KI_ELEMENT_ARTEN, TRIGGER_OBERSTE, kiElementFuerHub, KI_BETROFFEN_MAX, KI_ELEMENT_MAX_BYTES } from '../src/shared/kiFeld';
-export { kiAufloesen, kiAuftrag, betroffeneTags, betroffenKurz, MAX_NAMEN } from '../src/content/kiUmsetzen';
-export { betroffenText, keinTexte } from '../src/content/panel/kiBlock';
+export { kiStelle, kiWert, kiSetzen, kiWertPasst, nurEinParameter, istCodeFeld as kiIstCodeFeld, enthaeltKennung, kiOrt, kiTriggerStelle, nurEineTriggerStelle, KI_ELEMENT_ARTEN, TRIGGER_OBERSTE, kiElementFuerHub, KI_BETROFFEN_MAX, KI_ELEMENT_MAX_BYTES, kiAusloeserOrt, kiElementUmstellen } from '../src/shared/kiFeld';
+export { kiAufloesen, kiAuftrag, betroffeneTags, betroffenKurz, MAX_NAMEN, umstellenTags } from '../src/content/kiUmsetzen';
+export { betroffenText, keinTexte, grundText as kiGrundText } from '../src/content/panel/kiBlock';
 export { triggerFeldFehler, TRIGGER_OPERATOREN } from '../src/hub/ki-einschaetzung.mjs';
 export { kiSchreibenSenden } from '../src/content/vorschlagAktionen';
 // Zielzustand (Daniel 15.12.2026): cards, the check of a whole suggestion, creating a variable, Decline and Ignore.
@@ -57,4 +57,4 @@ export { breiteBegrenzt, breiteMax, breiteNachTaste, breiteAusZeiger, BREITE_STA
 export { nachErweiterungsNeuladen } from '../src/content/testReload';
 export { quelleLabel, einzeltestText } from '../src/content/panel/websiteZeile';
 export { feldAnzeige } from '../src/content/feldAnzeige';
-export { interneNamen, bestaetigenZeilen } from '../src/content/panel/kartenBlock';
+export { interneNamen, bestaetigenZeilen, umstellenZeilen } from '../src/content/panel/kartenBlock';

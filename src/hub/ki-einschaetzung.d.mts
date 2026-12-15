@@ -196,8 +196,27 @@ export interface Einschaetzung {
   von_hand: KiVonHand[];
 }
 
-/** Checks an answer against the fixed form: a copy with the known fields only, or the reason it is discarded. */
-export function pruefeEinschaetzung(x: unknown, opt?: { mitWebsite?: boolean }): { ok: true; wert: Einschaetzung } | { ok: false; grund: string };
+/** Reason of a suggestion locked by unbekanntSperren: a step this version does not know. */
+export const GESPERRT_UNBEKANNT: 'schritt_unbekannt';
+
+/** A suggestion locked by unbekanntSperren: its kennung, the first unknown step (from 1), its art when readable. */
+export interface KiGesperrt {
+  kennung: string;
+  grund: typeof GESPERRT_UNBEKANNT;
+  schritt: number;
+  art: string | null;
+  detail: string;
+}
+
+/**
+ * Checks an answer against the fixed form: a copy with the known fields only, or the reason it is discarded.
+ * unbekanntSperren (extension from 0.9.3): an unknown step locks only its suggestion (listed in gesperrt, the suggestion
+ * keeps its known steps), an unknown area of a finding becomes sonstiges; the hard limits still discard the answer.
+ */
+export function pruefeEinschaetzung(
+  x: unknown,
+  opt?: { mitWebsite?: boolean; nutzerdatenInDatenschicht?: boolean | null; bereich?: string | null; unbekanntSperren?: boolean },
+): { ok: true; wert: Einschaetzung; gesperrt?: KiGesperrt[] } | { ok: false; grund: string };
 
 export function einschaetzungAnweisung(sprache?: string): string;
 export function einschaetzungMaterial(aufbau: unknown, website?: unknown, wissen?: unknown): string;
