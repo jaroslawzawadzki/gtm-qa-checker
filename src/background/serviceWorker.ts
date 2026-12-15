@@ -12,6 +12,7 @@ import type { KiAnlegenErgebnis } from './kiAnlegen';
 import type { KiSchreibErgebnis } from './kiSchreiben';
 import { erlaubterAbsender, kiAnlegenAusfuehren, kiSchreibenAusfuehren, kiVorpruefenAusfuehren, schreibenAusfuehren } from './schreibenChrome';
 import { startTestReload } from './testReload';
+import { kiElementeAusfuehren } from './schreibenChrome';
 
 /** Set by build.config.mjs: true only in the test build (TESTFASSUNG=1). */
 declare const __TESTFASSUNG__: boolean;
@@ -31,7 +32,7 @@ chrome.action.onClicked.addListener((tab) => {
   });
 });
 
-chrome.runtime.onMessage.addListener((msg: RuntimeMsg, sender, sendResponse: (r: LlmResponse | { ok: true } | SchreibErgebnis | KiSchreibErgebnis | KiAnlegenErgebnis | { grund: string | null } | EinschaetzungAntwort) => void) => {
+chrome.runtime.onMessage.addListener((msg: RuntimeMsg, sender, sendResponse: (r: LlmResponse | { ok: true } | SchreibErgebnis | KiSchreibErgebnis | KiAnlegenErgebnis | Awaited<ReturnType<typeof kiElementeAusfuehren>> | { grund: string | null } | EinschaetzungAntwort) => void) => {
   if (msg.type === 'ping') {
     sendResponse({ ok: true });
     return false;
@@ -68,6 +69,14 @@ chrome.runtime.onMessage.addListener((msg: RuntimeMsg, sender, sendResponse: (r:
       .then((grund) => sendResponse({ grund }))
       .catch(() => sendResponse({ grund: 'lesen_fehlgeschlagen' }));
     return true; // async response
+  }
+  if (SCHREIBTEIL && msg.type === 'ki:elemente') {
+    if (!erlaubterAbsender(sender)) {
+      sendResponse({ok:false,grund:'absender'});
+      return false;
+    }
+    kiElementeAusfuehren(msg.auftrag).then(sendResponse).catch(() => sendResponse({ok:false,grund:'fehler'}));
+    return true;
   }
   if (SCHREIBTEIL && msg.type === 'ki:anlegen') {
     if (!erlaubterAbsender(sender)) {

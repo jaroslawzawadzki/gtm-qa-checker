@@ -50,6 +50,7 @@ export { kartenAus, ordne, zielzustandZahl, offenePunkte, KartenWahl, karteIdCla
 export { pruefeKiVorschlag, gruendeAnlage, kiEinzelne, kiAnlage } from '../src/content/kiPruefung';
 export { legeKiVariableAn, kiAnlageRiegel, kiVariablenPfad, variablenNamen, ANLAGE_PARAMETER_TYP } from '../src/background/kiAnlegen';
 export { kiVorpruefen } from '../src/background/kiSchreiben';
+export { legeElementeAn } from '../src/background/kiElemente';
 export { kiAnlageAuftrag } from '../src/content/kiUmsetzen';
 export { kiSchrittSenden } from '../src/content/vorschlagAktionen';
 export { tabNachTaste, tabStop } from '../src/content/panel/tabTasten';

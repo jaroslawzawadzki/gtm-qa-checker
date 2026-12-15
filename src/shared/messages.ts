@@ -80,6 +80,7 @@ export type RuntimeMsg = { type: 'panel:toggle' } | { type: 'ping' } | { type: '
   /** Read only before the first write of a suggestion with several steps: old value of one step still matches. */
   | { type: 'ki:vorpruefen'; auftrag: KiSchreibAuftrag }
   /** Step 1 of an accepted suggestion: one new code-free variable in the workspace (src/background/kiAnlegen.ts). */
+  | { type: 'ki:elemente'; auftrag: import('../background/kiElemente').ElementAuftrag }
   | { type: 'ki:anlegen'; auftrag: KiAnlageAuftrag };
 
 import type { SchreibAuftrag } from '../background/gtmSchreiben';

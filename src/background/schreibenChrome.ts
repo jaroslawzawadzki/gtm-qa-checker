@@ -2,6 +2,7 @@
 // Token: chrome.identity.getAuthToken with the scope from the manifest (tagmanager.edit.containers), i.e. the Google
 // account of the Chrome profile. The person who said Yes is in the Hub protocol (device password of the link).
 import { loadSettings } from '../shared/storage';
+import { legeElementeAn, type ElementAuftrag } from './kiElemente';
 import { vorschlaegeFrisch } from '../shared/hubSync';
 import { hubDevice } from '../shared/hubSyncInstance';
 import { sha256Hex } from '../shared/vorschlaege';
@@ -62,6 +63,18 @@ export function kiVorpruefenAusfuehren(auftrag: KiSchreibAuftrag): Promise<strin
 }
 
 /** Step 1 of an accepted suggestion of Claude: one new code-free variable in the workspace (kiAnlegen.ts). */
+export function kiElementeAusfuehren(auftrag: ElementAuftrag) {
+  return legeElementeAn(auftrag, {
+    clientId: () => chrome.runtime.getManifest().oauth2?.client_id ?? '',
+    async hubLesen(container) {
+      if (!(await loadSettings()).hubSync) throw new Error('Hub switch is off');
+      return vorschlaegeFrisch(hubDevice, container);
+    },
+    protokoll: args => hubOk('agenten_ki_element_anlage_protokollieren', args),
+    token, http, uuid: () => crypto.randomUUID(),
+  });
+}
+
 export function kiAnlegenAusfuehren(auftrag: KiAnlageAuftrag): Promise<KiAnlegenErgebnis> {
   return legeKiVariableAn(auftrag, {
     clientId: () => chrome.runtime.getManifest().oauth2?.client_id ?? '',

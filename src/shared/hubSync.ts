@@ -480,6 +480,7 @@ const DEVICE_FUNCTION: Record<string, string> = {
   agenten_ki_vorschlag_entscheiden: 'agenten_geraet_ki_vorschlag_entscheiden',
   // Zielzustand (Hub contract 15.12.2026): a created variable, and Decline with reason / Ignore of a card.
   agenten_ki_anlage_protokollieren: 'agenten_geraet_ki_anlage_protokollieren',
+  agenten_ki_element_anlage_protokollieren: 'agenten_geraet_ki_element_anlage_protokollieren',
   agenten_ki_karte_entscheiden: 'agenten_geraet_ki_karte_entscheiden',
   agenten_website_melden: 'agenten_geraet_website_melden',
   agenten_einzeltest_anfordern: 'agenten_geraet_einzeltest_anfordern',

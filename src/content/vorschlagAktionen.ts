@@ -222,9 +222,9 @@ export async function kiSchreibenSenden(
  * card says "Not changed" or "Partly changed" itself). Only an explicit answer counts.
  */
 export async function kiSchrittSenden(
-  msg: Extract<RuntimeMsg, { type: 'ki:vorpruefen' | 'ki:anlegen' | 'ki:schreiben' }>,
+  msg: Extract<RuntimeMsg, { type: 'ki:vorpruefen' | 'ki:anlegen' | 'ki:schreiben' | 'ki:elemente' }>,
   send: (msg: RuntimeMsg) => Promise<unknown> = (m) => chrome.runtime.sendMessage(m),
-): Promise<{ ok: boolean; why: string }> {
+): Promise<{ ok: boolean; why: string; fertig?: number }> {
   if (!SCHREIBTEIL) return { ok: false, why: g('schalter_aus') };
   let r: unknown;
   try {
@@ -234,6 +234,7 @@ export async function kiSchrittSenden(
   }
   if (!r || typeof r !== 'object') return { ok: false, why: g('keine_antwort') };
   const o = r as { ok?: unknown; grund?: unknown };
+  if (msg.type === 'ki:elemente' && o.ok !== true) return {ok:false,why:typeof o.grund === 'string' ? grundLabel(o.grund) : g('keine_antwort'),fertig:Number((r as {fertig?:number}).fertig) || 0};
   if (msg.type === 'ki:vorpruefen') return o.grund === null ? { ok: true, why: '' } : { ok: false, why: typeof o.grund === 'string' && o.grund ? grundLabel(o.grund) : g('keine_antwort') };
   if (o.ok !== true) return { ok: false, why: typeof o.grund === 'string' && o.grund ? grundLabel(o.grund) : g('keine_antwort') };
   return { ok: true, why: '' };

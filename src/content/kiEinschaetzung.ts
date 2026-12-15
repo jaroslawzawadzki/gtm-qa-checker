@@ -17,6 +17,8 @@ export interface Quellen {
   container: { version: string | null; arbeitsbereich: string | null; geaendert: string | null; gelesen: string | null };
   website: null | { host: string; lauf: string; aelter_als_container: boolean | null };
   ohne_website: boolean;
+  ereignisse_in_datenschicht?: string[];
+  nutzerdaten_in_datenschicht?: boolean;
 }
 
 export interface KiAntwort {
@@ -104,11 +106,15 @@ function leseQuellen(q: unknown): Quellen | null {
   if (!textOderNull(c.version, 40) || !textOderNull(c.arbeitsbereich, 40) || !zeitOderNull(c.geaendert) || !zeitOderNull(c.gelesen)) return null;
   const container = { version: c.version, arbeitsbereich: c.arbeitsbereich, geaendert: c.geaendert as string | null, gelesen: c.gelesen as string | null };
   const w = q.website;
-  if (w === null) return q.ohne_website ? { container, website: null, ohne_website: true } : null;
+  const belege = {
+    ...(Array.isArray(q.ereignisse_in_datenschicht) ? { ereignisse_in_datenschicht: q.ereignisse_in_datenschicht.filter((x): x is string => typeof x === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x)) } : {}),
+    ...(typeof q.nutzerdaten_in_datenschicht === 'boolean' ? { nutzerdaten_in_datenschicht: q.nutzerdaten_in_datenschicht } : {}),
+  };
+  if (w === null) return q.ohne_website ? { container, website: null, ohne_website: true, ...belege } : null;
   if (!obj(w) || q.ohne_website) return null;
   if (typeof w.host !== 'string' || !w.host.trim() || w.host.length > 253 || zeit(w.lauf) === null) return null;
   if (w.aelter_als_container !== null && typeof w.aelter_als_container !== 'boolean') return null;
-  return { container, website: { host: w.host, lauf: w.lauf as string, aelter_als_container: w.aelter_als_container as boolean | null }, ohne_website: false };
+  return { container, website: { host: w.host, lauf: w.lauf as string, aelter_als_container: w.aelter_als_container as boolean | null }, ohne_website: false, ...belege };
 }
 
 /**
@@ -118,7 +124,7 @@ function leseQuellen(q: unknown): Quellen | null {
  * answer. roh is the answer as it came, the form that is stored (a stored answer is read again with this function, so
  * a locked suggestion stays locked).
  */
-export function leseAntwort(x: unknown): { ok: true; antwort: KiAntwort; roh: unknown } | { ok: false; grund: string } {
+export function leseAntwort(x: unknown, aufbau?: import('../hub/ki-einschaetzung.mjs').Aufbau): { ok: true; antwort: KiAntwort; roh: unknown } | { ok: false; grund: string } {
   let j = x;
   if (typeof x === 'string') {
     try {
@@ -130,7 +136,7 @@ export function leseAntwort(x: unknown): { ok: true; antwort: KiAntwort; roh: un
   if (!obj(j)) return { ok: false, grund: 'kein Objekt' };
   const quellen = leseQuellen(j.quellen);
   if (!quellen) return { ok: false, grund: 'quellen' };
-  const p = pruefeEinschaetzung(j.einschaetzung, { mitWebsite: !quellen.ohne_website, unbekanntSperren: true });
+  const p = pruefeEinschaetzung(j.einschaetzung, { mitWebsite: !quellen.ohne_website, unbekanntSperren: true, aufbau, ereignisseInDatenschicht: quellen.ereignisse_in_datenschicht, nutzerdatenInDatenschicht: quellen.nutzerdaten_in_datenschicht });
   if (!p.ok) return { ok: false, grund: p.grund };
   return { ok: true, antwort: { einschaetzung: p.wert, quellen, gesperrt: p.gesperrt ?? [] }, roh: { einschaetzung: j.einschaetzung, quellen: j.quellen } };
 }
@@ -186,7 +192,7 @@ export async function holeEinschaetzung(bau: AufbauErgebnis, u: KiUmwelt, opt: H
   const alt = opt.neu ? null : await u.lies(schluessel).catch(() => null);
   if (obj(alt) && alt.abdruck === fingerabdruck && typeof alt.zeit === 'number') {
     // A stored answer is read like a fresh one: an older form is not shown, it is asked again.
-    const g = leseAntwort(alt.antwort);
+    const g = leseAntwort(alt.antwort, bau.aufbau);
     if (g.ok) return { art: 'ergebnis', antwort: g.antwort, zeit: alt.zeit, gespeichert: true, gekuerzt: typeof alt.gekuerzt === 'number' ? alt.gekuerzt : 0, dauer: null };
   }
   const seit = u.jetzt();
@@ -198,7 +204,7 @@ export async function holeEinschaetzung(bau: AufbauErgebnis, u: KiUmwelt, opt: H
     return { art: 'kein', grund: 'keine_verbindung' };
   }
   if (!r || r.ok !== true) return { art: 'kein', ...grundAus(typeof r?.grund === 'string' ? r.grund : '') };
-  const g = leseAntwort(r.text);
+  const g = leseAntwort(r.text, bau.aufbau);
   if (!g.ok) return { art: 'kein', grund: 'verworfen', detail: g.grund };
   const zeitpunkt = u.jetzt();
   const dauer = Math.max(0, zeitpunkt - seit);
