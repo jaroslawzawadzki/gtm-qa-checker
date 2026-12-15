@@ -46,6 +46,7 @@ export class GtmStore {
   readonly workspaces = new Map<string, WorkspaceInfo>();
   /** cvt_… type id -> custom template name (e.g. cvt_MBTSV -> Data Tag). */
   readonly templates = new Map<string, string>();
+  readonly templateSignals = new Map<string, string>();
   private readonly containerPublicIds = new Map<string, string>();
   /** Entities with full parameters, keyed by kind:id:fingerprint — identical across versions. */
   private readonly detailCache = new Map<string, GtmEntity>();
@@ -86,6 +87,7 @@ export class GtmStore {
 
   /** Forgets all container data (on container switch). Templates and publicIds are keyed globally and stay. */
   private reset(): void {
+    this.templateSignals.clear();
     this.snapshots.clear();
     this.versionHeaders.clear();
     this.workspaces.clear();
@@ -142,6 +144,7 @@ export class GtmStore {
     }
 
     for (const t of ex.templates) this.templates.set(t.id, t.name);
+    for (const t of ex.templates) this.templateSignals.set(t.id, t.signal ?? 'unbekannt');
     for (const header of ex.versionHeaders) this.upsertHeader(header);
 
     for (const version of ex.versions) {

@@ -31,6 +31,8 @@
 // reason schritt_unbekannt, every other card stays usable.
 import {
   anlageFehler,
+  tagAnlageFehler,
+  triggerAnlageFehler,
   klassifiziere,
   MUSTER_BEDINGUNG_TEIL,
   NEU_ARTEN,
@@ -128,6 +130,8 @@ export interface PruefKontext {
   kennt: (platzhalter: string) => boolean;
   /** The AI write switch (kiSchreibenAn()). */
   schreibenAn: boolean;
+  elementAnlegen?: boolean;
+  ereignisse?: string[];
   /**
    * Can the write path write this field with this value (src/content/kiUmsetzen.ts, kiAufloesen)? null = yes, else the
    * reason. Missing: nothing can be written.
@@ -356,8 +360,22 @@ export function pruefeKiVorschlag(v: KiVorschlag, k: PruefKontext, ec = false): 
   if (!v.schritte.length) return nein(['feld_fehlt'], 1);
   if (ec && k.nutzerdaten !== true) return nein(['ec_ohne_nutzerdaten', ...(k.schreibenAn ? [] : (['schalter_aus'] as Grund[]))], 1);
   const neue: string[] = [];
+  const trigger = new Map<string,string>();
+  const hatAnlage = v.schritte.some(s => s.art === 'tag_anlegen' || s.art === 'trigger_anlegen');
+  if (hatAnlage && v.schritte.some(s => s.art === 'aendern' || s.art === 'variable_anlegen')) return nein(['anlage_feld'], 1);
   const gesehen = new Set<string>();
   for (const [i, s] of v.schritte.entries()) {
+    if (s.art === 'trigger_anlegen' || s.art === 'tag_anlegen') {
+      if (!k.arbeitsbereich || k.aufbau.art !== 'web') return nein(['kein_arbeitsbereich'], i+1);
+      if (!k.schreibenAn || k.elementAnlegen !== true) return nein(['schalter_aus'], i+1);
+      if (s.art === 'trigger_anlegen') {
+        if (triggerAnlageFehler(s) || trigger.has(s.schluessel)) return nein(['anlage_feld'], i+1);
+        trigger.set(s.schluessel,s.ereignis);
+      } else if (tagAnlageFehler(s,{aufbau:k.aufbau,ereignisseInDatenschicht:k.ereignisse,neueTrigger:trigger})) return nein(['anlage_feld'], i+1);
+      const liste = s.art === 'tag_anlegen' ? k.aufbau.tags : k.aufbau.trigger;
+      if (liste.some(x => x.name === s.name)) return nein(['name_vergeben'], i+1);
+      continue;
+    }
     if (s.art === 'variable_anlegen') {
       if (neue.length) return nein(['anlage_nicht_zuerst'], i + 1);
       const g = gruendeAnlage(s, i, k);

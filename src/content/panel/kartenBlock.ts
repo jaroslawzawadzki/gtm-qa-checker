@@ -36,6 +36,8 @@ const tc = defineMessages({
     regel: 'Rule',
     claude: 'Claude',
     anlegen: 'Create variable {name}',
+    neuTag: 'New, paused',
+    neuTrigger: 'New trigger for a paused tag',
     einsetzen: '{element}: {feld}',
     tagsAm: 'Tags at {trigger}: {namen}',
     tagsAm0: 'No tag at {trigger}',
@@ -52,6 +54,7 @@ const tc = defineMessages({
     anmerkung: 'Note (optional)',
     senden: 'Send',
     abbrechen: 'Cancel',
+    feedCheck: 'Feed comparison: not checked',
     zielzustand: '{x} of {y} points of the target state met',
     zielzustandAlle: 'All {y} points of the target state met',
     offen: 'Open: {punkte}',
@@ -105,6 +108,8 @@ const tc = defineMessages({
     regel: 'Regel',
     claude: 'Claude',
     anlegen: 'Variable {name} anlegen',
+    neuTag: 'Neu, pausiert',
+    neuTrigger: 'Neuer Trigger für pausierten Tag',
     einsetzen: '{element}: {feld}',
     tagsAm: 'Tags an {trigger}: {namen}',
     tagsAm0: 'Kein Tag an {trigger}',
@@ -121,6 +126,7 @@ const tc = defineMessages({
     anmerkung: 'Anmerkung (freiwillig)',
     senden: 'Senden',
     abbrechen: 'Abbrechen',
+    feedCheck: 'Feed-Abgleich: nicht geprüft',
     zielzustand: '{x} von {y} Punkten des Zielzustands erfüllt',
     zielzustandAlle: 'Alle {y} Punkte des Zielzustands erfüllt',
     offen: 'Offen: {punkte}',
@@ -174,6 +180,8 @@ const tc = defineMessages({
     regel: 'Reguła',
     claude: 'Claude',
     anlegen: 'Utwórz zmienną {name}',
+    neuTag: 'Nowy, wstrzymany',
+    neuTrigger: 'Nowa reguła dla wstrzymanego tagu',
     einsetzen: '{element}: {feld}',
     tagsAm: 'Tagi przy {trigger}: {namen}',
     tagsAm0: 'Brak tagów przy {trigger}',
@@ -190,6 +198,7 @@ const tc = defineMessages({
     anmerkung: 'Uwaga (opcjonalnie)',
     senden: 'Wyślij',
     abbrechen: 'Anuluj',
+    feedCheck: 'Porównanie z plikiem produktowym: nie sprawdzono',
     zielzustand: 'Spełniono {x} z {y} punktów stanu docelowego',
     zielzustandAlle: 'Spełniono wszystkie {y} punkty stanu docelowego',
     offen: 'Otwarte: {punkte}',
@@ -309,7 +318,13 @@ export function umstellenZeilen(s: KiSchritt, am: { amAlten: readonly Betroffene
   return [satz(s.alt, am.amAlten), satz(s.neu, am.amNeuen)];
 }
 
+function definition(s: import('../../hub/ki-einschaetzung.mjs').NeuesElement): string {
+  if (s.art === 'trigger_anlegen') return [tc('neuTrigger'),s.name,s.typ,s.schluessel,'{{_event}} = '+s.ereignis].join(' · ');
+  return [tc('neuTag'),s.name,s.typ,s.ereignis,s.ausloeser.art+' '+s.ausloeser.wert,...s.felder.map(f => f.feld+' = '+f.wert),s.beleg].filter(Boolean).join(' · ');
+}
+
 function schrittZeile(s: KiSchritt, i: number, k: KarteClaude, d: KartenDaten, mitWechsel: boolean): HTMLElement {
+  if (s.art === 'tag_anlegen' || s.art === 'trigger_anlegen') return h('li', {class:'kk-schritt'}, definition(s));
   if (s.art === 'variable_anlegen') return h('li', { class: 'kk-schritt' }, tc('anlegen', { name: s.name }));
   const element = d.name(s.element_art, s.element_id) ?? `${s.element_art} ${s.element_id}`;
   const betroffen = s.element_art === 'trigger' ? d.betroffen(k, i) : null;
@@ -495,6 +510,7 @@ export function zielzustandKopf(z: readonly { punkt: Punkt; stand: PunktStand; g
     'div',
     { class: 'kz' },
     h('details', { class: 'kz-mehr' }, h('summary', { class: 'kz-zeile' }, h('span', { class: 'kz-zahl' }, erfuellt === von ? tc('zielzustandAlle', { y: von }) : tc('zielzustand', { x: erfuellt, y: von }))), liste),
+    h('div', { class: 'small muted' }, tc('feedCheck')),
     offen.length ? h('div', { class: 'kz-offen small muted' }, tc('offen', { punkte: offen.map(punktText).join(', ') })) : null,
   );
 }
@@ -528,6 +544,7 @@ export function bestaetigenZeilen(k: Karte, d: Pick<KartenDaten, 'name' | 'zeige
   if (k.aktion.art !== 'vorschlag') return [];
   return k.aktion.v.schritte.map((s, i) => {
     if (s.art === 'variable_anlegen') return tc('anlegen', { name: s.name });
+    if (s.art === 'tag_anlegen' || s.art === 'trigger_anlegen') return definition(s);
     const element = d.name(s.element_art, s.element_id) ?? `${s.element_art} ${s.element_id}`;
     const betroffen = s.element_art === 'trigger' ? d.betroffen(k, i) : null;
     const am = s.alt.art === 'trigger' && d.umstellen ? d.umstellen(k, i) : null;

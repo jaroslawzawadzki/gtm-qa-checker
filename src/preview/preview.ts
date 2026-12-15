@@ -9,6 +9,7 @@
 //    events on the left get a dot with their worst finding; the card lists everything to fix.
 // Read-only: it only reads what Tag Assistant renders and clicks Tag Assistant's own navigation.
 import { h } from '../content/panel/dom';
+import { rememberShape } from './beleg';
 import { FESTE_LISTEN } from '../hub/container-regeln.mjs';
 import { bereinigeText, bereinigeWert, datenLayerForm } from '../hub/ki-bereinigung.mjs';
 import { dublettenKennzeichen } from './dubletten';
@@ -517,13 +518,13 @@ class PreviewAuditor {
       ai: [],
       aiWanted: fired.length > 0 && !NO_AI_EVENTS.test(eventName(key)),
     };
-    if (audit.aiWanted) {
+    if (audit.aiWanted || /^(add_shipping_info|add_payment_info|purchase)$/.test(eventName(key))) {
       audit.data = {
         event: key,
         fired: fired.map((x) => ({ name: x.name, type: x.type, status: x.status || undefined })),
         blockedByConsent: tiles.filter((x) => x.section === 'consent').map((x) => x.name),
         notFired: tiles.filter((x) => x.section === 'notFired' && !/paused|pausiert|wstrzym/i.test(x.status)).map((x) => x.name).slice(0, 40),
-        ...(await this.readVariablesAndDataLayer()),
+        ...(await this.readVariablesAndDataLayer(eventName(key))),
       };
       this.tab('TAGS')?.click();
       await wait(150);
@@ -594,7 +595,7 @@ class PreviewAuditor {
 
   private previousVariables: Record<string, string> = {};
 
-  private async readVariablesAndDataLayer(): Promise<Pick<EventData, 'variables' | 'undefinedVariables' | 'dataLayer'>> {
+  private async readVariablesAndDataLayer(event: string): Promise<Pick<EventData, 'variables' | 'undefinedVariables' | 'dataLayer'>> {
     this.tab('VARIABLES')?.click();
     await wait(350);
     const rows = [...document.querySelectorAll('variables-tab tr')]
@@ -614,7 +615,11 @@ class PreviewAuditor {
     }
     this.tab('DATALAYER')?.click();
     await wait(300);
-    const dataLayer = mask((document.querySelector('data-data-layer-tab')?.textContent ?? '').replace(/\s+/g, ' ').trim(), 2500);
+    const raw = (document.querySelector('data-data-layer-tab')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (this.publicId === location.hash.match(/[?&]id=(GTM-[A-Z0-9]+)/)?.[1]) {
+      await rememberShape(this.publicId, event, raw).catch(() => console.warn('Preview evidence unavailable'));
+    }
+    const dataLayer = mask(raw, 2500);
     return { variables, undefinedVariables: undefinedVariables.slice(0, 40), dataLayer };
   }
 

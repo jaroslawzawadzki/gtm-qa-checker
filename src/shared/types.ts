@@ -103,6 +103,7 @@ export interface WorkspaceInfo {
 
 /** Custom template (community gallery or container-local); tags/variables reference it by `id`. */
 export interface GtmTemplate {
+  signal?: string;
   /** Type id used by tags/variables: cvt_<galleryId> or cvt_<containerId>_<templateId>. */
   id: string;
   name: string;

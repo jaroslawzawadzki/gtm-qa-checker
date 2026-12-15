@@ -14,6 +14,7 @@
 //   autoEventFilter as in the Tag Manager API v2, n from 1 within the group; a suggestion names <gruppe>:<n>:<teil>.
 import type { Finding, Severity } from '../qa/rules';
 import type { GtmParameter, Snapshot } from '../shared/types';
+import { vorlagenSignal } from '../hub/ki-einschaetzung.mjs';
 import { bereinigeAufbau, platzhalterKarte, TRIGGER_GRUPPEN, type Aufbau, type PlatzhalterKarte } from '../hub/ki-einschaetzung.mjs';
 
 /** Size limit of the Hub for the request body (200 KB, counted as 200 000 bytes so it holds for either reading). */
@@ -126,6 +127,7 @@ export interface AufbauEingabe {
   snap: Snapshot;
   /** Template names by tag type id (cvt_...). */
   templates: ReadonlyMap<string, string>;
+  templateSignals?: ReadonlyMap<string, string>;
   /** What is really known about the state of the data; unknown is null, never guessed. */
   stand: { version: string | null; arbeitsbereich: string | null; geaendert: number | null };
   /** Visible findings of the fixed rules of this run. */
@@ -140,6 +142,7 @@ export function rohAufbau(e: AufbauEingabe, karte: PlatzhalterKarte, ohnePausier
   const tags = Object.values(e.snap.tags).filter((t) => !(ohnePausierte && t.paused));
   return {
     container: e.container,
+    fast_vorlagen: [...(e.templateSignals ?? [])].filter(([,signal]) => signal.startsWith('fast_')).map(([typ,signal]) => ({typ,signal})),
     // Server containers are recognised by their tag types (sgtm...), not by a name.
     art: Object.values(e.snap.tags).some((t) => t.type.startsWith('sgtm')) ? 'server' : 'web',
     sprache: e.sprache,
@@ -149,6 +152,7 @@ export function rohAufbau(e: AufbauEingabe, karte: PlatzhalterKarte, ohnePausier
       name: setze(t.name),
       typ: t.type,
       vorlage: e.templates.get(t.type) === undefined ? undefined : setze(e.templates.get(t.type)!),
+      vorlagen_signal: t.type === 'html' ? vorlagenSignal(JSON.stringify(t.parameters)) : e.templateSignals?.get(t.type),
       pausiert: t.paused,
       // No consent block read for this tag: no status is sent, the cleaning writes "unbekannt".
       einwilligung: t.consent ? { status: t.consent.status, arten: t.consent.types } : {},

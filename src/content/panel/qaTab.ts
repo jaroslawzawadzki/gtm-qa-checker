@@ -188,6 +188,7 @@ export class QaTab {
       sprache: getLang(),
       snap,
       templates: store.templates,
+      templateSignals: store.templateSignals,
       // Only what is known: the published version of a workspace is not known here, so it stays null.
       stand: {
         version: art === 'version' ? id : null,
@@ -295,8 +296,9 @@ export class QaTab {
       },
       // A trigger: the tags that use it, from the same data; unknown (null) means no tick.
       betroffen: (id) => betroffeneTags(snap, id),
-      // The website check does not measure user data in the data layer yet ([?]): Enhanced Conversions stays by hand.
-      nutzerdaten: null,
+      elementAnlegen: this.shownLint?.vorschlaege?.antwort.ki_element_anlegen === true,
+      ereignisse: ki.zustand.art === 'ergebnis' ? ki.zustand.antwort.quellen.ereignisse_in_datenschicht : undefined,
+      nutzerdaten: ki.zustand.art === 'ergebnis' ? ki.zustand.antwort.quellen.nutzerdaten_in_datenschicht : null,
       // Suggestions with a step this version does not know: shown, locked with one sentence (0.9.3).
       gesperrt: new Map((ki.zustand.art === 'ergebnis' ? ki.zustand.antwort.gesperrt : []).map((g) => [g.kennung, g.schritt])),
     };
@@ -381,6 +383,17 @@ export class QaTab {
     const ws = scope.startsWith('workspace:') ? scope.slice('workspace:'.length) : null;
     // Resolved again right before the write, against the data the extension holds at this moment.
     const snap = this.ctl.store.snapshots.get(scope) ?? ki.eingabe.snap;
+    const elemente = v.schritte.filter(s => s.art === 'trigger_anlegen' || s.art === 'tag_anlegen');
+    if (elemente.length) {
+      const kontext = this.kiKontext();
+      const sperre = this.sperre(k, kontext);
+      if (sperre || !ctx.publicId || ctx.publicId !== ki.bau.aufbau.container || !ctx.accountId || !ctx.containerId || !ws || elemente.length !== v.schritte.length)
+        return {art:'fehler',text:sperre ?? sperrText('kein_arbeitsbereich')};
+      const r = await kiSchrittSenden({type:'ki:elemente',auftrag:{container:ctx.publicId,accountId:ctx.accountId,containerId:ctx.containerId,
+        workspaceId:ws,kennung:v.kennung,schritte:elemente,ereignisse:kontext?.ereignisse ?? []}});
+      if (!r.ok) return r.fertig ? {art:'teilweise',text:r.fertig+'/'+elemente.length+', '+r.why} : {art:'fehler',text:r.why};
+      return {art:'geschrieben'};
+    }
     const anlage = kiAnlage(v);
     const neue = anlage ? [anlage.name] : [];
     const einzel = kiEinzelne(v);

@@ -45,6 +45,7 @@ const KARTEN_BLOCK = 'src/content/panel/kartenBlock.ts';
 const anzeige = (file, from, to = '') => ({ file, from, to, test: 'tests/feld-anzeige.test.mjs' });
 
 export const MUTATIONEN = {
+  'preview-leak': { file: 'src/preview/beleg.ts', from: 'keys: fields.filter(field => names.includes(field))', to: 'keys: names', test: 'tests/preview-beleg.test.mjs' },
   // Check program before any tick on a suggestion of Claude (2026-12-14): one counter-check per rule
   'ki-haken-arbeitsbereich': haken("if (!k.arbeitsbereich) aus.add('kein_arbeitsbereich');"),
   'ki-haken-element': haken("if (!el) aus.add('element_fehlt');"),
@@ -85,8 +86,11 @@ export const MUTATIONEN = {
   'ki-einsch-abdruck-mit-zeit': { file: 'src/llm/aufbau.ts', from: 'stand: { ...aufbau.stand, gelesen: null }', to: 'stand: { ...aufbau.stand }', test: EINSCH_TEST },
   'ki-einsch-immer-gespeichert': { file: 'src/content/kiEinschaetzung.ts', from: 'if (obj(alt) && alt.abdruck === fingerabdruck &&', to: 'if (obj(alt) &&', test: EINSCH_TEST },
   'ki-einsch-nie-gespeichert': { file: 'src/content/kiEinschaetzung.ts', from: 'if (obj(alt) && alt.abdruck === fingerabdruck &&', to: 'if (false &&', test: EINSCH_TEST },
-  'ki-einsch-ohne-pruefung': { file: 'src/content/kiEinschaetzung.ts', from: 'const p = pruefeEinschaetzung(j.einschaetzung, { mitWebsite: !quellen.ohne_website, unbekanntSperren: true });', to: 'const p = { ok: true, wert: j.einschaetzung, grund: "", gesperrt: [] };', test: EINSCH_TEST },
-  'ki-einsch-immer-mit-website': { file: 'src/content/kiEinschaetzung.ts', from: '{ mitWebsite: !quellen.ohne_website, unbekanntSperren: true }', to: '{ mitWebsite: true, unbekanntSperren: true }', test: EINSCH_TEST },
+  'ki-einsch-ohne-pruefung': { file: 'src/content/kiEinschaetzung.ts', from: 'const p = pruefeEinschaetzung(j.einschaetzung, { mitWebsite: !quellen.ohne_website, unbekanntSperren: true, aufbau, ereignisseInDatenschicht: quellen.ereignisse_in_datenschicht, nutzerdatenInDatenschicht: quellen.nutzerdaten_in_datenschicht });', to: 'const p = { ok: true, wert: j.einschaetzung, grund: "", gesperrt: [] };', test: EINSCH_TEST },
+  'ki-einsch-immer-mit-website': { file: 'src/content/kiEinschaetzung.ts', from: 'mitWebsite: !quellen.ohne_website', to: 'mitWebsite: true', test: EINSCH_TEST },
+  'anlage-pause': {file:'src/background/kiElemente.ts',from:'paused:true',to:'paused:false',test:'tests/ki-elemente.test.mjs'},
+  'anlage-gate': {file:'src/background/kiElemente.ts',from:'rechte.ki_element_anlegen !== true',to:'false',test:'tests/ki-elemente.test.mjs'},
+  'anlage-name': {file:'src/background/kiElemente.ts',from:'if ((await liste(art)).some(x => x.name === s.name))',to:'if (false)',test:'tests/ki-elemente.test.mjs'},
   'ki-einsch-ohne-kopplung': { file: 'src/content/kiEinschaetzung.ts', from: "if (!(await u.gekoppelt())) return { art: 'kein', grund: 'nicht_gekoppelt' };", to: '', test: EINSCH_TEST },
   // Loading state (Daniel 15.12.2026): a station that pretends, a usual duration that is guessed, a stored answer that
   // counts as a run, "assess again" that does not ask, a time limit that is missing or says "no connection".

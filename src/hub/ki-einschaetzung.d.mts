@@ -1,5 +1,6 @@
 // Types for src/hub/ki-einschaetzung.mjs (verbatim copy from the Tracking Hub, see scripts/hub-sync.mjs).
 
+export function vorlagenSignal(inhalt: unknown): 'unbekannt' | 'openai_ads' | 'fast_conversion' | 'fast_script';
 export const ELEMENT_ARTEN: readonly ['tag', 'trigger', 'variable'];
 export const BEREICHE: readonly ['fast', 'sst', 'google_ads', 'microsoft_ads', 'openai_ads', 'ga4', 'sonstiges'];
 export const STUFEN: readonly ['kritisch', 'warnung', 'hinweis'];
@@ -168,7 +169,18 @@ export interface KiSchrittAnlegen {
   name: string;
   felder: { feld: string; art: 'auswahl' | 'text' | 'variable'; wert: string }[];
 }
-export type KiSchritt = KiSchrittAendern | KiSchrittAnlegen;
+export interface NeuerTrigger {
+  art: 'trigger_anlegen'; schluessel: string; typ: 'customEvent'; name: string; ereignis: string;
+}
+export interface NeuerTag {
+  art: 'tag_anlegen'; typ: 'gaawe' | 'awct' | 'sp' | 'gclidw'; name: string; ereignis: string | null;
+  ausloeser: { art: 'neu' | 'trigger'; wert: string }; felder: KiSchrittAnlegen['felder']; pausiert: true; beleg: string | null;
+}
+export type NeuesElement = NeuerTrigger | NeuerTag;
+export type KiSchritt = KiSchrittAendern | KiSchrittAnlegen | NeuesElement;
+export function triggerAnlageFehler(s: unknown): string | null;
+export function tagAnlageFormFehler(s: unknown): string | null;
+export function tagAnlageFehler(s: unknown, opt: {aufbau: Aufbau; ereignisseInDatenschicht?: string[]; neueTrigger: Map<string,string>}): string | null;
 
 export interface KiVorschlag {
   kennung: string;
@@ -215,7 +227,7 @@ export interface KiGesperrt {
  */
 export function pruefeEinschaetzung(
   x: unknown,
-  opt?: { mitWebsite?: boolean; nutzerdatenInDatenschicht?: boolean | null; bereich?: string | null; unbekanntSperren?: boolean },
+  opt?: { mitWebsite?: boolean; nutzerdatenInDatenschicht?: boolean | null; bereich?: string | null; unbekanntSperren?: boolean; aufbau?: Aufbau; ereignisseInDatenschicht?: string[] },
 ): { ok: true; wert: Einschaetzung; gesperrt?: KiGesperrt[] } | { ok: false; grund: string };
 
 export function einschaetzungAnweisung(sprache?: string): string;

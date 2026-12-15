@@ -66,6 +66,7 @@ export interface VorschlaegeAntwort {
    * extension_ki_schreiben are on. A Hub without the field (older one) means false.
    */
   ki_schreiben: boolean;
+  ki_element_anlegen?: boolean;
   regelstand: string;
   faelle: Fall[];
   website: Website;
@@ -130,6 +131,7 @@ export function leseAntwort(raw: unknown): VorschlaegeAntwort {
   return {
     schreiben_an: raw.schreiben_an === true,
     ki_schreiben: raw.ki_schreiben === true,
+    ...(raw.ki_element_anlegen === true ? { ki_element_anlegen: true } : {}),
     regelstand: text(raw.regelstand),
     faelle,
     website: { host: textOderNull(w.host), quelle: textOderNull(w.quelle), stufe: zahl(w.stufe), datum: textOderNull(w.datum) },
