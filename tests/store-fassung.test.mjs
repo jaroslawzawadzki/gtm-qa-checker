@@ -12,8 +12,10 @@ import { build } from 'vite';
 const cfg = await import(pathToFileURL(process.env.BUILD_CONFIG ?? resolve('build.config.mjs')).href);
 
 /** Only the write path contains these (service worker: API, token, messages; content: the messages, Yes, ticks). */
-const BACKGROUND = ['tagmanager.googleapis.com/tagmanager/v2/', 'getAuthToken', 'vorschlag:schreiben', 'ki:schreiben', 'kennung_im_protokoll'];
-const CONTENT = ['vorschlag:schreiben', 'ki:schreiben', '"vk-ja"', '"vk-form"', 'vl-haken"', 'vl-umsetzen"', 'ohneReload', 'ki-haken"'];
+const BACKGROUND = ['tagmanager.googleapis.com/tagmanager/v2/', 'getAuthToken', 'vorschlag:schreiben', 'ki:schreiben', 'ki:anlegen', 'ki:vorpruefen', 'kennung_im_protokoll'];
+// Since the cards (15.12.2026) the tick boxes are gone; the steps of a card of Claude go out as ki:vorpruefen, ki:anlegen
+// and ki:schreiben, a rule card through the Yes of its single card (ohneReload).
+const CONTENT = ['vorschlag:schreiben', 'ki:schreiben', 'ki:anlegen', 'ki:vorpruefen', '"vk-ja"', '"vk-form"', 'ohneReload'];
 
 /** Permissions and hosts of 0.8.2 in the Chrome Web Store, plus the write part of 0.9.0. */
 const HOSTS_082 = ['https://tagmanager.google.com/*', 'https://tagassistant.google.com/*', 'https://hub-db.smarketer.de/*'];
@@ -89,6 +91,8 @@ test('store bundles: the write path for rule and Claude suggestions is in them, 
   }
   // The greyed-out boxes of 0.8.3 ("Schreiben kommt mit der nächsten Fassung") are not in 0.9.0.
   assert.equal(store.content.includes('vl-haken-aus'), false, 'store content.js still has the disabled tick box of 0.8.3');
+  // The cards with Accept and the fixed footer are in the store build.
+  for (const s of ['kk-ja', 'kf-umsetzen']) assert.ok(store.content.includes(s), `store content.js misses ${s}`);
 });
 
 test('switch --ohne-schreibteil: no write path in any bundle, manifest without oauth2, identity and the API host', async () => {
@@ -100,5 +104,6 @@ test('switch --ohne-schreibteil: no write path in any bundle, manifest without o
   const ohne = await bundles('store-ohne-schreibteil', false);
   for (const s of BACKGROUND) assert.equal(ohne.background.includes(s), false, `background.js without the write part contains ${s}`);
   for (const s of CONTENT) assert.equal(ohne.content.includes(s), false, `content.js without the write part contains ${s}`);
-  assert.ok(ohne.content.includes('vl-haken-aus'), 'without the write part: the disabled tick box is missing');
+  // Without the write part the card still shows Accept, locked, with the line why (kk-sperre).
+  assert.ok(ohne.content.includes('kk-sperre'), 'without the write part: the line why Accept is locked is missing');
 });

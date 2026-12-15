@@ -4,14 +4,13 @@
 // Writing (Go Daniel 14.12.2026): a footer like the rule list, "Ausgewählte umsetzen (n)" with a confirmation in the
 // panel; the run itself is in panel/qaTab.ts (one write after the other, result per row, one reload at the end).
 import { defineMessages, formatDateTime } from '../../i18n';
-import { BEREICHE, type Bereich, type KiBefund, type KiVorschlag, type KiWert } from '../../hub/ki-einschaetzung.mjs';
+import type { KiWert } from '../../hub/ki-einschaetzung.mjs';
 import { SCHREIBTEIL } from '../../shared/fassung';
 import { erneutSinnvoll, stationen, type KeinGrund, type KiZustand, type Quellen, type Station, type Stationen } from '../kiEinschaetzung';
 import { KI_ZEITLIMIT_MS } from '../../llm/aufbau';
-import type { Grund, Pruefung } from '../kiPruefung';
+import type { Grund } from '../kiPruefung';
 import { betroffenKurz, type BetroffenerTag } from '../kiUmsetzen';
 import { h } from './dom';
-import { hakenAus } from '../vorschlagKarte';
 
 const tki = defineMessages({
   en: {
@@ -76,6 +75,7 @@ const tki = defineMessages({
     b_sst: 'Server-side tracking',
     b_google_ads: 'Google Ads',
     b_microsoft_ads: 'Microsoft Ads',
+    b_openai_ads: 'OpenAI Ads',
     b_ga4: 'GA4',
     b_sonstiges: 'Other',
     vorschlaege: 'Suggestion by Claude ({n})',
@@ -118,6 +118,13 @@ const tki = defineMessages({
     g_betroffene_tags_fehlen: 'it is not known which tags use this trigger',
     g_zu_viele_betroffene_tags: 'more than 100 tags use this trigger; change it in GTM by hand',
     g_schalter_aus: 'switch off',
+    g_anlage_nicht_zuerst: 'a new variable may only be step 1',
+    g_anlage_typ: 'only data layer, constant or user-provided data variables can be created',
+    g_name_praefix: 'the name of the new variable does not follow the naming rule',
+    g_anlage_feld: 'a field of the new variable is not allowed',
+    g_name_vergeben: 'a variable with this name already exists',
+    g_ec_ohne_nutzerdaten: 'the website result shows no user data in the data layer',
+    g_schritt_doppelt: 'two steps change the same field',
     betrifft0: 'affects no tag',
     betrifft1: 'affects 1 tag: {namen}',
     betrifft: 'affects {n} tags: {namen}',
@@ -196,6 +203,7 @@ const tki = defineMessages({
     b_sst: 'Serverseitiges Tracking',
     b_google_ads: 'Google Ads',
     b_microsoft_ads: 'Microsoft Ads',
+    b_openai_ads: 'OpenAI Ads',
     b_ga4: 'GA4',
     b_sonstiges: 'Sonstiges',
     vorschlaege: 'Vorschlag von Claude ({n})',
@@ -238,6 +246,13 @@ const tki = defineMessages({
     g_betroffene_tags_fehlen: 'welche Tags diesen Trigger nutzen, ist nicht bekannt',
     g_zu_viele_betroffene_tags: 'mehr als 100 Tags nutzen diesen Trigger; bitte in GTM von Hand ändern',
     g_schalter_aus: 'Schalter aus',
+    g_anlage_nicht_zuerst: 'eine neue Variable darf nur Schritt 1 sein',
+    g_anlage_typ: 'angelegt werden nur Datenschicht-, Konstanten- und Nutzerdaten-Variablen',
+    g_name_praefix: 'der Name der neuen Variable folgt nicht der Namensregel',
+    g_anlage_feld: 'ein Feld der neuen Variable ist nicht erlaubt',
+    g_name_vergeben: 'eine Variable mit diesem Namen gibt es schon',
+    g_ec_ohne_nutzerdaten: 'das Website-Ergebnis zeigt keine Nutzerdaten in der Datenschicht',
+    g_schritt_doppelt: 'zwei Schritte ändern dasselbe Feld',
     betrifft0: 'betrifft keinen Tag',
     betrifft1: 'betrifft 1 Tag: {namen}',
     betrifft: 'betrifft {n} Tags: {namen}',
@@ -316,6 +331,7 @@ const tki = defineMessages({
     b_sst: 'Śledzenie po stronie serwera',
     b_google_ads: 'Google Ads',
     b_microsoft_ads: 'Microsoft Ads',
+    b_openai_ads: 'OpenAI Ads',
     b_ga4: 'GA4',
     b_sonstiges: 'Inne',
     vorschlaege: 'Propozycja Claude ({n})',
@@ -358,6 +374,13 @@ const tki = defineMessages({
     g_betroffene_tags_fehlen: 'nie wiadomo, które tagi używają tego wyzwalacza',
     g_zu_viele_betroffene_tags: 'ponad 100 tagów używa tego wyzwalacza; zmień go ręcznie w GTM',
     g_schalter_aus: 'przełącznik wyłączony',
+    g_anlage_nicht_zuerst: 'nowa zmienna może być tylko krokiem 1',
+    g_anlage_typ: 'można tworzyć tylko zmienne warstwy danych, stałe i dane użytkownika',
+    g_name_praefix: 'nazwa nowej zmiennej nie jest zgodna z zasadą nazewnictwa',
+    g_anlage_feld: 'pole nowej zmiennej jest niedozwolone',
+    g_name_vergeben: 'zmienna o tej nazwie już istnieje',
+    g_ec_ohne_nutzerdaten: 'wynik strony nie pokazuje danych użytkownika w warstwie danych',
+    g_schritt_doppelt: 'dwa kroki zmieniają to samo pole',
     betrifft0: 'nie dotyczy żadnego tagu',
     betrifft1: 'dotyczy 1 tagu: {namen}',
     betrifft: 'dotyczy tagów ({n}): {namen}',
@@ -392,50 +415,14 @@ export function betroffenText(liste: readonly BetroffenerTag[]): string {
 /** "Rule and Claude contradict each other" (also shown on the row of the rule suggestion). */
 export const regelWiderspruchText = (): string => tki('regelWiderspruch');
 
-const STUFE_KLASSE = { kritisch: 'critical', warnung: 'warning', hinweis: 'info' } as const;
-
 export interface KiBlockDaten {
   zustand: KiZustand;
-  /** The tick decision of the check program for one suggestion. */
-  pruefung: (v: KiVorschlag) => Pruefung;
-  /** Suggestions of Claude (kennung) that a rule suggestion contradicts. */
-  widerspruch: ReadonlySet<string>;
-  /** Name of an element as the extension holds it (never sent anywhere), or null. */
-  name: (art: string, id: string) => string | null;
-  /** A value for display: placeholders of the run back to their ids. */
-  zeige: (wert: string) => string;
-  /** Opens the full list filtered to the element, or null when that is not possible. */
-  oeffne: ((art: string, id: string) => void) | null;
-  /** A trigger suggestion: the tags that use the trigger (real names, only locally), or null when not known. */
-  betroffen: (v: KiVorschlag) => readonly BetroffenerTag[] | null;
-  /** Ticked suggestions (kennung). Nothing is ticked by default. */
-  auswahl: Set<string>;
-  neuZeichnen: () => void;
-  /** "Ausgewählte umsetzen" for the suggestions of Claude. */
-  umsetzen: KiUmsetzenDaten;
   /** Now (ms), for the running time of a loading state. */
   jetzt: number;
   /** "Try again" (neu false) or "assess again" (neu true: past the stored answer). */
   erneut: (neu: boolean) => void;
   /** While suggestions are being written, no new assessment. */
   erneutGesperrt: boolean;
-}
-
-export interface KiUmsetzenDaten {
-  /** Writing suggestions of Claude is on (kiSchreibenAn: Hub switch, fresh answer, OAuth client). */
-  an: boolean;
-  /** Writing is set up in this build (OAuth client id present). */
-  eingerichtet: boolean;
-  /** Ticked rows the check program still allows (kiGewaehlte), in the order shown. */
-  gewaehlt: KiVorschlag[];
-  bestaetigen: boolean;
-  laeuft: boolean;
-  bilanz: string | null;
-  /** Result per suggestion of the last run (null = running). */
-  ergebnisse: ReadonlyMap<string, { ok: boolean; text: string } | null>;
-  fragen: () => void;
-  abbrechen: () => void;
-  ausfuehren: () => void;
 }
 
 const wann = (iso: string | null): string | null => {
@@ -468,147 +455,13 @@ function wertText(w: KiWert<string>, zeige: (s: string) => string): { text: stri
   return { text: zeige(text), beschreibung: w.wert === null || /^\[.*\]$/.test(text) };
 }
 
-function ort(b: KiBefund, d: KiBlockDaten): Node {
-  const w = b.wo;
-  if (w.element_art === 'container' || !w.element_id) return document.createTextNode(tki('ganzerContainer'));
-  const name = d.name(w.element_art, w.element_id);
-  const text = name ?? `${w.element_art} ${w.element_id}`;
-  const id = w.element_id;
-  const el =
-    name !== null && d.oeffne
-      ? h('button', { class: 'link-btn ki-ort', type: 'button', onClick: () => d.oeffne!(w.element_art, id) }, text)
-      : h('span', {}, text);
-  return w.feld ? h('span', {}, el, `, ${tki('feld', { feld: w.feld })}`) : el;
-}
+/** A value of a suggestion as text in the language of the panel ("(empty)", "(code)", placeholders back to ids). */
+export const kiWertAnzeige = (w: KiWert<string>, zeige: (s: string) => string): string => wertText(w, zeige).text;
 
-function befund(b: KiBefund, d: KiBlockDaten): HTMLElement {
-  return h(
-    'details',
-    { class: 'ki-befund' },
-    h(
-      'summary',
-      {},
-      h('span', { class: `sev-dot ${STUFE_KLASSE[b.stufe]}`, 'aria-hidden': 'true' }),
-      h('span', { class: 'sr-only' }, `${tki(`s_${b.stufe}` as const)}: `),
-      h('span', { class: 'ki-was' }, b.was),
-      h('span', { class: 'ki-quelle' }, tki(`q_${b.quelle}` as const)),
-    ),
-    h(
-      'dl',
-      { class: 'ki-zeilen' },
-      h('dt', {}, tki('wo')),
-      h('dd', {}, ort(b, d)),
-      h('dt', {}, tki('warum')),
-      h('dd', {}, b.warum),
-      h('dt', {}, tki('wasTun')),
-      h('dd', {}, b.was_tun),
-    ),
-  );
-}
-
-function vorschlag(v: KiVorschlag, d: KiBlockDaten): HTMLElement {
-  const p = d.pruefung(v);
-  const name = d.name(v.element_art, v.element_id) ?? `${v.element_art} ${v.element_id}`;
-  const alt = wertText(v.alt, d.zeige);
-  const neu = wertText(v.neu, d.zeige);
-  let box: HTMLInputElement | null = null;
-  // Store build without the write part (src/shared/fassung.ts): the tick box is shown, never tickable, with the reason
-  // (Daniel 14.12.2026: "Schreiben kommt mit der nächsten Fassung").
-  if (!SCHREIBTEIL) box = hakenAus(tki('nurLesen'));
-  const ergebnis = d.umsetzen.ergebnisse.get(v.kennung);
-  // A row that was just written, or a run in progress: no new tick.
-  const frei = p.haken && ergebnis?.ok !== true && !d.umsetzen.laeuft;
-  if (SCHREIBTEIL) {
-    box = h('input', {
-      type: 'checkbox',
-      class: 'vl-haken ki-haken',
-      disabled: !frei,
-      'aria-label': tki('waehlen', { name }),
-      onChange: () => {
-        if (box!.checked && frei) d.auswahl.add(v.kennung);
-        else d.auswahl.delete(v.kennung);
-        d.umsetzen.abbrechen();
-      },
-    }) as HTMLInputElement;
-    // Never pre-ticked: only a tick the person set, and only while the check program still allows it.
-    box.checked = frei && d.auswahl.has(v.kennung);
-  }
-  const ergebnisZeile =
-    ergebnis === undefined
-      ? null
-      : ergebnis === null
-        ? h('div', { class: 'vl-ergebnis' }, tki('zeileLaeuft'))
-        : ergebnis.ok
-          ? h('div', { class: 'vl-ergebnis' }, [tki('angelegt'), ergebnis.text].filter(Boolean).join(' '))
-          : h('div', { class: 'vl-ergebnis err' }, ergebnis.text);
-  // A trigger acts on every tag that uses it: which ones stands in the row, before the tick (Daniel 14.12.2026).
-  // Unknown has no line here; the row says why it cannot be ticked (betroffene_tags_fehlen).
-  const betroffen = v.element_art === 'trigger' ? d.betroffen(v) : null;
-  return h(
-    'li',
-    { class: 'vl-zeile' },
-    box,
-    h(
-      'div',
-      { class: 'vl-inhalt' },
-      h('div', { class: 'ki-kopf' }, name, h('span', { class: 'ki-feld' }, ` · ${v.feld}`)),
-      betroffen ? h('div', { class: 'ki-betroffen' }, betroffenText(betroffen)) : null,
-      h(
-        'div',
-        { class: 'vl-wechsel' },
-        h('span', { class: `vl-alt${alt.beschreibung ? ' beschreibung' : ''}` }, alt.text),
-        h('span', { class: 'vl-pfeil', 'aria-hidden': 'true' }, '→'),
-        h('span', { class: `vl-neu${neu.beschreibung ? ' beschreibung' : ''}` }, neu.text),
-      ),
-      h('div', { class: 'ki-grund' }, v.begruendung),
-      p.haken
-        ? null
-        : !SCHREIBTEIL && p.grund === 'schalter_aus'
-          ? h('div', { class: 'ki-braucht' }, tki('nurLesen'))
-          : h('div', { class: 'ki-braucht' }, tki('braucht', { why: grundText(p.grund) })),
-      d.widerspruch.has(v.kennung) ? h('div', { class: 'ki-braucht' }, tki('regelWiderspruch')) : null,
-      ergebnisZeile,
-    ),
-  );
-}
-
-/** Footer of the suggestions of Claude: the button, the confirmation in the panel, or the line why not. */
-function umsetzFuss(e: { vorschlaege: KiVorschlag[] }, d: KiBlockDaten): Node[] {
-  if (!e.vorschlaege.length) return [h('div', { class: 'vl-hinweis small muted' }, tki('keineVorschlaege'))];
-  // Build without the write part: one line that says so, no button.
-  if (!SCHREIBTEIL) return [h('div', { class: 'vl-hinweis small muted' }, tki('nurLesen'))];
-  const u = d.umsetzen;
-  if (!u.an) return [h('div', { class: 'vl-hinweis small muted' }, tki(u.eingerichtet ? 'umsetzenAus' : 'oauth'))];
-  const n = u.gewaehlt.length;
-  if (u.bestaetigen && n > 0 && !u.laeuft) {
-    const ja = h('button', { class: 'btn primary small', type: 'button', onClick: () => u.ausfuehren() }, tki('bestaetigenJa', { n }));
-    // The question replaces the button: the focus goes to its Yes, not to the page body.
-    setTimeout(() => ja.isConnected && ja.focus(), 0);
-    const zeile = (v: KiVorschlag): string => {
-      const name = d.name(v.element_art, v.element_id) ?? `${v.element_art} ${v.element_id}`;
-      const betroffen = v.element_art === 'trigger' ? d.betroffen(v) : null;
-      return `${name} · ${v.feld}: ${wertText(v.alt, d.zeige).text} → ${wertText(v.neu, d.zeige).text}${betroffen ? ` (${betroffenText(betroffen)})` : ''}`;
-    };
-    return [
-      h(
-        'div',
-        { class: 'vl-bestaetigen', role: 'group', 'aria-label': tki('bestaetigenFrage', { n }) },
-        h('div', { class: 'vl-frage' }, tki('bestaetigenFrage', { n })),
-        h('ul', { class: 'vl-liste' }, ...u.gewaehlt.map((v) => h('li', {}, zeile(v)))),
-        h('div', { class: 'small muted' }, tki('bestaetigenHinweis')),
-        h('div', { class: 'vl-knoepfe' }, ja, h('button', { class: 'btn small', type: 'button', onClick: () => u.abbrechen() }, tki('abbrechen'))),
-      ),
-    ];
-  }
-  return [
-    h(
-      'div',
-      { class: 'vl-knoepfe' },
-      h('button', { class: 'btn primary small vl-umsetzen ki-umsetzen', type: 'button', disabled: n === 0 || u.laeuft, onClick: () => u.fragen() }, tki('umsetzen', { n })),
-    ),
-    h('div', { class: 'vl-hinweis small muted', role: 'status' }, u.laeuft ? tki('laeuft') : u.bilanz ?? ''),
-  ];
-}
+/** The reason a card of Claude cannot be accepted, in one sentence part (check program, src/content/kiPruefung.ts). */
+export const sperrText = (g: Grund): string => (!SCHREIBTEIL && g === 'schalter_aus' ? tki('nurLesen') : grundText(g));
+/** Why there is no Accept at all: build without the write part, OAuth client missing, or the Hub switch off. */
+export const ohneSchreibenText = (eingerichtet: boolean): string => (!SCHREIBTEIL ? tki('nurLesen') : tki(eingerichtet ? 'umsetzenAus' : 'oauth'));
 
 /** "{ok} of {n} created in the workspace." in the language of the panel. */
 export const kiBilanzText = (ok: number, n: number): string => tki('bilanz', { ok, n });
@@ -752,7 +605,6 @@ export function kiBlock(d: KiBlockDaten): HTMLElement {
   if (z.art === 'laedt') return ladeAnsicht(z, d, titel);
   if (z.art === 'kein') return keinAnsicht(z, d, titel);
   const e = z.antwort.einschaetzung;
-  const nachBereich = BEREICHE.map((b) => [b, e.befunde.filter((x) => x.bereich === b)] as [Bereich, KiBefund[]]).filter(([, liste]) => liste.length);
   const s = stationen(z);
   return h(
     'section',
@@ -781,28 +633,6 @@ export function kiBlock(d: KiBlockDaten): HTMLElement {
           ),
         )
       : null,
-    h('div', { class: 'ki-gruppe' }, tki('befunde', { n: e.befunde.length })),
-    e.befunde.length
-      ? h('div', { class: 'ki-teil' }, ...nachBereich.flatMap(([b, liste]) => [h('div', { class: 'ki-bereich' }, `${tki(`b_${b}` as const)} (${liste.length})`), ...liste.map((x) => befund(x, d))]))
-      : h('p', { class: 'small muted ki-zustand' }, tki('keineBefunde')),
-    h(
-      'ol',
-      { class: 'top ki-vorschlaege' },
-      h('li', { class: 'vl-kopf' }, h('span', { class: 'vl-titel' }, tki('vorschlaege', { n: e.vorschlaege.length }))),
-      ...e.vorschlaege.map((v) => vorschlag(v, d)),
-      h('li', { class: 'vl-fuss' }, ...umsetzFuss(e, d)),
-    ),
-    e.von_hand.length
-      ? h(
-          'div',
-          { class: 'ki-teil' },
-          h('div', { class: 'ki-gruppe' }, tki('vonHand', { n: e.von_hand.length })),
-          h(
-            'ul',
-            { class: 'ki-liste' },
-            ...e.von_hand.map((x) => h('li', { class: 'ki-karte' }, h('div', {}, x.was), h('div', { class: 'ki-wer' }, `${tki(`o_${x.wo}` as const)} · ${tki(`z_${x.zustaendig}` as const)}`))),
-          ),
-        )
-      : null,
+    // Findings, suggestions and tasks by hand are the cards below the block (kartenBlock.ts): one list, not two.
   );
 }

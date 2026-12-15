@@ -8,8 +8,13 @@
 // Triggers (correction Daniel 14.12.2026): a trigger acts on every tag that uses it. betroffeneTags() says which tags
 // name it as firing or blocking trigger, or null when that cannot be told from the data (then no tick). Unknown and
 // empty are different: an empty list is known ("affects no tag"), null is not.
-import { aufbauName, MUSTER_BEDINGUNG_TEIL, TRIGGER_OPERATOREN, type KiVorschlag, type PlatzhalterKarte } from '../hub/ki-einschaetzung.mjs';
+//
+// Several steps (Daniel 15.12.2026): a step that creates a variable becomes its own order (kiAnlageAuftrag) with the
+// real values for the API; a later step may name that variable as {{Name}} (it is passed in as neue).
+import { aufbauName, MUSTER_BEDINGUNG_TEIL, TRIGGER_OPERATOREN, type KiSchrittAnlegen, type PlatzhalterKarte } from '../hub/ki-einschaetzung.mjs';
+import type { KiAnlageAuftrag } from '../background/kiAnlegen';
 import type { KiSchreibAuftrag } from '../background/kiSchreiben';
+import type { KiEinzel } from './kiPruefung';
 import { istCodeTyp, kiStelle, kiTriggerFeldFehler, kiTyp, kiWert, kiWertPasst, PLATZHALTER_GANZ } from '../shared/kiFeld';
 import type { GtmContext, GtmTrigger, Snapshot } from '../shared/types';
 
@@ -48,20 +53,22 @@ export function betroffenKurz(liste: readonly BetroffenerTag[]): { zeigen: Betro
 }
 
 /** The real {{Name}} for a cleaned {{Name}}: exactly one variable (user-defined or built-in) has this cleaned name. */
-function echteVariable(bezug: string, snap: Snapshot, karte: PlatzhalterKarte): string | null {
+function echteVariable(bezug: string, snap: Snapshot, karte: PlatzhalterKarte, neue: readonly string[] = []): string | null {
   const m = /^\{\{([^{}]+)\}\}$/.exec(bezug);
   if (!m) return null;
   const namen = [...Object.values(snap.variables).map((v) => v.name), ...Object.keys(snap.builtIns ?? {})];
   const treffer = namen.filter((n) => aufbauName(karte.setze(n)) === m[1]);
-  return treffer.length === 1 ? `{{${treffer[0]}}}` : null;
+  // A variable the suggestion creates in step 1 is written with exactly the name it carries (no placeholder in it).
+  const neu = neue.filter((n) => n === m[1]);
+  return treffer.length + neu.length === 1 ? `{{${treffer[0] ?? neu[0]}}}` : null;
 }
 
 /** The real new value, or null when it cannot be resolved without guessing. */
-function neuRohVon(v: KiVorschlag, snap: Snapshot, karte: PlatzhalterKarte): string | null {
+function neuRohVon(v: KiEinzel, snap: Snapshot, karte: PlatzhalterKarte, neue: readonly string[]): string | null {
   const w = v.neu.wert;
   if (v.neu.art === 'leer') return '';
   if (v.neu.art === 'auswahl') return typeof w === 'string' ? w : null;
-  if (v.neu.art === 'variable') return typeof w === 'string' ? echteVariable(w, snap, karte) : null;
+  if (v.neu.art === 'variable') return typeof w === 'string' ? echteVariable(w, snap, karte, neue) : null;
   if (v.neu.art === 'text') {
     if (typeof w !== 'string') return null;
     const t = w.trim();
@@ -73,7 +80,7 @@ function neuRohVon(v: KiVorschlag, snap: Snapshot, karte: PlatzhalterKarte): str
 }
 
 /** Real old value and the type the new value must fit, for a field of a trigger; null = not writable. */
-function triggerStelle(tr: GtmTrigger, v: KiVorschlag): { alt: string; typ: string } | null {
+function triggerStelle(tr: GtmTrigger, v: KiEinzel): { alt: string; typ: string } | null {
   if (kiTriggerFeldFehler(v.feld, v.neu) !== null) return null;
   const b = MUSTER_BEDINGUNG_TEIL.exec(v.feld);
   if (!b) {
@@ -89,7 +96,7 @@ function triggerStelle(tr: GtmTrigger, v: KiVorschlag): { alt: string; typ: stri
 }
 
 /** Can this suggestion be written, and with which real values? Checked against the data the extension holds NOW. */
-export function kiAufloesen(v: KiVorschlag, snap: Snapshot, karte: PlatzhalterKarte): Aufloesung {
+export function kiAufloesen(v: KiEinzel, snap: Snapshot, karte: PlatzhalterKarte, neue: readonly string[] = []): Aufloesung {
   let el: { type: string; name: string } | undefined;
   let stelle: { alt: string; typ: string } | null = null;
   if (v.element_art === 'trigger') {
@@ -103,9 +110,45 @@ export function kiAufloesen(v: KiVorschlag, snap: Snapshot, karte: PlatzhalterKa
     stelle = e && s ? { alt: kiWert(e.parameters, s), typ: kiTyp(e.parameters, s) } : null;
   }
   if (!el || istCodeTyp(el.type) || !stelle) return { ok: false, grund: 'feld_nicht_schreibbar' };
-  const neuRoh = neuRohVon(v, snap, karte);
+  const neuRoh = neuRohVon(v, snap, karte, neue);
   if (neuRoh === null || !kiWertPasst(stelle.typ, v.neu, neuRoh)) return { ok: false, grund: 'wert_nicht_schreibbar' };
   return { ok: true, element: { typ: el.type, name: aufbauName(karte.setze(el.name)) }, altRoh: stelle.alt, neuRoh };
+}
+
+/** Parameter type of a field of a variable to create, as the Tag Manager API v2 has it. */
+const ANLAGE_PARAM_TYP: Record<string, 'integer' | 'boolean' | 'template'> = { dataLayerVersion: 'integer', setDefaultValue: 'boolean' };
+
+/**
+ * The order to create the variable of step 1, or null (ids missing, a value that cannot be resolved without guessing).
+ * The Hub gets the step as Claude wrote it (placeholders); the API gets the real values: a whole placeholder back to
+ * its id, a {{Name}} back to the real variable name. The check program (gruendeAnlage) has run before.
+ */
+export function kiAnlageAuftrag(
+  s: KiSchrittAnlegen,
+  kiKennung: string,
+  ctx: GtmContext,
+  workspaceId: string | null,
+  snap: Snapshot,
+  karte: PlatzhalterKarte,
+): KiAnlageAuftrag | null {
+  if (!ctx.publicId || !ctx.accountId || !ctx.containerId || !workspaceId) return null;
+  const parameter: { type: string; key: string; value: string }[] = [];
+  for (const f of s.felder) {
+    let wert: string | null = f.wert;
+    if (f.art === 'variable') wert = echteVariable(f.wert, snap, karte);
+    else if (f.art === 'text' && PLATZHALTER_GANZ.test(f.wert.trim())) wert = karte.kennt(f.wert.trim()) ? String(karte.zurueck(f.wert.trim())) : null;
+    if (wert === null) return null;
+    parameter.push({ type: ANLAGE_PARAM_TYP[f.feld] ?? 'template', key: f.feld, value: wert });
+  }
+  return {
+    container: ctx.publicId,
+    accountId: ctx.accountId,
+    containerId: ctx.containerId,
+    workspaceId,
+    kiKennung,
+    variable: { typ: s.typ, name: s.name, felder: s.felder.map((f) => ({ ...f })) },
+    api: { name: s.name, type: s.typ, parameter },
+  };
 }
 
 /**
@@ -114,16 +157,17 @@ export function kiAufloesen(v: KiVorschlag, snap: Snapshot, karte: PlatzhalterKa
  * gets the names as in the structure (placeholders).
  */
 export function kiAuftrag(
-  v: KiVorschlag,
+  v: KiEinzel,
   ctx: GtmContext,
   workspaceId: string | null,
   snap: Snapshot,
   karte: PlatzhalterKarte,
   betroffen: readonly BetroffenerTag[] | null = null,
+  neue: readonly string[] = [],
 ): KiSchreibAuftrag | null {
   if (!ctx.publicId || !ctx.accountId || !ctx.containerId || !workspaceId) return null;
   if (v.element_art === 'trigger' && !betroffen) return null;
-  const r = kiAufloesen(v, snap, karte);
+  const r = kiAufloesen(v, snap, karte, neue);
   if (!r.ok) return null;
   return {
     container: ctx.publicId,

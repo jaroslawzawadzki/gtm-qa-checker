@@ -87,18 +87,30 @@ export const eingabe = (opt = {}) => ({
   ],
 });
 
-/** A valid answer of the Hub for the fixture (no website data). */
+/** The nine points of the target state in their fixed order (contract Zielzustand, 15.12.2026). */
+const PUNKTE = ['consent_mode_advanced', 'enhanced_conversions', 'dynamisches_remarketing', 'haupt_conversion', 'ads_funnel', 'ga4_ereignisse', 'fast', 'sst', 'microsoft_openai_ads'];
+const STAND = { ga4_ereignisse: 'nicht_erfuellt', haupt_conversion: 'erfuellt', microsoft_openai_ads: 'trifft_nicht_zu' };
+
+/** A valid answer of the Hub for the fixture (no website data): one suggestion, one task by hand, each its finding. */
 export const antwort = () => ({
   einschaetzung: {
     zusammenfassung: 'Ohne Website-Daten: der Container misst den Kauf.',
+    zielzustand: PUNKTE.map((punkt) => ({ punkt, stand: STAND[punkt] ?? 'unklar', grund: 'Aus dem Container.' })),
     widersprueche: [],
     befunde: [
-      { kennung: 'b1', quelle: 'container', bereich: 'ga4', stufe: 'warnung', was: 'Der Ereignisname ist ein fester Text.', wo: { element_art: 'tag', element_id: '10', feld: 'eventName' }, warum: 'Weil.', was_tun: 'Anpassen.' },
+      { kennung: 'b1', punkt: 'ga4_ereignisse', rolle: 'kern', wirkung: 'mittel', quelle: 'container', bereich: 'ga4', stufe: 'warnung', was: 'Der Ereignisname ist ein fester Text.', wo: { element_art: 'tag', element_id: '10', feld: 'eventName' }, warum: 'Weil.', was_tun: 'Anpassen.' },
+      { kennung: 'b2', punkt: null, rolle: 'optional', wirkung: 'gering', quelle: 'container', bereich: 'sonstiges', stufe: 'hinweis', was: 'Banner pruefen.', wo: { element_art: 'container', element_id: null, feld: null }, warum: 'Weil.', was_tun: 'Pruefen.' },
     ],
     vorschlaege: [
-      { kennung: 'v1', befund: 'b1', element_art: 'tag', element_id: '10', feld: 'eventName', alt: { art: 'auswahl', wert: 'purchase' }, neu: { art: 'auswahl', wert: 'begin_checkout' }, begruendung: 'Darum.' },
+      {
+        kennung: 'v1',
+        befund: 'b1',
+        kurz: 'Ereignisname auf begin_checkout',
+        begruendung: 'Darum.',
+        schritte: [{ art: 'aendern', element_art: 'tag', element_id: '10', feld: 'eventName', alt: { art: 'auswahl', wert: 'purchase' }, neu: { art: 'auswahl', wert: 'begin_checkout' } }],
+      },
     ],
-    von_hand: [{ was: 'Im Cookie-Tool pruefen.', wo: 'cookie_tool', zustaendig: 'kunde', befund: 'b1' }],
+    von_hand: [{ kennung: 'h1', befund: 'b2', was: 'Im Cookie-Tool pruefen.', schritte: ['Cookie-Tool oeffnen.'], wo: 'cookie_tool', zustaendig: 'kunde' }],
   },
   quellen: { container: { version: null, arbeitsbereich: '7', geaendert: null, gelesen: '2026-12-14T09:00:00.000Z' }, website: null, ohne_website: true },
 });

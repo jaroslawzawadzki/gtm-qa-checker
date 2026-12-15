@@ -8,8 +8,9 @@ import type { LlmResponse, RuntimeMsg } from '../shared/messages';
 import { SCHREIBTEIL } from '../shared/fassung';
 import { loadSettings, purgeLegacyAiSettings } from '../shared/storage';
 import type { SchreibErgebnis } from './gtmSchreiben';
+import type { KiAnlegenErgebnis } from './kiAnlegen';
 import type { KiSchreibErgebnis } from './kiSchreiben';
-import { erlaubterAbsender, kiSchreibenAusfuehren, schreibenAusfuehren } from './schreibenChrome';
+import { erlaubterAbsender, kiAnlegenAusfuehren, kiSchreibenAusfuehren, kiVorpruefenAusfuehren, schreibenAusfuehren } from './schreibenChrome';
 import { startTestReload } from './testReload';
 
 /** Set by build.config.mjs: true only in the test build (TESTFASSUNG=1). */
@@ -30,7 +31,7 @@ chrome.action.onClicked.addListener((tab) => {
   });
 });
 
-chrome.runtime.onMessage.addListener((msg: RuntimeMsg, sender, sendResponse: (r: LlmResponse | { ok: true } | SchreibErgebnis | KiSchreibErgebnis | EinschaetzungAntwort) => void) => {
+chrome.runtime.onMessage.addListener((msg: RuntimeMsg, sender, sendResponse: (r: LlmResponse | { ok: true } | SchreibErgebnis | KiSchreibErgebnis | KiAnlegenErgebnis | { grund: string | null } | EinschaetzungAntwort) => void) => {
   if (msg.type === 'ping') {
     sendResponse({ ok: true });
     return false;
@@ -53,6 +54,27 @@ chrome.runtime.onMessage.addListener((msg: RuntimeMsg, sender, sendResponse: (r:
       return false;
     }
     kiSchreibenAusfuehren(msg.auftrag)
+      .then(sendResponse)
+      .catch((e: unknown) => sendResponse({ ok: false, grund: 'fehler', detail: e instanceof Error ? e.message : String(e), geschrieben: false }));
+    return true; // async response
+  }
+  // Several steps: first every old value read (nothing written), then the variable of step 1, then the changes.
+  if (SCHREIBTEIL && msg.type === 'ki:vorpruefen') {
+    if (!erlaubterAbsender(sender)) {
+      sendResponse({ grund: 'absender' });
+      return false;
+    }
+    kiVorpruefenAusfuehren(msg.auftrag)
+      .then((grund) => sendResponse({ grund }))
+      .catch(() => sendResponse({ grund: 'lesen_fehlgeschlagen' }));
+    return true; // async response
+  }
+  if (SCHREIBTEIL && msg.type === 'ki:anlegen') {
+    if (!erlaubterAbsender(sender)) {
+      sendResponse({ ok: false, grund: 'absender', geschrieben: false });
+      return false;
+    }
+    kiAnlegenAusfuehren(msg.auftrag)
       .then(sendResponse)
       .catch((e: unknown) => sendResponse({ ok: false, grund: 'fehler', detail: e instanceof Error ? e.message : String(e), geschrieben: false }));
     return true; // async response

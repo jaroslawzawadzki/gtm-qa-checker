@@ -6,14 +6,15 @@ import { vorschlaegeFrisch } from '../shared/hubSync';
 import { hubDevice } from '../shared/hubSyncInstance';
 import { sha256Hex } from '../shared/vorschlaege';
 import { schreibeVorschlag, type ApiAntwort, type SchreibAuftrag, type SchreibErgebnis } from './gtmSchreiben';
-import { schreibeKiVorschlag, type KiSchreibAuftrag, type KiSchreibErgebnis } from './kiSchreiben';
+import { legeKiVariableAn, type KiAnlageAuftrag, type KiAnlegenErgebnis } from './kiAnlegen';
+import { kiVorpruefen, schreibeKiVorschlag, type KiSchreibAuftrag, type KiSchreibErgebnis } from './kiSchreiben';
 
 /** Only the extension's own content script on Tag Manager may ask for a write. */
 export function erlaubterAbsender(sender: chrome.runtime.MessageSender): boolean {
   return sender.id === chrome.runtime.id && /^https:\/\/tagmanager\.google\.com\//.test(sender.tab?.url ?? sender.url ?? '');
 }
 
-async function http(method: 'GET' | 'PUT', url: string, token: string, body?: unknown): Promise<ApiAntwort> {
+async function http(method: 'GET' | 'PUT' | 'POST', url: string, token: string, body?: unknown): Promise<ApiAntwort> {
   const res = await fetch(url, {
     method,
     headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
@@ -52,6 +53,26 @@ export function kiSchreibenAusfuehren(auftrag: KiSchreibAuftrag): Promise<KiSchr
     http,
     uuid: () => crypto.randomUUID(),
     sha256: sha256Hex,
+  });
+}
+
+/** Read only: does the old value of this step still match the workspace? (kiSchreiben.ts, kiVorpruefen) */
+export function kiVorpruefenAusfuehren(auftrag: KiSchreibAuftrag): Promise<string | null> {
+  return kiVorpruefen(auftrag, { clientId: () => chrome.runtime.getManifest().oauth2?.client_id ?? '', token, http });
+}
+
+/** Step 1 of an accepted suggestion of Claude: one new code-free variable in the workspace (kiAnlegen.ts). */
+export function kiAnlegenAusfuehren(auftrag: KiAnlageAuftrag): Promise<KiAnlegenErgebnis> {
+  return legeKiVariableAn(auftrag, {
+    clientId: () => chrome.runtime.getManifest().oauth2?.client_id ?? '',
+    async hubLesen(container) {
+      if (!(await loadSettings()).hubSync) throw new Error('Hub switch is off');
+      return vorschlaegeFrisch(hubDevice, container);
+    },
+    protokoll: (args) => hubOk('agenten_ki_anlage_protokollieren', args),
+    token,
+    http,
+    uuid: () => crypto.randomUUID(),
   });
 }
 

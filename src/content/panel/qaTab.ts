@@ -10,24 +10,25 @@ import { entityIdKey, entityKey } from '../../qa/suppress';
 import { addFeedback, addSuppression, feldteilungBestaetigen, feldteilungGesehen, removeException } from '../../shared/exceptions';
 import type { EntityKind, ScopeKey } from '../../shared/types';
 import type { Controller } from '../content';
-import { elementLine, fixLine, TOP_N, topFindings } from './compact';
+import { elementLine, fixLine, topFindings } from './compact';
 import { h } from './dom';
 import { t } from './i18n';
 import { etikett, fundDesFalls, kartenReihenfolge, type VorschlagKarte } from '../vorschlagAnzeige';
-import { altIstBeschreibung, altText as vorschlagAltText, artLabel, etikettElement, hakenAus, neuIstBeschreibung, neuText, tk, vorschlagKarte, type KartenAktionen } from '../vorschlagKarte';
-import { gewaehlte, gruppen, setzeUm, waehlbar, type UmsetzErgebnis } from '../vorschlagListe';
+import { etikettText, keinJaText, tk, type KartenAktionen } from '../vorschlagKarte';
 import { lokalerStand } from '../vorschlagStand';
 import { SCHREIBTEIL } from '../../shared/fassung';
 import { defineMessages, getLang } from '../../i18n';
-import { baueAufbau, type AufbauEingabe, type AufbauErgebnis } from '../../llm/aufbau';
+import { abdruck, baueAufbau, type AufbauEingabe, type AufbauErgebnis } from '../../llm/aufbau';
 import type { EinschaetzungAntwort } from '../../llm/providers';
 import type { RuntimeMsg } from '../../shared/messages';
 import { DAUER_SCHLUESSEL, holeEinschaetzung, ueblicheDauer, type KiZustand } from '../kiEinschaetzung';
-import { kiGewaehlte, kiSchreibenAn, pruefeVorschlag, regelWiderspruch, type PruefKontext, type Pruefung } from '../kiPruefung';
-import { betroffeneTags, kiAufloesen, kiAuftrag, type BetroffenerTag } from '../kiUmsetzen';
-import { kiSchreibenSenden, schreibenEingerichtetJetzt } from '../vorschlagAktionen';
-import type { KiVorschlag } from '../../hub/ki-einschaetzung.mjs';
-import { kiBilanzText, kiBlock, regelWiderspruchText, stelleUhr } from './kiBlock';
+import { kiAnlage, kiEinzelne, kiSchreibenAn, pruefeKiVorschlag, regelWiderspruch, type PruefKontext } from '../kiPruefung';
+import { betroffeneTags, kiAnlageAuftrag, kiAufloesen, kiAuftrag } from '../kiUmsetzen';
+import { kiSchrittSenden, schreibenEingerichtetJetzt } from '../vorschlagAktionen';
+import type { AblehnGrund } from '../../hub/ki-einschaetzung.mjs';
+import { kartenAus, KartenWahl, ordne, type Karte, type KarteClaude, type KartenStand } from '../karten';
+import { kiBlock, ohneSchreibenText, regelWiderspruchText, sperrText, stelleUhr } from './kiBlock';
+import { ablehnGrundText, bestaetigenZeilen, kartenBilanzText, kartenFuss, kartenListe, zielzustandKopf, type KartenDaten } from './kartenBlock';
 
 /**
  * Lets the browser paint the state just set before synchronous work starts. A hidden tab does not paint (no
@@ -135,17 +136,6 @@ export class QaTab {
   /** Suggestions of the Hub for this result (cards) and what Yes / No do. */
   private karten: VorschlagKarte[] = [];
   private aktionen: KartenAktionen | null = null;
-  /** The suggestion whose row is open in the short list (default: the first). */
-  private offeneKarte: number | null = null;
-  /** Ticked suggestions of the block "Vorschläge" (nothing ticked by default). */
-  private auswahl = new Set<number>();
-  /** State of "Ausgewählte umsetzen": the question is open, the run, the result per suggestion (null = running). */
-  private umsetzen: { bestaetigen: boolean; laeuft: boolean; bilanz: string | null; ergebnisse: Map<number, UmsetzErgebnis | null> } = {
-    bestaetigen: false,
-    laeuft: false,
-    bilanz: null,
-    ergebnisse: new Map(),
-  };
   /** "Website: host · source" under Check container (filled by the panel). */
   private readonly websiteBox = h('div', { class: 'website-zeile' });
 
@@ -155,27 +145,26 @@ export class QaTab {
    * The assessment of the last Check container: its state, what the payload was built from, and the placeholder map of
    * the run (inside bau, memory only). null = no check yet, or a scope that is not sent (imported file).
    */
-  private ki: { zustand: KiZustand; eingabe: AufbauEingabe; bau: AufbauErgebnis } | null = null;
+  private ki: { zustand: KiZustand; eingabe: AufbauEingabe; bau: AufbauErgebnis; abdruck: string | null } | null = null;
   /** Counts the runs, so an answer that arrives after a newer check is dropped. */
   private kiLauf = 0;
   /** The check result the last assessment was for ("try again", "assess again"). */
   private kiLetzter: LintResult | null = null;
   /** Interval of the running time while a request is out, else null. */
   private kiUhr: number | null = null;
-  /** Ticked suggestions of Claude (kennung). Nothing is ticked by default. */
-  private kiAuswahl = new Set<string>();
-  /** Trigger suggestions (kennung): the tags their row shows, real names (only locally). Missing = not known. */
-  private kiBetroffen = new Map<string, BetroffenerTag[]>();
-  /** State of "Ausgewählte umsetzen" for the suggestions of Claude (same form as the rule list). */
-  private kiUmsetzen: { bestaetigen: boolean; laeuft: boolean; bilanz: string | null; ergebnisse: Map<string, UmsetzErgebnis | null> } = {
-    bestaetigen: false,
-    laeuft: false,
-    bilanz: null,
-    ergebnisse: new Map(),
-  };
+  /**
+   * Cards (Daniel 15.12.2026, part D): one per finding of Claude and one per rule suggestion, in one list below the
+   * block of Claude, and the fixed footer "Umsetzen (n)" at the bottom of the panel. Accepted, ignored, declined and
+   * written per container state.
+   */
+  private readonly kartenBox = h('div', { class: 'karten-box' });
+  private readonly fussBox = h('div', { class: 'karten-fuss' });
+  private readonly wahl = new KartenWahl();
+  private ablehnenOffen: string | null = null;
+  private fuss: { bestaetigen: boolean; laeuft: boolean; bilanz: string | null; geschrieben: boolean } = { bestaetigen: false, laeuft: false, bilanz: null, geschrieben: false };
 
   constructor(private readonly ctl: Controller) {
-    this.element.append(this.runBox, this.summaryBox, this.kiBox, this.more);
+    this.element.append(this.runBox, this.summaryBox, this.kiBox, this.kartenBox, this.more, this.fussBox);
   }
 
   /**
@@ -185,8 +174,6 @@ export class QaTab {
   private async einschaetzung(r: LintResult, neu = false): Promise<void> {
     const lauf = ++this.kiLauf;
     this.kiLetzter = r;
-    this.kiAuswahl.clear();
-    this.kiUmsetzenNeu();
     const { store } = this.ctl;
     const snap = store.snapshots.get(r.scope);
     const [art, id] = r.scope.split(':', 2);
@@ -212,7 +199,14 @@ export class QaTab {
     const bau = baueAufbau(eingabe);
     // The structure is built and cleaned (station "Container"); while the store is looked at nothing is shown, so a
     // stored answer comes at once, without a loading state (Daniel 15.12.2026).
-    this.ki = { zustand: { art: 'still' }, eingabe, bau };
+    this.ki = { zustand: { art: 'still' }, eingabe, bau, abdruck: null };
+    // The container state the cards belong to: accepted, ignored and declined hold for exactly this state.
+    if (bau.status === 'ok') {
+      const a = await abdruck(bau.aufbau).catch(() => null);
+      if (lauf !== this.kiLauf || !this.ki) return;
+      this.ki.abdruck = a;
+      await this.kartenStand(a);
+    }
     this.renderKi();
     const lies = async (k: string): Promise<unknown> => (await chrome.storage.local.get(k))[k];
     // The usual duration from the last real runs; read before the request, unknown (null) when it cannot be read.
@@ -245,12 +239,35 @@ export class QaTab {
       await naechstesBild();
       if (lauf !== this.kiLauf || !this.ki) return;
       const kontext = this.kiKontext();
-      if (kontext) for (const v of zustand.antwort.einschaetzung.vorschlaege) pruefeVorschlag(v, kontext);
+      if (kontext) for (const v of zustand.antwort.einschaetzung.vorschlaege) pruefeKiVorschlag(v, kontext);
     }
     this.ki.zustand = zustand;
     this.renderKi();
-    // The rows of the rule suggestions show where a rule and Claude disagree.
-    if (this.shownLint && this.karten.length) this.renderSummary(this.shownLint);
+  }
+
+  /** Ignored cards are kept per container and state (local only), so they stay hidden after a reload of the same state. */
+  private ignoriertSchluessel(): string | null {
+    const c = this.ctl.store.context.publicId;
+    return c ? `kartenIgnoriert:${c}` : null;
+  }
+
+  private async kartenStand(stand: string | null): Promise<void> {
+    const s = this.ignoriertSchluessel();
+    let ids: string[] = [];
+    if (s && stand) {
+      const x = (await chrome.storage.local.get(s).catch(() => ({}) as Record<string, unknown>))[s] as { abdruck?: unknown; ids?: unknown } | undefined;
+      if (x && x.abdruck === stand && Array.isArray(x.ids)) ids = x.ids.filter((i): i is string => typeof i === 'string');
+    }
+    if (this.wahl.stand(stand, ids)) {
+      this.ablehnenOffen = null;
+      if (!this.fuss.laeuft) this.fuss = { bestaetigen: false, laeuft: false, bilanz: null, geschrieben: false };
+    }
+  }
+
+  private ignoriertMerken(): void {
+    const s = this.ignoriertSchluessel();
+    const stand = this.wahl.aktuellerAbdruck;
+    if (s && stand) void chrome.storage.local.set({ [s]: { abdruck: stand, ids: this.wahl.ignorierte() } }).catch(() => undefined);
   }
 
   /**
@@ -272,59 +289,240 @@ export class QaTab {
       // The answer that loaded the rule suggestions carries ki_schreiben (Hub contract 14.12.2026).
       schreibenAn: kiSchreibenAn(this.shownLint?.vorschlaege, schreibenEingerichtetJetzt()),
       // Resolved against the same data, with the same map: only what the write path can write gets a tick.
-      schreibweg: (v) => {
-        const r = kiAufloesen(v, snap, karte);
+      schreibweg: (v, neue) => {
+        const r = kiAufloesen(v, snap, karte, neue);
         return r.ok ? null : r.grund;
       },
       // A trigger: the tags that use it, from the same data; unknown (null) means no tick.
       betroffen: (id) => betroffeneTags(snap, id),
+      // The website check does not measure user data in the data layer yet ([?]): Enhanced Conversions stays by hand.
+      nutzerdaten: null,
     };
   }
 
-  /** A new assessment: no result rows, no open question (a running write keeps its state). */
-  private kiUmsetzenNeu(): void {
-    if (this.kiUmsetzen.laeuft) return;
-    this.kiUmsetzen = { bestaetigen: false, laeuft: false, bilanz: null, ergebnisse: new Map() };
+  /**
+   * The check program for one card: null = it may be accepted, else the reason in a few words. Runs on every draw, so a
+   * card whose element changed in the meantime loses its Accept.
+   */
+  private sperre(k: Karte, kontext: PruefKontext | null): string | null {
+    if (!SCHREIBTEIL) return ohneSchreibenText(false);
+    if (k.quelle === 'regel') {
+      const eingerichtet = this.aktionen?.schreibenEingerichtet === true;
+      const e = etikett(k.regel, lokalerStand(k.regel.vorschlag.vorschlag_id));
+      return keinJaText(k.regel, eingerichtet) ?? (e === 'vorschlag' ? null : etikettText(e));
+    }
+    if (k.aktion.art !== 'vorschlag') return null;
+    if (!kontext) return sperrText('element_fehlt');
+    const p = pruefeKiVorschlag(k.aktion.v, kontext, k.befund.punkt === 'enhanced_conversions');
+    return p.haken ? null : sperrText(p.grund);
+  }
+
+  /** All cards of this check: rule suggestions always, cards of Claude when an assessment is there. */
+  private kartenAlle(): { kern: Karte[]; rest: Karte[] } {
+    const e = this.ki?.zustand.art === 'ergebnis' ? this.ki.zustand.antwort.einschaetzung : null;
+    const alle = kartenAus(e, this.karten);
+    // A rule suggestion already decided in the Hub or in this tab shows its state instead of the buttons.
+    for (const k of alle) {
+      if (k.quelle !== 'regel' || this.wahl.zustand(k.id).art !== 'offen') continue;
+      const e2 = etikett(k.regel, lokalerStand(k.regel.vorschlag.vorschlag_id));
+      if (e2 === 'angenommen') this.wahl.setze(k.id, { art: 'geschrieben' });
+      else if (e2 === 'abgelehnt') this.wahl.setze(k.id, { art: 'abgelehnt', grund: etikettText(e2) });
+    }
+    return ordne(alle);
+  }
+
+  /** Decline with a reason: a card of Claude goes to the Hub as a learning signal, a rule suggestion as its No. */
+  private async kartenAblehnen(k: Karte, grund: AblehnGrund, text: string): Promise<{ ok: boolean; text: string }> {
+    if (k.quelle === 'regel') {
+      const a = this.aktionen;
+      if (!a) return { ok: false, text: tk('fehler', { why: '?' }) };
+      const frei = text.replace(/\s+/g, ' ').trim().slice(0, 500);
+      const r = await a.nein(k.regel, frei ? `${grund}: ${frei}` : grund);
+      if (r.ok) this.wahl.setze(k.id, { art: 'abgelehnt', grund: ablehnGrundText(grund) });
+      return r;
+    }
+    const r = await this.karteAnHub(k, 'abgelehnt', grund, text);
+    if (!r.queued) return { ok: false, text: r.why ?? '?' };
+    this.wahl.setze(k.id, { art: 'abgelehnt', grund: ablehnGrundText(grund) });
+    return { ok: true, text: '' };
+  }
+
+  /** Decline or Ignore of a card of Claude through the outbox of the Hub (Ignore without a verdict). */
+  private karteAnHub(k: KarteClaude, entscheidung: 'abgelehnt' | 'ignoriert', grund: AblehnGrund | null, text: string | null): Promise<{ queued: boolean; why?: string }> {
+    const c = this.ctl.store.context.publicId ?? '';
+    const stand = this.ki?.abdruck ?? '';
+    const kennung = k.aktion.art === 'vorschlag' ? k.aktion.v.kennung : k.aktion.h.kennung;
+    return hubSync.karteEntscheiden({
+      p_container: c,
+      p_abdruck: stand,
+      p_karte: { befund: k.befund.kennung, aktion: k.aktion.art, ki_kennung: kennung, punkt: k.befund.punkt, was: k.befund.was },
+      p_entscheidung: entscheidung,
+      p_grund: grund,
+      p_text: text,
+    });
   }
 
   /**
-   * After the confirmation: the ticked suggestions of Claude one after the other, each its own write through the
-   * service worker (every bolt there, own Hub protocol). A failure does not stop the rest; the result stands on its
-   * row; the GTM view reloads once at the end.
+   * One accepted card of Claude, all its steps (Daniel 15.12.2026): first every old value is read against the workspace
+   * (nothing written), then the variable of step 1, then the changes one after the other; the first failure stops the
+   * card. Every step has its own Hub protocol; nothing is ever published.
    */
-  private async kiAuswahlUmsetzen(wahl: KiVorschlag[]): Promise<void> {
-    if (!SCHREIBTEIL) return;
+  private async claudeSchreiben(k: KarteClaude): Promise<KartenStand> {
+    // Not in the store build without the write part (constant at build time, the code below leaves the bundle).
+    if (!SCHREIBTEIL) return { art: 'fehler', text: ohneSchreibenText(false) };
     const ki = this.ki;
-    const u = this.kiUmsetzen;
-    if (!ki || ki.bau.status !== 'ok' || u.laeuft || !wahl.length) return;
+    if (k.aktion.art !== 'vorschlag' || !ki || ki.bau.status !== 'ok') return { art: 'fehler', text: '?' };
+    const v = k.aktion.v;
     const karte = ki.bau.karte;
     const ctx = this.ctl.store.context;
     const scope = ki.eingabe.snap.key;
     const ws = scope.startsWith('workspace:') ? scope.slice('workspace:'.length) : null;
-    u.laeuft = true;
-    u.bestaetigen = false;
-    u.bilanz = null;
-    u.ergebnisse = new Map();
-    this.renderKi();
-    const { angelegt } = await setzeUm(
-      wahl,
-      (v) => {
-        // Resolved again right before the write, against the data the extension holds at this moment.
-        const snap = this.ctl.store.snapshots.get(scope) ?? ki.eingabe.snap;
-        // A trigger carries the tags its row showed; the service worker counts them anew before it writes.
-        return kiSchreibenSenden(kiAuftrag(v, ctx, ws, snap, karte, this.kiBetroffen.get(v.kennung) ?? null));
+    // Resolved again right before the write, against the data the extension holds at this moment.
+    const snap = this.ctl.store.snapshots.get(scope) ?? ki.eingabe.snap;
+    const anlage = kiAnlage(v);
+    const neue = anlage ? [anlage.name] : [];
+    const einzel = kiEinzelne(v);
+    // A trigger carries the tags its card shows; the service worker counts them anew before it writes.
+    const auftraege = einzel.map((e) => kiAuftrag(e, ctx, ws, snap, karte, e.element_art === 'trigger' ? betroffeneTags(snap, e.element_id) : null, neue));
+    if (auftraege.some((a) => !a)) return { art: 'fehler', text: sperrText('feld_nicht_schreibbar') };
+    for (const a of auftraege) {
+      const r = await kiSchrittSenden({ type: 'ki:vorpruefen', auftrag: a! });
+      if (!r.ok) return { art: 'fehler', text: r.why };
+    }
+    const gesamt = v.schritte.length;
+    let fertig = 0;
+    if (anlage) {
+      const aa = kiAnlageAuftrag(anlage, `${v.kennung}/1`, ctx, ws, snap, karte);
+      if (!aa) return { art: 'fehler', text: sperrText('anlage_feld') };
+      const r = await kiSchrittSenden({ type: 'ki:anlegen', auftrag: aa });
+      if (!r.ok) return { art: 'fehler', text: r.why };
+      fertig++;
+    }
+    for (const a of auftraege) {
+      const r = await kiSchrittSenden({ type: 'ki:schreiben', auftrag: a! });
+      if (!r.ok) return fertig ? { art: 'teilweise', text: `${fertig}/${gesamt}, ${r.why}` } : { art: 'fehler', text: r.why };
+      fertig++;
+    }
+    return { art: 'geschrieben' };
+  }
+
+  /** After the confirmation: the accepted cards one after the other; a failure does not stop the next card. */
+  private async kartenUmsetzen(karten: Karte[]): Promise<void> {
+    if (!SCHREIBTEIL || this.fuss.laeuft || !karten.length) return;
+    const f = this.fuss;
+    f.laeuft = true;
+    f.bestaetigen = false;
+    f.bilanz = null;
+    this.renderKarten();
+    let ok = 0;
+    for (const k of karten) {
+      this.wahl.setze(k.id, { art: 'laeuft' });
+      this.renderKarten();
+      let s: KartenStand;
+      if (k.quelle === 'regel') {
+        const r = this.aktionen ? await this.aktionen.ja(k.regel, { ohneReload: true }) : { ok: false, text: '?' };
+        s = r.ok ? { art: 'geschrieben' } : { art: 'fehler', text: r.text };
+      } else s = await this.claudeSchreiben(k);
+      this.wahl.setze(k.id, s);
+      if (s.art === 'geschrieben') ok++;
+      this.renderKarten();
+    }
+    f.laeuft = false;
+    f.bilanz = kartenBilanzText(ok, karten.length);
+    // GTM shows the new state only after a reload: offered in the footer, so the cards keep "changed" until then.
+    f.geschrieben = f.geschrieben || ok > 0;
+    this.renderKarten();
+  }
+
+  /** The cards and the fixed footer. Drawn after every change of a card, of the assessment and of the rule suggestions. */
+  private renderKarten(): void {
+    const ki = this.ki;
+    const e = ki?.zustand.art === 'ergebnis' ? ki.zustand.antwort.einschaetzung : null;
+    const { kern, rest } = this.kartenAlle();
+    if (!kern.length && !rest.length && !e) {
+      this.kartenBox.replaceChildren();
+      this.fussBox.replaceChildren();
+      return;
+    }
+    const kontext = e ? this.kiKontext() : null;
+    const snap = ki ? (this.ctl.store.snapshots.get(ki.eingabe.snap.key) ?? ki.eingabe.snap) : null;
+    const element = (art: string, id: string) =>
+      !snap ? undefined : art === 'tag' ? snap.tags[id] : art === 'trigger' ? snap.triggers[id] : art === 'variable' ? snap.variables[id] : undefined;
+    const karte = ki?.bau.status === 'ok' ? ki.bau.karte : null;
+    const widerspruch = this.kiWiderspruch();
+    const sperren = new Map<string, string | null>();
+    const sperre = (k: Karte): string | null => {
+      if (!sperren.has(k.id)) sperren.set(k.id, this.sperre(k, kontext));
+      return sperren.get(k.id)!;
+    };
+    const d: KartenDaten = {
+      kern,
+      rest,
+      wahl: this.wahl,
+      sperre,
+      schreiben: { an: SCHREIBTEIL, ohneText: SCHREIBTEIL ? null : ohneSchreibenText(false) },
+      name: (art, id) => element(art, id)?.name ?? null,
+      zeige: (wert) => (karte ? String(karte.zurueck(wert)) : wert),
+      oeffne: (art, id) => {
+        const el = element(art, id);
+        if (!el || !this.shownLint) return;
+        this.entityFilter = { kind: el.kind, name: el.name, related: [] };
+        this.more.open = true;
+        this.renderResult(this.shownLint);
+        this.revealMore();
       },
-      (v, e) => {
-        u.ergebnisse.set(v.kennung, e);
-        if (e?.ok) this.kiAuswahl.delete(v.kennung);
-        this.renderKi();
+      betroffen: (k, i) => {
+        const s = k.aktion.art === 'vorschlag' ? k.aktion.v.schritte[i] : undefined;
+        return s && s.art === 'aendern' && s.element_art === 'trigger' && snap ? betroffeneTags(snap, s.element_id) : null;
       },
+      widerspruch: (k) =>
+        (k.quelle === 'claude' && k.aktion.art === 'vorschlag' && widerspruch.ki.has(k.aktion.v.kennung)) ||
+        (k.quelle === 'regel' && widerspruch.regel.has(k.regel.vorschlag.vorschlag_id))
+          ? regelWiderspruchText()
+          : null,
+      akzeptieren: (k) => {
+        this.wahl.vormerken(k.id, sperre(k) === null && !this.fuss.laeuft);
+        this.fuss.bestaetigen = false;
+      },
+      zuruecknehmen: (k) => {
+        this.wahl.zuruecknehmen(k.id);
+        this.fuss.bestaetigen = false;
+      },
+      ablehnen: (k, grund, text) => this.kartenAblehnen(k, grund, text),
+      ignorieren: (k) => {
+        this.wahl.ignorieren(k.id);
+        this.ignoriertMerken();
+        // Ignore is no verdict: it goes to the Hub without a reason, only for a card of Claude.
+        if (k.quelle === 'claude') void this.karteAnHub(k, 'ignoriert', null, null);
+      },
+      ablehnenOffen: this.ablehnenOffen,
+      setzeAblehnenOffen: (id) => (this.ablehnenOffen = id),
+      neuZeichnen: () => this.renderKarten(),
+    };
+    this.kartenBox.replaceChildren(...(e ? [zielzustandKopf(e.zielzustand)] : []), kartenListe(d));
+    const reihe = [...kern, ...rest];
+    const wahl = this.wahl.zuSchreiben(reihe, (k) => sperre(k) === null);
+    const ignoriert = reihe.filter((k) => this.wahl.istIgnoriert(k.id)).length;
+    const f = this.fuss;
+    this.fussBox.replaceChildren(
+      kartenFuss({
+        wahl,
+        ignoriert,
+        bestaetigen: f.bestaetigen,
+        laeuft: f.laeuft,
+        bilanz: f.bilanz,
+        liste: (k) => bestaetigenZeilen(k, d),
+        fragen: () => ((f.bestaetigen = true), this.renderKarten()),
+        abbrechen: () => ((f.bestaetigen = false), this.renderKarten()),
+        ausfuehren: () => void this.kartenUmsetzen(wahl),
+        einblenden: () => {
+          this.wahl.einblenden();
+          this.ignoriertMerken();
+          this.renderKarten();
+        },
+        neuLaden: f.geschrieben ? () => (this.aktionen?.neuLaden ? this.aktionen.neuLaden() : location.reload()) : null,
+      }),
     );
-    u.laeuft = false;
-    u.bilanz = kiBilanzText(angelegt, wahl.length);
-    this.renderKi();
-    // GTM shows the new state only after a reload; one reload for the whole list.
-    if (angelegt > 0) setTimeout(() => location.reload(), 2500);
   }
 
   /** Rule suggestions and suggestions of Claude for the same field with a different new value. */
@@ -353,276 +551,33 @@ export class QaTab {
   private renderKi(): void {
     const ki = this.ki;
     this.kiUhrStellen();
-    if (!ki) {
-      this.kiBox.replaceChildren();
-      return;
-    }
-    const kontext = ki.zustand.art === 'ergebnis' ? this.kiKontext() : null;
-    const snap = this.ctl.store.snapshots.get(ki.eingabe.snap.key) ?? ki.eingabe.snap;
-    const element = (art: string, id: string) => (art === 'tag' ? snap.tags[id] : art === 'trigger' ? snap.triggers[id] : art === 'variable' ? snap.variables[id] : undefined);
-    const karte = ki.bau.status === 'ok' ? ki.bau.karte : null;
-    // No structure to compare against: nothing can be ticked, and the row says the element is not there.
-    const pruefung = (v: KiVorschlag): Pruefung => (kontext ? pruefeVorschlag(v, kontext) : { haken: false, grund: 'element_fehlt', gruende: ['element_fehlt'] });
-    const vorschlaege = ki.zustand.art === 'ergebnis' ? ki.zustand.antwort.einschaetzung.vorschlaege : [];
-    const u = this.kiUmsetzen;
-    // The tags each trigger row shows now; the write order carries exactly this list (kiAuswahlUmsetzen).
-    this.kiBetroffen = new Map();
-    for (const v of vorschlaege) {
-      if (v.element_art !== 'trigger') continue;
-      const liste = betroffeneTags(snap, v.element_id);
-      if (liste) this.kiBetroffen.set(v.kennung, liste);
-    }
-    const gewaehlt = kiGewaehlte(vorschlaege, this.kiAuswahl, (v) => (u.ergebnisse.get(v.kennung)?.ok === true ? { haken: false, grund: 'alt_passt_nicht', gruende: ['alt_passt_nicht'] } : pruefung(v)));
     this.kiBox.replaceChildren(
-      kiBlock({
-        zustand: ki.zustand,
-        pruefung,
-        widerspruch: this.kiWiderspruch().ki,
-        name: (art, id) => element(art, id)?.name ?? null,
-        zeige: (wert) => (karte ? String(karte.zurueck(wert)) : wert),
-        oeffne: (art, id) => {
-          const e = element(art, id);
-          if (!e || !this.shownLint) return;
-          this.entityFilter = { kind: e.kind, name: e.name, related: [] };
-          this.more.open = true;
-          this.renderResult(this.shownLint);
-          this.revealMore();
-        },
-        betroffen: (v) => this.kiBetroffen.get(v.kennung) ?? null,
-        auswahl: this.kiAuswahl,
-        neuZeichnen: () => this.renderKi(),
-        jetzt: Date.now(),
-        erneut: (neu) => {
-          if (this.kiLetzter && !this.kiUmsetzen.laeuft) void this.einschaetzung(this.kiLetzter, neu);
-        },
-        erneutGesperrt: u.laeuft,
-        umsetzen: {
-          an: kontext?.schreibenAn === true,
-          eingerichtet: schreibenEingerichtetJetzt(),
-          gewaehlt,
-          bestaetigen: u.bestaetigen,
-          laeuft: u.laeuft,
-          bilanz: u.bilanz,
-          ergebnisse: u.ergebnisse,
-          fragen: () => {
-            u.bestaetigen = true;
-            this.renderKi();
-          },
-          abbrechen: () => {
-            u.bestaetigen = false;
-            this.renderKi();
-          },
-          ausfuehren: () => void this.kiAuswahlUmsetzen(gewaehlt),
-        },
-      }),
+      ...(ki
+        ? [
+            kiBlock({
+              zustand: ki.zustand,
+              jetzt: Date.now(),
+              erneut: (neu) => {
+                if (this.kiLetzter && !this.fuss.laeuft) void this.einschaetzung(this.kiLetzter, neu);
+              },
+              erneutGesperrt: this.fuss.laeuft,
+            }),
+          ]
+        : []),
     );
+    this.renderKarten();
   }
 
-  /** New suggestion cards (or none). The short list shows them first, after the mockup of 2026-12-11. */
+  /** New rule suggestions (or none): they are cards in the same list as the findings of Claude. */
   setVorschlaege(karten: VorschlagKarte[], aktionen: KartenAktionen | null): void {
-    this.karten = karten;
+    this.karten = kartenReihenfolge(karten, lokalerStand);
     this.aktionen = aktionen;
-    if (!karten.some((k) => k.vorschlag.vorschlag_id === this.offeneKarte)) this.offeneKarte = null;
-    // A tick never outlives its suggestion (other container, other workspace, new answer of the Hub).
-    const da = new Set(karten.map((k) => k.vorschlag.vorschlag_id));
-    for (const id of [...this.auswahl]) if (!da.has(id)) this.auswahl.delete(id);
     if (this.shownLint) this.renderSummary(this.shownLint);
+    this.renderKarten();
   }
 
   setWebsite(node: Node | null): void {
     this.websiteBox.replaceChildren(...(node ? [node] : []));
-  }
-
-  /**
-   * Short list with suggestions: one row per card (element and state label), the open one as a compact card with
-   * old -> new, Ja / Nein and "am Feld zeigen"; then findings without a card, at most TOP_N rows together.
-   */
-  private kartenZeilen(r: LintResult): { zeilen: Node[]; ohneKarte: Finding[] } {
-    // Block "Vorschläge" (Daniel 2026-12-14): every suggestion, grouped by change kind, a tick box per change.
-    const sortiert = kartenReihenfolge(this.karten, lokalerStand);
-    const offen = this.offeneKarte ?? sortiert[0]?.vorschlag.vorschlag_id ?? null;
-    const eingerichtet = this.aktionen?.schreibenEingerichtet === true;
-    const haken = (k: VorschlagKarte): HTMLElement | null => {
-      // Store build without the write part (src/shared/fassung.ts): the box is shown, never tickable, with the reason.
-      if (!SCHREIBTEIL) return hakenAus(tk('nurLesen'));
-      const id = k.vorschlag.vorschlag_id;
-      const frei = waehlbar(k, lokalerStand(id), eingerichtet) && !this.umsetzen.laeuft;
-      const box = h('input', {
-        type: 'checkbox',
-        class: 'vl-haken',
-        disabled: !frei,
-        'aria-label': tq('waehlen', { name: k.vorschlag.element.name || k.vorschlag.element.id }),
-        onChange: () => {
-          if (box.checked) this.auswahl.add(id);
-          else this.auswahl.delete(id);
-          this.umsetzen.bestaetigen = false;
-          this.renderSummary(r);
-        },
-      }) as HTMLInputElement;
-      box.checked = frei && this.auswahl.has(id);
-      return box;
-    };
-    const ergebnisZeile = (k: VorschlagKarte): HTMLElement | null => {
-      const e = this.umsetzen.ergebnisse.get(k.vorschlag.vorschlag_id);
-      if (e === undefined) return null;
-      if (e === null) return h('div', { class: 'vl-ergebnis' }, tk('laeuft'));
-      return e.ok ? null : h('div', { class: 'vl-ergebnis err' }, e.text || tk('fehler', { why: tk('unbekannt') }));
-    };
-    // Where a suggestion of Claude names another new value for the same field, both rows say so (display only).
-    const widerspruch = this.kiWiderspruch().regel;
-    const widerspruchZeile = (k: VorschlagKarte): HTMLElement | null =>
-      widerspruch.has(k.vorschlag.vorschlag_id) ? h('div', { class: 'ki-braucht' }, regelWiderspruchText()) : null;
-    const zeile = (k: VorschlagKarte): HTMLElement => {
-      if (k.vorschlag.vorschlag_id === offen && this.aktionen)
-        return h('li', { class: 'vl-zeile' }, haken(k), h('div', { class: 'vl-inhalt' }, vorschlagKarte(k, this.aktionen, 'kompakt'), ergebnisZeile(k), widerspruchZeile(k)));
-      const alt = vorschlagAltText(k);
-      const neu = neuText(k);
-      return h(
-        'li',
-        { class: 'vl-zeile' },
-        haken(k),
-        h(
-          'div',
-          { class: 'vl-inhalt' },
-          this.kartenReihe(k, r),
-          h(
-            'div',
-            { class: 'vl-wechsel' },
-            h('span', { class: `vl-alt${altIstBeschreibung(k) ? ' beschreibung' : ''}` }, alt),
-            h('span', { class: 'vl-pfeil', 'aria-hidden': 'true' }, '→'),
-            h('span', { class: `vl-neu${neuIstBeschreibung(k, neu) ? ' beschreibung' : ''}` }, neu),
-          ),
-          ergebnisZeile(k),
-          widerspruchZeile(k),
-        ),
-      );
-    };
-    const gr = gruppen(sortiert);
-    const zeilen: Node[] = [
-      h('li', { class: 'vl-kopf' }, h('span', { class: 'vl-titel' }, tq('vorschlaege', { n: sortiert.length }))),
-      ...gr.flatMap((g) => [h('li', { class: 'vl-gruppe' }, `${artLabel(g.art)} (${g.karten.length})`), ...g.karten.map(zeile)]),
-      h('li', { class: 'vl-fuss' }, ...this.umsetzFuss(r, sortiert, eingerichtet)),
-    ];
-    const mitKarte = new Set(this.karten.map((k) => fundDesFalls(k.fall, r.findings)).filter((f): f is Finding => !!f));
-    const ohneKarte = topFindings(r.findings.filter((f) => !mitKarte.has(f))).top.slice(0, Math.max(0, TOP_N - sortiert.length));
-    return { zeilen, ohneKarte };
-  }
-
-  /** Button "Ausgewählte umsetzen (n)", the confirmation in the panel, and the result of the last run. */
-  private umsetzFuss(r: LintResult, sortiert: VorschlagKarte[], eingerichtet: boolean): Node[] {
-    // Store build without the write part: no button, one line that says so.
-    if (!SCHREIBTEIL) return [h('div', { class: 'vl-hinweis small muted' }, tk('nurLesen'))];
-    const u = this.umsetzen;
-    const wahl = gewaehlte(sortiert, this.auswahl, lokalerStand, eingerichtet);
-    const n = wahl.length;
-    const moeglich = sortiert.filter((k) => waehlbar(k, lokalerStand(k.vorschlag.vorschlag_id), eingerichtet));
-    const nodes: Node[] = [];
-    if (u.bestaetigen && n > 0 && !u.laeuft) {
-      const ja = h('button', { class: 'btn primary small', type: 'button', onClick: () => void this.setzeAuswahlUm(r, wahl) }, tq('bestaetigenJa', { n }));
-      nodes.push(
-        h(
-          'div',
-          { class: 'vl-bestaetigen', role: 'group', 'aria-label': tq('bestaetigenFrage', { n }) },
-          h('div', { class: 'vl-frage' }, tq('bestaetigenFrage', { n })),
-          h('ul', { class: 'vl-liste' }, ...wahl.map((k) => h('li', {}, `${k.vorschlag.element.name || k.vorschlag.element.id}: ${vorschlagAltText(k)} → ${neuText(k)}`))),
-          h('div', { class: 'small muted' }, tq('bestaetigenHinweis')),
-          h(
-            'div',
-            { class: 'vl-knoepfe' },
-            ja,
-            h('button', { class: 'btn small', type: 'button', onClick: () => ((u.bestaetigen = false), this.renderSummary(r)) }, tq('abbrechen')),
-          ),
-        ),
-      );
-      // The question replaces the button: the focus goes to its Yes, not to the page body.
-      setTimeout(() => ja.isConnected && ja.focus(), 0);
-      return nodes;
-    }
-    const knopf = h(
-      'button',
-      {
-        class: 'btn primary small vl-umsetzen',
-        type: 'button',
-        disabled: n === 0 || u.laeuft,
-        onClick: () => ((u.bestaetigen = true), this.renderSummary(r)),
-      },
-      tq('umsetzen', { n }),
-    );
-    const alle = moeglich.length > 1 && !u.laeuft
-      ? h(
-          'button',
-          {
-            class: 'link-btn',
-            type: 'button',
-            onClick: () => {
-              if (n === moeglich.length) this.auswahl.clear();
-              else for (const k of moeglich) this.auswahl.add(k.vorschlag.vorschlag_id);
-              this.renderSummary(r);
-            },
-          },
-          n === moeglich.length ? tq('keine') : tq('alle_waehlen'),
-        )
-      : null;
-    nodes.push(h('div', { class: 'vl-knoepfe' }, knopf, alle));
-    const hinweis = u.laeuft ? tq('laeuft') : u.bilanz ?? (!this.aktionen ? null : !eingerichtet ? tk('oauth') : moeglich.length === 0 ? tq('nichtsWaehlbar') : null);
-    nodes.push(h('div', { class: 'vl-hinweis small muted', role: 'status' }, hinweis ?? ''));
-    return nodes;
-  }
-
-  /** After the confirmation: one write after the other through the Yes action of the single card. */
-  private async setzeAuswahlUm(r: LintResult, wahl: VorschlagKarte[]): Promise<void> {
-    // Not in the store build without the write part (constant at build time, the code below leaves the bundle).
-    if (!SCHREIBTEIL) return;
-    const a = this.aktionen;
-    const u = this.umsetzen;
-    if (!a || u.laeuft || !wahl.length) return;
-    u.laeuft = true;
-    u.bestaetigen = false;
-    u.bilanz = null;
-    u.ergebnisse = new Map();
-    this.renderSummary(r);
-    const { angelegt } = await setzeUm(
-      wahl,
-      (k) => a.ja(k, { ohneReload: true }),
-      (k, e) => {
-        u.ergebnisse.set(k.vorschlag.vorschlag_id, e);
-        if (e?.ok) this.auswahl.delete(k.vorschlag.vorschlag_id);
-        if (this.shownLint) this.renderSummary(this.shownLint);
-      },
-    );
-    u.laeuft = false;
-    u.bilanz = tq('bilanz', { ok: angelegt, n: wahl.length });
-    if (this.shownLint) this.renderSummary(this.shownLint);
-    // GTM shows the new state only after a reload; one reload for the whole list.
-    if (angelegt > 0) a.neuLaden?.();
-  }
-
-  /** The closed row of one suggestion: element and state label; a click opens its compact card. */
-  private kartenReihe(k: VorschlagKarte, r: LintResult): HTMLElement {
-    return (
-        h(
-          'button',
-          {
-            class: `top-item ${k.stufe} vk-reihe`,
-            title: [k.vorschlag.element.name, k.vorschlag.titel || k.vorschlag.text].filter(Boolean).join('\n'),
-            onClick: () => {
-              this.offeneKarte = k.vorschlag.vorschlag_id;
-              this.renderSummary(r);
-              // The row was replaced by its open card: the focus moves to that card, not to the page body.
-              this.summaryBox.querySelector<HTMLElement>(`.vk.kompakt[data-vorschlag="${k.vorschlag.vorschlag_id}"]`)?.focus();
-            },
-          },
-          // Stage: the coloured dot before the name (no side stripe, Daniel 2026-12-11) and the word for screen readers.
-          h(
-            'span',
-            { class: 'top-what' },
-            h('span', { class: `sev-dot ${k.stufe}`, 'aria-hidden': 'true' }),
-            h('span', { class: 'sr-only' }, `${severityBadge(k.stufe)}: `),
-            h('span', { class: 'top-el' }, k.vorschlag.element.name || k.vorschlag.element.id),
-          ),
-          etikettElement(etikett(k, lokalerStand(k.vorschlag.vorschlag_id))),
-        )
-    );
   }
 
   /** Opened from a marker in GTM's Tags/Triggers/Variables list: full list open, filtered to the element. */
@@ -658,8 +613,10 @@ export class QaTab {
   private kiVergessen(): void {
     this.kiLauf++;
     this.ki = null;
-    this.kiAuswahl.clear();
-    this.kiUmsetzenNeu();
+    // Another container: no card state of the old one carries over (a running write keeps its footer until done).
+    this.wahl.stand(`leer:${this.kiLauf}`);
+    this.ablehnenOffen = null;
+    if (!this.fuss.laeuft) this.fuss = { bestaetigen: false, laeuft: false, bilanz: null, geschrieben: false };
     this.renderKi();
   }
 
@@ -685,20 +642,20 @@ export class QaTab {
       this.summaryBox.replaceChildren(h('p', { class: 'small muted empty-line' }, t('notCheckedYet')));
       return;
     }
-    const { top: topAlle, rest } = topFindings(r.findings);
-    const mitKarten = this.karten.length ? this.kartenZeilen(r) : null;
-    const top = mitKarten ? mitKarten.ohneKarte : topAlle;
+    // The rule suggestions are cards below (one list with the findings of Claude): their findings leave the short list.
+    const mitKarte = new Set(this.karten.map((k) => fundDesFalls(k.fall, r.findings)).filter((f): f is Finding => !!f));
+    const { top, rest } = topFindings(r.findings.filter((f) => !mitKarte.has(f)));
+    const mitKarten = this.karten.length > 0;
     // With suggestions the mockup of 2026-12-11 names the full list "All n findings".
     this.moreLabel.textContent = mitKarten ? tq('alle', { n: r.findings.length }) : rest > 0 ? `${t('showMore')} (+${rest})` : t('showMore');
     const number = (sev: Severity) =>
       h('div', { class: `num-tile ${sev}`, title: severityLabel(sev) }, h('span', { class: 'count' }, r.counts[sev]), h('span', { class: 'label' }, severityLabel(sev)));
     this.summaryBox.replaceChildren(
       h('div', { class: 'numbers', title: t('qaResult', { scope: r.scopeLabel }) }, number('critical'), number('warning'), number('info')),
-      r.findings.length || mitKarten?.zeilen.length
+      top.length
         ? h(
             'ol',
             { class: 'top' },
-            ...(mitKarten?.zeilen ?? []),
             ...top.map((f) => {
               const fix = fixLine(f);
               const el = elementLine(f);
@@ -734,7 +691,10 @@ export class QaTab {
               );
             }),
           )
-        : h('p', { class: 'small muted empty-line' }, t('qaNoFindings')),
+        : // Every finding has its card below: no "no findings" line here.
+          mitKarte.size
+          ? document.createTextNode('')
+          : h('p', { class: 'small muted empty-line' }, t('qaNoFindings')),
     );
   }
 

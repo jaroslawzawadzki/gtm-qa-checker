@@ -15,6 +15,7 @@
 // kept in chrome.storage.local, i.e. it stays in the profile until the link is ended in the Hub. That is intended:
 // link once per profile (decision Daniel, 2026-12-03).
 import { abdrueckeAus, markierungsKennung, meldung, regelSchluessel, type HubMarkierung, type HubMeldung } from '../hub/markierungen.mjs';
+import { ABLEHN_GRUENDE } from '../hub/ki-einschaetzung.mjs';
 import type { LintResult } from '../qa/linter';
 import type { EntityRef, Finding } from '../qa/rules';
 import { leseAntwort, LEERE_ANTWORT, type VorschlaegeAntwort } from './vorschlaege';
@@ -56,12 +57,30 @@ export interface HubZaehlung {
 export type OutboxEntry =
   | { art?: 'markierung'; meldung: HubMeldung; createdAt: number; lastError?: string }
   | { art: 'zaehlung'; zaehlung: HubZaehlung; createdAt: number; lastError?: string }
-  | { art: 'entscheidung'; entscheidung: HubEntscheidung; createdAt: number; lastError?: string };
+  | { art: 'entscheidung'; entscheidung: HubEntscheidung; createdAt: number; lastError?: string }
+  | { art: 'karte'; karte: HubKarteEntscheidung; createdAt: number; lastError?: string };
 type MarkEntry = Extract<OutboxEntry, { meldung: HubMeldung }>;
 type DecisionEntry = Extract<OutboxEntry, { art: 'entscheidung' }>;
+type CardEntry = Extract<OutboxEntry, { art: 'karte' }>;
 const isCount = (e: OutboxEntry): e is Extract<OutboxEntry, { art: 'zaehlung' }> => e.art === 'zaehlung';
 const isDecision = (e: OutboxEntry): e is DecisionEntry => e.art === 'entscheidung' && !!(e as DecisionEntry).entscheidung;
-const isMark = (e: OutboxEntry): e is MarkEntry => !isCount(e) && !!(e as MarkEntry).meldung;
+const isCard = (e: OutboxEntry): e is CardEntry => e.art === 'karte' && !!(e as CardEntry).karte;
+const isMark = (e: OutboxEntry): e is MarkEntry => !isCount(e) && !isCard(e) && !!(e as MarkEntry).meldung;
+
+/**
+ * Arguments of agenten_ki_karte_entscheiden (Hub contract 15.12.2026; the device transport adds p_kennwort). Decline
+ * carries one of the four reasons and an optional text; Ignore carries neither (no verdict). Idempotent by p_kennung.
+ */
+export interface HubKarteEntscheidung {
+  p_kennung: string;
+  p_container: string;
+  /** sha256 hex of the container state the card was shown for. */
+  p_abdruck: string;
+  p_karte: { befund: string; aktion: 'vorschlag' | 'von_hand'; ki_kennung: string; punkt: string | null; was: string };
+  p_entscheidung: 'abgelehnt' | 'ignoriert';
+  p_grund: string | null;
+  p_text: string | null;
+}
 
 /** Arguments of agenten_vorschlag_entscheiden (the device transport adds p_kennwort). Idempotent by p_kennung. */
 export interface HubEntscheidung {
@@ -117,7 +136,7 @@ export function befundZaehlung(findings: readonly Finding[]): ZaehlungEintrag[] 
 /** The Hub's answer when counting is switched off there (setting extension_zaehlung, or markings off). */
 const isCountOff = (e: unknown): boolean => e instanceof HubError && e.code === '55000';
 const entryId = (e: OutboxEntry): string =>
-  isCount(e) ? `z:${e.zaehlung.p_lauf_id}` : isDecision(e) ? `e:${e.entscheidung.p_kennung}` : `m:${(e as MarkEntry).meldung.p_markierung_id}`;
+  isCount(e) ? `z:${e.zaehlung.p_lauf_id}` : isDecision(e) ? `e:${e.entscheidung.p_kennung}` : isCard(e) ? `k:${e.karte.p_kennung}` : `m:${(e as MarkEntry).meldung.p_markierung_id}`;
 
 /** Keeps the newest MAX_COUNTS counts; markings and the order of the outbox stay as they are. */
 function limitCounts(entries: OutboxEntry[]): OutboxEntry[] {
@@ -262,6 +281,24 @@ export class HubSync {
   }
 
   /**
+   * Decline (with one of the four reasons, optional text) or Ignore (no reason, no text) of a card of Claude, through
+   * the outbox like a decision: one id each, handed in later without a connection, never twice. Never throws.
+   */
+  async karteEntscheiden(input: Omit<HubKarteEntscheidung, 'p_kennung'>): Promise<{ queued: boolean; sent: boolean; why?: string }> {
+    if (!(await this.o.enabled())) return { queued: false, sent: false, why: 'off' };
+    if (!/^GTM-[A-Z0-9]+$/.test(input.p_container) || !/^[0-9a-f]{64}$/.test(input.p_abdruck)) return { queued: false, sent: false, why: 'no container state' };
+    if (input.p_entscheidung === 'abgelehnt' && !(ABLEHN_GRUENDE as readonly string[]).includes(input.p_grund ?? '')) return { queued: false, sent: false, why: 'no reason' };
+    const karte: HubKarteEntscheidung =
+      input.p_entscheidung === 'ignoriert'
+        ? { ...input, p_grund: null, p_text: null, p_kennung: this.uuid() }
+        : { ...input, p_text: (input.p_text ?? '').replace(/\s+/g, ' ').trim().slice(0, 500) || null, p_kennung: this.uuid() };
+    const entry: OutboxEntry = { art: 'karte', karte, createdAt: this.now() };
+    await this.o.store.set(OUTBOX, [...(await this.outbox()), entry]);
+    const r = await this.flush();
+    return { queued: true, sent: this.delivered.has(entryId(entry)), why: r.lastError };
+  }
+
+  /**
    * The Hub's suggestions for a container (with the markings, read first then show). With a connection fresh from the
    * Hub and remembered; without, the last known answer with fresh = false (then there is no Yes button anywhere).
    * Decisions still in the outbox count already: such a suggestion is no longer "offen" here.
@@ -312,10 +349,11 @@ export class HubSync {
         left.push(entry);
         continue;
       }
-      if (!isCount(entry) && !isMark(entry) && !isDecision(entry)) continue; // unreadable entry: nothing to send
+      if (!isCount(entry) && !isMark(entry) && !isDecision(entry) && !isCard(entry)) continue; // unreadable entry: nothing to send
       try {
         if (isCount(entry)) await this.o.transport.rpc('agenten_befunde_zaehlen', entry.zaehlung as unknown as Record<string, unknown>);
         else if (isDecision(entry)) await this.o.transport.rpc('agenten_vorschlag_entscheiden', entry.entscheidung as unknown as Record<string, unknown>);
+        else if (isCard(entry)) await this.o.transport.rpc('agenten_ki_karte_entscheiden', entry.karte as unknown as Record<string, unknown>);
         else await this.o.transport.rpc('agenten_markierung_melden', entry.meldung as unknown as Record<string, unknown>);
         sent++;
         this.delivered.add(entryId(entry));
@@ -439,6 +477,9 @@ const DEVICE_FUNCTION: Record<string, string> = {
   // Suggestions of Claude written into the workspace (Hub contract 14.12.2026, src/background/kiSchreiben.ts).
   agenten_ki_aenderung_protokollieren: 'agenten_geraet_ki_aenderung_protokollieren',
   agenten_ki_vorschlag_entscheiden: 'agenten_geraet_ki_vorschlag_entscheiden',
+  // Zielzustand (Hub contract 15.12.2026): a created variable, and Decline with reason / Ignore of a card.
+  agenten_ki_anlage_protokollieren: 'agenten_geraet_ki_anlage_protokollieren',
+  agenten_ki_karte_entscheiden: 'agenten_geraet_ki_karte_entscheiden',
   agenten_website_melden: 'agenten_geraet_website_melden',
   agenten_einzeltest_anfordern: 'agenten_geraet_einzeltest_anfordern',
   agenten_einzeltest_lesen: 'agenten_geraet_einzeltest_lesen',

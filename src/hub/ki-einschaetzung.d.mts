@@ -1,7 +1,7 @@
 // Types for src/hub/ki-einschaetzung.mjs (verbatim copy from the Tracking Hub, see scripts/hub-sync.mjs).
 
 export const ELEMENT_ARTEN: readonly ['tag', 'trigger', 'variable'];
-export const BEREICHE: readonly ['fast', 'sst', 'google_ads', 'microsoft_ads', 'ga4', 'sonstiges'];
+export const BEREICHE: readonly ['fast', 'sst', 'google_ads', 'microsoft_ads', 'openai_ads', 'ga4', 'sonstiges'];
 export const STUFEN: readonly ['kritisch', 'warnung', 'hinweis'];
 export const NEU_ARTEN: readonly ['auswahl', 'variable', 'text', 'leer'];
 export const QUELLEN: readonly ['container', 'website', 'beide'];
@@ -116,8 +116,30 @@ export interface KiWert<A extends string = WertArt> {
   wert: string | null;
 }
 
+// --- Target state (Daniel 15.12.2026, contract "Zielzustand") ------------------------------------------------------
+export const ZIELZUSTAND_VERSION: string;
+export const ZIELZUSTAND_PUNKTE: readonly ['consent_mode_advanced', 'enhanced_conversions', 'dynamisches_remarketing', 'haupt_conversion', 'ads_funnel', 'ga4_ereignisse', 'fast', 'sst', 'microsoft_openai_ads'];
+export const STAENDE: readonly ['erfuellt', 'nicht_erfuellt', 'trifft_nicht_zu', 'unklar'];
+export const ROLLEN: readonly ['kern', 'optional', 'aufraeumen'];
+export const WIRKUNGEN: readonly ['hoch', 'mittel', 'gering'];
+export const ANLAGE_TYPEN: readonly ['v', 'c', 'awec'];
+export const ABLEHN_GRUENDE: readonly ['fachlich_falsch', 'bereits_bekannt', 'wird_behoben', 'nicht_wichtig'];
+export type Punkt = (typeof ZIELZUSTAND_PUNKTE)[number];
+export type PunktStand = (typeof STAENDE)[number];
+export type Rolle = (typeof ROLLEN)[number];
+export type Wirkung = (typeof WIRKUNGEN)[number];
+export type AnlageTyp = (typeof ANLAGE_TYPEN)[number];
+export type AblehnGrund = (typeof ABLEHN_GRUENDE)[number];
+
+/** Is this variable to create allowed (type, prefix, fields, value forms, never code)? The reason, or null. */
+export function anlageFehler(variable: unknown): string | null;
+
 export interface KiBefund {
   kennung: string;
+  /** The point of the target state, or null (optional providers, cleanup). */
+  punkt: Punkt | null;
+  rolle: Rolle;
+  wirkung: Wirkung;
   quelle: Quelle;
   bereich: Bereich;
   stufe: Stufe;
@@ -127,23 +149,49 @@ export interface KiBefund {
   was_tun: string;
 }
 
-export interface KiVorschlag {
-  kennung: string;
-  befund: string | null;
+/** One change of a field at an existing element (the suggestion of 14.12., now one step). */
+export interface KiAenderung {
   element_art: ElementArt;
   element_id: string;
   feld: string;
   alt: KiWert;
   neu: KiWert<NeuArt>;
+}
+export interface KiSchrittAendern extends KiAenderung {
+  art: 'aendern';
+}
+export interface KiSchrittAnlegen {
+  art: 'variable_anlegen';
+  typ: AnlageTyp;
+  name: string;
+  felder: { feld: string; art: 'auswahl' | 'text' | 'variable'; wert: string }[];
+}
+export type KiSchritt = KiSchrittAendern | KiSchrittAnlegen;
+
+export interface KiVorschlag {
+  kennung: string;
+  befund: string;
+  kurz: string;
   begruendung: string;
+  schritte: KiSchritt[];
+}
+
+export interface KiVonHand {
+  kennung: string;
+  befund: string;
+  was: string;
+  schritte: string[];
+  wo: VonHandOrt;
+  zustaendig: Zustaendig;
 }
 
 export interface Einschaetzung {
   zusammenfassung: string;
+  zielzustand: { punkt: Punkt; stand: PunktStand; grund: string }[];
   widersprueche: { was: string; container: string; website: string }[];
   befunde: KiBefund[];
   vorschlaege: KiVorschlag[];
-  von_hand: { was: string; wo: VonHandOrt; zustaendig: Zustaendig; befund: string | null }[];
+  von_hand: KiVonHand[];
 }
 
 /** Checks an answer against the fixed form: a copy with the known fields only, or the reason it is discarded. */

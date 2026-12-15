@@ -76,9 +76,14 @@ export type RuntimeMsg = { type: 'panel:toggle' } | { type: 'ping' } | { type: '
   /** Yes on a Hub suggestion: one field at one tag in the workspace (src/background/gtmSchreiben.ts). */
   | { type: 'vorschlag:schreiben'; auftrag: SchreibAuftrag }
   /** A ticked and confirmed suggestion of Claude: one field at one tag or variable (src/background/kiSchreiben.ts). */
-  | { type: 'ki:schreiben'; auftrag: KiSchreibAuftrag };
+  | { type: 'ki:schreiben'; auftrag: KiSchreibAuftrag }
+  /** Read only before the first write of a suggestion with several steps: old value of one step still matches. */
+  | { type: 'ki:vorpruefen'; auftrag: KiSchreibAuftrag }
+  /** Step 1 of an accepted suggestion: one new code-free variable in the workspace (src/background/kiAnlegen.ts). */
+  | { type: 'ki:anlegen'; auftrag: KiAnlageAuftrag };
 
 import type { SchreibAuftrag } from '../background/gtmSchreiben';
+import type { KiAnlageAuftrag } from '../background/kiAnlegen';
 import type { KiSchreibAuftrag } from '../background/kiSchreiben';
 
 export type LlmResponse = { ok: true; text: string; model: string } | { ok: false; error: string };

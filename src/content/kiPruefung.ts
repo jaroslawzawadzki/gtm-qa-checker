@@ -16,13 +16,22 @@
 // uniqueTriggerId) decides which forms are allowed at all. And a
 // trigger acts on every tag that uses it: a tick only when the list of those tags is known (PruefKontext.betroffen,
 // reason betroffene_tags_fehlen). An empty list is known; a list nobody can tell is not.
+//
+// Several steps (Daniel 15.12.2026, Zielzustand): a suggestion is a list of steps, at most one variable_anlegen and then
+// only as step 1, then changes of fields. Every change step runs through the check above on its own (KiEinzel, kennung
+// <v>/<n>); a {{Name}} of the variable the suggestion creates counts as existing for the later steps. The variable to
+// create runs through the Hub's anlageFehler (type, prefix, fields, never code) and must not exist yet. The suggestion
+// can be accepted only when every step holds; the reason is the one of the first step that fails.
 import {
+  anlageFehler,
   klassifiziere,
   MUSTER_BEDINGUNG_TEIL,
   NEU_ARTEN,
   type Aufbau,
   type AufbauFeld,
   type AufbauTrigger,
+  type KiAenderung,
+  type KiSchrittAnlegen,
   type KiVorschlag,
   type Klasse,
 } from '../hub/ki-einschaetzung.mjs';
@@ -39,17 +48,42 @@ export function kiSchreibenAn(lese: { antwort: VorschlaegeAntwort; fresh: boolea
   return eingerichtet === true && lese?.fresh === true && lese.antwort.ki_schreiben === true;
 }
 
+/** One change step of a suggestion of Claude, with its own kennung <suggestion>/<step from 1> (Hub protocol). */
+export type KiEinzel = KiAenderung & { kennung: string };
+
+/** The change steps of a suggestion, each with its kennung; the step number counts every step (also the creation). */
+export function kiEinzelne(v: KiVorschlag): KiEinzel[] {
+  const aus: KiEinzel[] = [];
+  v.schritte.forEach((s, i) => {
+    if (s.art === 'aendern') aus.push({ kennung: `${v.kennung}/${i + 1}`, element_art: s.element_art, element_id: s.element_id, feld: s.feld, alt: s.alt, neu: s.neu });
+  });
+  return aus;
+}
+
+/** The variable a suggestion creates (step 1), or null. */
+export function kiAnlage(v: KiVorschlag): KiSchrittAnlegen | null {
+  const s = v.schritte.find((x) => x.art === 'variable_anlegen');
+  return s && s.art === 'variable_anlegen' ? s : null;
+}
+
 /**
  * The suggestions to write after the confirmation, in the order shown: only rows the person ticked AND the check
  * program still allows. Nothing counts that was not ticked by hand (nothing is pre-ticked).
  */
-export function kiGewaehlte(vorschlaege: readonly KiVorschlag[], auswahl: ReadonlySet<string>, pruefung: (v: KiVorschlag) => Pruefung): KiVorschlag[] {
+export function kiGewaehlte<T extends { kennung: string }>(vorschlaege: readonly T[], auswahl: ReadonlySet<string>, pruefung: (v: T) => Pruefung): T[] {
   return vorschlaege.filter((v) => auswahl.has(v.kennung) && pruefung(v).haken === true);
 }
 
 /** Why a suggestion cannot be ticked, most specific first (the order of this list is the order shown). */
 export const GRUENDE = [
   'kein_arbeitsbereich',
+  'anlage_nicht_zuerst',
+  'anlage_typ',
+  'name_praefix',
+  'anlage_feld',
+  'name_vergeben',
+  'ec_ohne_nutzerdaten',
+  'schritt_doppelt',
   'element_fehlt',
   'html_tag',
   'js_variable',
@@ -88,7 +122,14 @@ export interface PruefKontext {
    * Can the write path write this field with this value (src/content/kiUmsetzen.ts, kiAufloesen)? null = yes, else the
    * reason. Missing: nothing can be written.
    */
-  schreibweg?: (v: KiVorschlag) => 'feld_nicht_schreibbar' | 'wert_nicht_schreibbar' | null;
+  schreibweg?: (v: KiEinzel, neue: readonly string[]) => 'feld_nicht_schreibbar' | 'wert_nicht_schreibbar' | null;
+  /**
+   * The website result shows user data in the data layer (Enhanced Conversions may be a suggestion). The Hub does not
+   * measure it today: null, so a user-provided-data variable or a suggestion for Enhanced Conversions gets no Accept.
+   */
+  nutzerdaten?: boolean | null;
+  /** Names of the variables the suggestion creates in an earlier step: a {{Name}} of these counts as existing. */
+  neueVariablen?: readonly string[];
   /**
    * The tags that use a trigger (src/content/kiUmsetzen.ts, betroffeneTags), or null when that is not known. Missing:
    * not known for any trigger, so no trigger suggestion gets a tick.
@@ -146,12 +187,12 @@ export function feldJetzt(felder: readonly AufbauFeld[], form: string): Klasse |
 
 /** Does this {{Name}} exist exactly once in the container (user-defined, or a built-in that is switched on)? */
 function variableDa(k: PruefKontext, bezug: string): boolean {
-  const namen = [...k.aufbau.variablen.map((v) => v.name), ...(k.eingebautBekannt ? k.aufbau.eingebaut : [])];
+  const namen = [...k.aufbau.variablen.map((v) => v.name), ...(k.eingebautBekannt ? k.aufbau.eingebaut : []), ...(k.neueVariablen ?? [])];
   return namen.filter((n) => `{{${n}}}` === bezug).length === 1;
 }
 
-/** Every reason this suggestion cannot be ticked, in the order of GRUENDE. Empty = it can. */
-export function gruendeVon(v: KiVorschlag, k: PruefKontext): Grund[] {
+/** Every reason this change step cannot be ticked, in the order of GRUENDE. Empty = it can. */
+export function gruendeVon(v: KiEinzel, k: PruefKontext): Grund[] {
   const aus = new Set<Grund>();
   const teile = feldTeile(v.feld);
   // The data must be a workspace: a version cannot be changed.
@@ -197,7 +238,7 @@ export function gruendeVon(v: KiVorschlag, k: PruefKontext): Grund[] {
   else if (v.element_art === 'trigger' && k.betroffen!(v.element_id)!.length > KI_BETROFFEN_MAX) aus.add('zu_viele_betroffene_tags');
   // (g) only when everything above holds: can the write path write this field and value at all?
   if (aus.size === 0) {
-    const s = k.schreibweg ? k.schreibweg(v) : 'feld_nicht_schreibbar';
+    const s = k.schreibweg ? k.schreibweg(v, k.neueVariablen ?? []) : 'feld_nicht_schreibbar';
     if (s) aus.add(s);
   }
   // (f) the AI write switch of the Hub
@@ -205,10 +246,69 @@ export function gruendeVon(v: KiVorschlag, k: PruefKontext): Grund[] {
   return GRUENDE.filter((g) => aus.has(g));
 }
 
-/** May this suggestion be ticked? No: with the first (most specific) reason and the whole list. */
-export function pruefeVorschlag(v: KiVorschlag, k: PruefKontext): Pruefung {
+/** May this change step be ticked? No: with the first (most specific) reason and the whole list. */
+export function pruefeVorschlag(v: KiEinzel, k: PruefKontext): Pruefung {
   const gruende = gruendeVon(v, k);
   return gruende.length ? { haken: false, grund: gruende[0], gruende } : { haken: true };
+}
+
+/** The reason code at the front of the Hub's anlageFehler text (anlage_typ, name_praefix, anlage_feld). */
+function anlageGrund(text: string): Grund {
+  const code = text.split(':')[0];
+  return code === 'anlage_typ' || code === 'name_praefix' ? code : 'anlage_feld';
+}
+
+/** Every reason the variable to create cannot be accepted, in the order of GRUENDE. */
+export function gruendeAnlage(s: KiSchrittAnlegen, schritt: number, k: PruefKontext): Grund[] {
+  const aus = new Set<Grund>();
+  if (!k.arbeitsbereich) aus.add('kein_arbeitsbereich');
+  if (schritt !== 0) aus.add('anlage_nicht_zuerst');
+  const f = anlageFehler({ typ: s.typ, name: s.name, felder: s.felder });
+  if (f) aus.add(anlageGrund(f));
+  // The name is free: no variable and no built-in of the container has it (same cleaned form as the structure).
+  if (k.aufbau.variablen.some((v) => v.name === s.name) || k.aufbau.eingebaut.includes(s.name)) aus.add('name_vergeben');
+  // A placeholder in the name cannot be put back safely: the name is written as it stands.
+  if (/(Property|Ads-Konto|Kennung) [A-Z]{1,2}/.test(s.name)) aus.add('name_praefix');
+  // A text value is either a whole known placeholder or contains none.
+  for (const x of s.felder) {
+    if (x.art === 'text' && /(Property|Ads-Konto|Kennung) [A-Z]{1,2}/.test(x.wert) && !(PLATZHALTER.test(x.wert.trim()) && k.kennt(x.wert.trim()))) aus.add('anlage_feld');
+    if (x.art === 'variable' && !variableDa(k, x.wert)) aus.add('anlage_feld');
+  }
+  // User-provided data (Enhanced Conversions) only when the website result shows user data in the data layer.
+  if (s.typ === 'awec' && k.nutzerdaten !== true) aus.add('ec_ohne_nutzerdaten');
+  if (!k.schreibenAn) aus.add('schalter_aus');
+  return GRUENDE.filter((g) => aus.has(g));
+}
+
+/** The check of a whole suggestion: the first step that fails, with its number (from 1) and its reasons. */
+export type VorschlagPruefung = { haken: true } | { haken: false; grund: Grund; gruende: Grund[]; schritt: number };
+
+/**
+ * May this suggestion (all its steps) be accepted? Every step must hold; the reason is the one of the first step that
+ * fails. ec: the suggestion belongs to the point Enhanced Conversions (needs user data in the data layer).
+ */
+export function pruefeKiVorschlag(v: KiVorschlag, k: PruefKontext, ec = false): VorschlagPruefung {
+  const nein = (gruende: Grund[], schritt: number): VorschlagPruefung => ({ haken: false, grund: gruende[0], gruende, schritt });
+  if (!v.schritte.length) return nein(['feld_fehlt'], 1);
+  if (ec && k.nutzerdaten !== true) return nein(['ec_ohne_nutzerdaten', ...(k.schreibenAn ? [] : (['schalter_aus'] as Grund[]))], 1);
+  const neue: string[] = [];
+  const gesehen = new Set<string>();
+  for (const [i, s] of v.schritte.entries()) {
+    if (s.art === 'variable_anlegen') {
+      if (neue.length) return nein(['anlage_nicht_zuerst'], i + 1);
+      const g = gruendeAnlage(s, i, k);
+      if (g.length) return nein(g, i + 1);
+      neue.push(s.name);
+      continue;
+    }
+    // Two steps on the same field of the same element: the second old value would not be the workspace's.
+    const ort = `${s.element_art}/${s.element_id}/${s.feld}`;
+    if (gesehen.has(ort)) return nein(['schritt_doppelt'], i + 1);
+    gesehen.add(ort);
+    const g = gruendeVon({ kennung: `${v.kennung}/${i + 1}`, element_art: s.element_art, element_id: s.element_id, feld: s.feld, alt: s.alt, neu: s.neu }, { ...k, neueVariablen: neue });
+    if (g.length) return nein(g, i + 1);
+  }
+  return { haken: true };
 }
 
 /** The new value of a rule suggestion (T1, T3) in the form of this module, or null (T2 and others: not comparable). */
@@ -231,10 +331,13 @@ export function regelWiderspruch(ki: readonly KiVorschlag[], karten: readonly Vo
     const neu = regelNeu(k, setze);
     if (!neu) continue;
     for (const v of ki) {
-      if (v.element_art !== k.vorschlag.element.art || v.element_id !== k.vorschlag.element.id || v.feld !== k.vorschlag.feld) continue;
-      if (v.neu.art === neu.art && v.neu.wert === (neu.wert ?? null)) continue;
-      aus.ki.add(v.kennung);
-      aus.regel.add(k.vorschlag.vorschlag_id);
+      for (const s of v.schritte) {
+        if (s.art !== 'aendern') continue;
+        if (s.element_art !== k.vorschlag.element.art || s.element_id !== k.vorschlag.element.id || s.feld !== k.vorschlag.feld) continue;
+        if (s.neu.art === neu.art && s.neu.wert === (neu.wert ?? null)) continue;
+        aus.ki.add(v.kennung);
+        aus.regel.add(k.vorschlag.vorschlag_id);
+      }
     }
   }
   return aus;

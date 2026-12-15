@@ -155,10 +155,12 @@ test('the most specific reason is shown first; the switch comes last', () => {
 test('rule and Claude disagree: same element and field, different new value', () => {
   const karte = (id, art, feld, neu, element = '10') => ({ vorschlag: { vorschlag_id: id, art, element: { art: 'tag', id: element, name: 'x', typ: 'gaawe' }, feld, neu } });
   const setze = (s) => bau.karte.setze(s);
+  // A suggestion of Claude is a list of steps (15.12.2026); each change step is compared with the rule suggestions.
+  const vorschlag = (e) => ({ kennung: e.kennung, befund: 'b1', kurz: 'k', begruendung: 'b', schritte: [{ art: 'aendern', element_art: e.element_art, element_id: e.element_id, feld: e.feld, alt: e.alt, neu: e.neu }] });
   const ki = [
-    v({ kennung: 'v1', feld: 'orderId', element_id: '12', neu: { art: 'variable', wert: '{{DLV - currency}}' } }),
-    v({ kennung: 'v2', feld: 'eventSettingsTable:currency', neu: { art: 'leer', wert: null } }),
-    v({ kennung: 'v3', feld: 'eventName', neu: { art: 'leer', wert: null } }),
+    vorschlag(v({ kennung: 'v1', feld: 'orderId', element_id: '12', neu: { art: 'variable', wert: '{{DLV - currency}}' } })),
+    vorschlag(v({ kennung: 'v2', feld: 'eventSettingsTable:currency', neu: { art: 'leer', wert: null } })),
+    vorschlag(v({ kennung: 'v3', feld: 'eventName', neu: { art: 'leer', wert: null } })),
   ];
   const karten = [
     karte(1, 'T3', 'orderId', { wert: '{{CONST - GA4 id}}' }, '12'), // other variable than v1: disagree

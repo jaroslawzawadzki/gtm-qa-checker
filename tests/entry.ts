@@ -44,6 +44,13 @@ export { kiAufloesen, kiAuftrag, betroffeneTags, betroffenKurz, MAX_NAMEN } from
 export { betroffenText } from '../src/content/panel/kiBlock';
 export { triggerFeldFehler, TRIGGER_OPERATOREN } from '../src/hub/ki-einschaetzung.mjs';
 export { kiSchreibenSenden } from '../src/content/vorschlagAktionen';
+// Zielzustand (Daniel 15.12.2026): cards, the check of a whole suggestion, creating a variable, Decline and Ignore.
+export { kartenAus, ordne, zielzustandZahl, offenePunkte, KartenWahl, karteIdClaude, karteIdRegel } from '../src/content/karten';
+export { pruefeKiVorschlag, gruendeAnlage, kiEinzelne, kiAnlage } from '../src/content/kiPruefung';
+export { legeKiVariableAn, kiAnlageRiegel, kiVariablenPfad, variablenNamen, ANLAGE_PARAMETER_TYP } from '../src/background/kiAnlegen';
+export { kiVorpruefen } from '../src/background/kiSchreiben';
+export { kiAnlageAuftrag } from '../src/content/kiUmsetzen';
+export { kiSchrittSenden } from '../src/content/vorschlagAktionen';
 export { tabNachTaste, tabStop } from '../src/content/panel/tabTasten';
 export { breiteBegrenzt, breiteMax, breiteNachTaste, breiteAusZeiger, BREITE_STANDARD } from '../src/content/panel/breite';
 export { nachErweiterungsNeuladen } from '../src/content/testReload';

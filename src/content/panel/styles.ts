@@ -489,6 +489,102 @@ ol.top.ki-vorschlaege { margin-top: 12px; }
 .sev-dot.critical { background: var(--crit-line); }
 .sev-dot.warning { background: var(--warn-line); }
 .sev-dot.info { background: var(--info-line); }
+/* Cards (2026-12-15, Zielzustand): one card per finding. Line 1 finding, line 2 suggestion or steps or by hand,
+   line 3 Accept / Decline / Ignore. Severity is a drawn shape plus a word for screen readers, never colour alone. */
+.kz { margin-top: 10px; }
+details.kz-mehr { padding: 0; border: none; background: transparent; }
+details.kz-mehr > summary { display: flex; align-items: center; gap: 6px; list-style: none; font-size: 13px; font-weight: 700; color: var(--text); }
+details.kz-mehr > summary::-webkit-details-marker { display: none; }
+details.kz-mehr > summary::after { content: '\\25B8'; font-size: 11px; color: var(--primary); transition: transform .12s ease; }
+details.kz-mehr[open] > summary::after { transform: rotate(90deg); }
+.kz-zahl { font-variant-numeric: tabular-nums; }
+.kz-offen { margin-top: 2px; overflow-wrap: anywhere; }
+.kz-liste { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; font-size: 12px; }
+.kz-punkt { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--bg-muted); }
+.kz-punkt:last-child { border-bottom: none; }
+.kz-name { min-width: 0; overflow-wrap: anywhere; }
+.kz-stand { flex: none; color: var(--text-2); }
+.kz-punkt--erfuellt .kz-stand { color: var(--ok); font-weight: 600; }
+.kz-punkt--nicht_erfuellt .kz-stand { color: var(--crit); font-weight: 600; }
+.kz-punkt--trifft_nicht_zu .kz-stand { color: var(--muted); }
+
+.kk-block { margin-top: 10px; }
+.kk-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.kk {
+  min-width: 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm); font-size: 12px; overflow-wrap: anywhere;
+}
+.kk--vorgemerkt { border-color: var(--primary-light); background: var(--primary-softer); }
+.kk--erledigt { background: var(--bg-soft); box-shadow: none; }
+.kk-kopf { display: flex; align-items: flex-start; gap: 7px; min-width: 0; }
+.kk-was {
+  flex: 1 1 auto; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.kk-quelle { flex: none; font-size: 11px; font-weight: 600; padding: 0 7px; line-height: 18px; border-radius: 999px; background: var(--bg-muted); color: var(--text-2); }
+.km { flex: none; display: inline-flex; margin-top: 2px; }
+.km svg { display: block; overflow: visible; }
+.km-form { stroke-width: 1.2; }
+.km-zeichen { fill: none; stroke: #fff; stroke-width: 1.7; stroke-linecap: round; }
+.km-punkt { fill: #fff; }
+.km--kritisch .km-form { fill: var(--crit-line); stroke: var(--crit); }
+.km--warnung .km-form { fill: var(--warn-line); stroke: var(--warn); stroke-linejoin: round; }
+.km--hinweis .km-form { fill: var(--info); stroke: var(--info); }
+.kk-vorschlag { margin: 5px 0 0 21px; color: var(--text-2); }
+.kk-kurz { color: var(--text); font-weight: 500; }
+.kk-schritte { margin: 3px 0 0; padding-left: 18px; }
+.kk-schritte--eins { list-style: none; padding-left: 0; margin: 0; }
+.kk-schritt + .kk-schritt { margin-top: 3px; }
+.kk-el { color: var(--text); font-weight: 500; }
+.kk-neu-kurz { color: var(--ok); font-weight: 500; }
+.kk-wechsel { padding: 0; }
+.kk-betroffen { padding: 0; font-weight: 500; color: var(--text-2); }
+.kk-hand-label { font-weight: 700; color: var(--text); }
+.kk-wer { color: var(--text-2); font-weight: 600; }
+.kk-widerspruch { padding: 0; margin-left: 21px; }
+.kk-knoepfe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0 21px; }
+.kk .btn.small { padding: 4px 12px; }
+.kk-leise { border-color: transparent; color: var(--text-2); background: transparent; }
+button.btn.kk-leise:hover { background: var(--bg-muted); border-color: transparent; }
+.kk-vorgemerkt { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; color: var(--primary); }
+.kk-haken { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.kk-sperre { margin: 5px 0 0 21px; font-size: 12px; color: var(--text-2); }
+.kk-stand { display: flex; align-items: center; gap: 6px; margin: 8px 0 0 21px; font-weight: 600; color: var(--text-2); }
+.kk-stand--ok { color: var(--ok); }
+.kk-stand--fehler { color: var(--crit); }
+fieldset.kk-form { margin: 8px 0 0 21px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-soft); min-width: 0; }
+.kk-form legend { padding: 0 4px; font-size: 12px; font-weight: 700; color: var(--text); }
+label.kk-grund { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; font-size: 12px; font-weight: 400; color: var(--text); cursor: pointer; }
+.kk-grund input { accent-color: var(--primary); margin: 0; }
+.kk-form input.kk-text { margin-top: 6px; padding: 5px 8px; font-size: 12px; }
+.kk-form .kk-knoepfe { margin-left: 0; }
+.kk-form-fehler { margin-top: 4px; font-size: 12px; color: var(--crit); font-weight: 600; }
+.kk-form-fehler:empty { display: none; }
+details.kk-mehr { margin: 6px 0 0 21px; padding: 0; border: none; background: transparent; }
+details.kk-mehr > summary { display: inline-flex; align-items: center; gap: 4px; list-style: none; font-size: 12px; font-weight: 600; color: var(--primary); }
+details.kk-mehr > summary::-webkit-details-marker { display: none; }
+details.kk-mehr > summary::before { content: '\\25B8'; font-size: 11px; transition: transform .12s ease; }
+details.kk-mehr[open] > summary::before { transform: rotate(90deg); }
+details.kk-mehr[open] > summary { margin-bottom: 2px; }
+details.kk-rest { margin-top: 10px; padding: 0; border: none; background: transparent; }
+details.kk-rest > summary { display: flex; align-items: center; gap: 6px; padding: 6px 2px; list-style: none; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+details.kk-rest > summary::-webkit-details-marker { display: none; }
+details.kk-rest > summary::before { content: '\\25B8'; font-size: 11px; color: var(--primary); transition: transform .12s ease; }
+details.kk-rest[open] > summary::before { transform: rotate(90deg); }
+details.kk-rest .kk-liste { margin-top: 4px; }
+.kk-leer { margin: 8px 0 0; }
+/* Fixed footer: stays at the bottom of the scrolling panel body, always reachable. */
+.kf {
+  position: sticky; bottom: -10px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  margin: 12px -10px -10px; padding: 10px 12px; background: var(--bg); border-top: 1px solid var(--border);
+  box-shadow: 0 -4px 12px rgba(17, 24, 39, .06);
+}
+.kf-status:empty { display: none; }
+.kf-ignoriert { margin-left: auto; font-size: 12px; color: var(--text-2); }
+.kf--frage { display: block; }
+.kf-frage { font-size: 12.5px; font-weight: 700; color: var(--text); }
+.kf-liste { margin: 6px 0; padding-left: 18px; max-height: 160px; overflow: auto; font-size: 12px; overflow-wrap: anywhere; }
+.kf--frage .kk-knoepfe { margin: 8px 0 0; }
 
 /* disclosures of the compact panel: one chevron inside the box, rotated when open */
 details.more > summary, details.advanced > summary, details.sub > summary { display: flex; align-items: center; gap: 6px; list-style: none; }

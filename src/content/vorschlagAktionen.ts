@@ -45,6 +45,11 @@ const g = defineMessages({
     betroffene_tags_geaendert: 'other tags use this trigger now than were shown; nothing written',
     tags_lesen_fehlgeschlagen: 'the tags of the workspace could not be read; nothing written',
     protokoll_fehlt: 'Created; the Hub protocol or the decision is missing.',
+    name_vergeben: 'a variable with this name exists in the workspace now; nothing created',
+    variablen_lesen_fehlgeschlagen: 'the variables of the workspace could not be read; nothing created',
+    anlage_typ: 'this kind of variable is never created',
+    name_praefix: 'the name does not follow the naming rule',
+    anlage_feld: 'a field of the new variable is not allowed',
   },
   de: {
     oauth_client_fehlt: 'OAuth-Client fehlt in der Extension',
@@ -76,6 +81,11 @@ const g = defineMessages({
     betroffene_tags_geaendert: 'den Trigger nutzen jetzt andere Tags als angezeigt; nichts geschrieben',
     tags_lesen_fehlgeschlagen: 'die Tags des Workspace konnten nicht gelesen werden; nichts geschrieben',
     protokoll_fehlt: 'Angelegt; im Hub fehlt das Protokoll oder die Entscheidung.',
+    name_vergeben: 'eine Variable mit diesem Namen gibt es jetzt im Workspace; nichts angelegt',
+    variablen_lesen_fehlgeschlagen: 'die Variablen des Workspace konnten nicht gelesen werden; nichts angelegt',
+    anlage_typ: 'diese Art Variable wird nie angelegt',
+    name_praefix: 'der Name folgt nicht der Namensregel',
+    anlage_feld: 'ein Feld der neuen Variable ist nicht erlaubt',
   },
   pl: {
     oauth_client_fehlt: 'brak klienta OAuth w rozszerzeniu',
@@ -107,6 +117,11 @@ const g = defineMessages({
     betroffene_tags_geaendert: 'tego wyzwalacza używają teraz inne tagi niż pokazane; nic nie zapisano',
     tags_lesen_fehlgeschlagen: 'nie udało się odczytać tagów workspace; nic nie zapisano',
     protokoll_fehlt: 'Utworzono; w Hubie brakuje protokołu lub decyzji.',
+    name_vergeben: 'zmienna o tej nazwie istnieje teraz w obszarze roboczym; nic nie utworzono',
+    variablen_lesen_fehlgeschlagen: 'nie udało się odczytać zmiennych obszaru roboczego; nic nie utworzono',
+    anlage_typ: 'ten rodzaj zmiennej nigdy nie jest tworzony',
+    name_praefix: 'nazwa nie jest zgodna z zasadą nazewnictwa',
+    anlage_feld: 'pole nowej zmiennej jest niedozwolone',
   },
 });
 
@@ -199,4 +214,27 @@ export async function kiSchreibenSenden(
   // Only an explicit ok: true counts as written.
   if (r.ok !== true) return { ok: false, text: tk('fehler', { why: typeof r.grund === 'string' && r.grund ? grundLabel(r.grund) : g('keine_antwort') }) };
   return { ok: true, text: r.protokollNachtrag || r.entscheidungNachtrag ? g('protokoll_fehlt') : '' };
+}
+
+/**
+ * Steps of a suggestion of Claude (Daniel 15.12.2026): the read-only check of an old value before the first write,
+ * the creation of the variable of step 1, and one change. Each answers ok, or the reason in words (no prefix: the
+ * card says "Not changed" or "Partly changed" itself). Only an explicit answer counts.
+ */
+export async function kiSchrittSenden(
+  msg: Extract<RuntimeMsg, { type: 'ki:vorpruefen' | 'ki:anlegen' | 'ki:schreiben' }>,
+  send: (msg: RuntimeMsg) => Promise<unknown> = (m) => chrome.runtime.sendMessage(m),
+): Promise<{ ok: boolean; why: string }> {
+  if (!SCHREIBTEIL) return { ok: false, why: g('schalter_aus') };
+  let r: unknown;
+  try {
+    r = await send(msg);
+  } catch {
+    r = undefined;
+  }
+  if (!r || typeof r !== 'object') return { ok: false, why: g('keine_antwort') };
+  const o = r as { ok?: unknown; grund?: unknown };
+  if (msg.type === 'ki:vorpruefen') return o.grund === null ? { ok: true, why: '' } : { ok: false, why: typeof o.grund === 'string' && o.grund ? grundLabel(o.grund) : g('keine_antwort') };
+  if (o.ok !== true) return { ok: false, why: typeof o.grund === 'string' && o.grund ? grundLabel(o.grund) : g('keine_antwort') };
+  return { ok: true, why: '' };
 }

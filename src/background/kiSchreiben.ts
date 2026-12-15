@@ -184,10 +184,39 @@ export function kiRiegel(a: KiSchreibAuftrag): string | null {
   if (typeof a.altRoh !== 'string' || typeof a.neuRoh !== 'string') return 'wert_fehlt';
   // The real new value: its form, and never code (the parameter type is checked again on the element itself).
   if (!kiWertPasst('', v.neu, a.neuRoh) || klassifiziere(kiFeldTeile(v.feld).zeile ?? v.feld, a.neuRoh).art === 'code') return 'wert_nicht_schreibbar';
-  if (typeof v.kennung !== 'string' || !/^[a-z][0-9]{1,3}$/.test(v.kennung)) return 'ki_kennung';
+  // v1 (one change, 14.12.) or v1/2 (step 2 of suggestion v1, 15.12.).
+  if (typeof v.kennung !== 'string' || !/^[a-z][0-9]{1,3}(\/[0-9]{1,2})?$/.test(v.kennung)) return 'ki_kennung';
   // What goes to the Hub carries placeholders, never a measurement or ads id in clear text.
   if (enthaeltKennung(JSON.stringify([v.alt, v.neu, a.element.name ?? '', v.element_art === 'trigger' ? a.betroffen : []]))) return 'kennung_im_protokoll';
   return null;
+}
+
+/**
+ * Read only, before the first write of a suggestion with several steps (Daniel 15.12.2026): every bolt of the order,
+ * then the element in the workspace now and its old value against the one resolved at the tick. Nothing is written,
+ * nothing goes to the Hub. null = this step can go; else the reason.
+ */
+export async function kiVorpruefen(a: KiSchreibAuftrag, d: Pick<KiSchreibDeps, 'clientId' | 'token' | 'http'>): Promise<string | null> {
+  const clientId = d.clientId();
+  if (!clientId || clientId.includes(CLIENT_ID_PLATZHALTER)) return 'oauth_client_fehlt';
+  const r1 = kiRiegel(a);
+  if (r1) return r1;
+  const v = a.vorschlag;
+  const pfad = kiElementPfad(a, v.element_art, v.element_id);
+  if (!pfad) return 'ids_aus_adresse';
+  try {
+    const token = await d.token();
+    const r = await d.http('GET', API + pfad, token);
+    if (r.status !== 200 || !istObj(r.body)) return 'lesen_fehlgeschlagen';
+    const typ = typeof r.body.type === 'string' ? r.body.type : '';
+    if (!typ || istCodeTyp(typ) || typ !== a.element.typ) return 'anderes_element';
+    const ort = kiOrt(v.element_art, r.body, v.feld, v.neu);
+    if (!ort) return 'feld_nicht_schreibbar';
+    if (ort.wert !== a.altRoh) return 'alt_passt_nicht';
+    return null;
+  } catch {
+    return 'lesen_fehlgeschlagen';
+  }
 }
 
 /** Runs the whole flow for one suggestion of Claude. Never throws; every refusal has a reason. */

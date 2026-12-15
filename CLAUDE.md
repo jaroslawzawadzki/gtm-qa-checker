@@ -167,6 +167,47 @@ know, it does not show (no percentages, no fake bar):
 - Motion: only the arc of the running station turns; `prefers-reduced-motion` stops it. Every station has its word.
 - Tests in `tests/ki-einschaetzung.test.mjs`, counter-checks `ki-lade-*`.
 
+## 15.12.2026, Entscheidung Daniel: target state (Zielzustand) and cards (store 0.9.1)
+
+"Wir gehen immer vom besten Tracking aus." No tiers. The target state has 9 fixed points (`ZIELZUSTAND_PUNKTE` in
+`src/hub/ki-einschaetzung.mjs`, version `ZIELZUSTAND_VERSION`): Consent Mode Advanced, Enhanced Conversions, dynamic
+remarketing, main conversion with value/currency/order id, Ads funnel, GA4 events, FAST, SST, Microsoft and OpenAI Ads.
+What a client does not have is "trifft nicht zu" (not counted), never an error. Every point is erfuellt,
+nicht_erfuellt, trifft_nicht_zu or unklar; "x von y" counts only erfuellt, y leaves out trifft_nicht_zu.
+- The answer: every finding (`befunde`) has a `punkt` (or null), a `rolle` (kern / optional / aufraeumen), a
+  `wirkung`, and exactly ONE action: a suggestion (`vorschlaege`, one or several `schritte`) or a task by hand
+  (`von_hand` with `zustaendig` wir / agentur / kunde).
+- **Steps** (`src/content/kiPruefung.ts` `pruefeKiVorschlag`): `aendern` (a field of an existing tag, trigger or
+  variable, the check of 14.12. per step, kennung `v<n>/<step>`) or `variable_anlegen`, only as step 1, only code-free
+  types v (data layer), c (constant), awec (user-provided data) with the fixed name prefix `ANLAGE_PRAEFIX` (DLV -,
+  CONST -, UPD -), name free in the container. Two steps on the same field: `schritt_doppelt`. The first failing step
+  decides, with its number. Enhanced Conversions (point or awec) only when the website result shows user data in the
+  data layer (`nutzerdaten === true`); today the website check does not measure it, so it is always a task by hand.
+  Never a new tag or trigger, never a deletion, never Custom HTML or JS.
+- **Creating a variable** (`src/background/kiAnlegen.ts`, message `ki:anlegen`, only with SCHREIBTEIL): client id,
+  bolt `kiAnlageRiegel` (type, prefix, fields one to one in order with their API type, no code, kennung form, no id in
+  clear text to the Hub), fresh Hub read `ki_schreiben`, protocol `agenten_geraet_ki_anlage_protokollieren`
+  `beabsichtigt` first, read all variable names of the workspace (unreadable: `fehler`; taken:
+  `abgelehnt_name_vergeben`), POST, GET to check, protocol `geschrieben` with the new id. Before the first write of a
+  card every change step is read once (`ki:vorpruefen`, GET only, no protocol), so a card does not stop half way for
+  a known old value.
+- **Panel** (`src/content/karten.ts`, `src/content/panel/kartenBlock.ts`, wired in `panel/qaTab.ts`): the list with
+  tick boxes and the suggestion part of the Claude block are gone into the cards. One card per finding (Claude) and
+  per rule suggestion T1 to T3. Line 1 the finding, line 2 old -> new or the steps (a trigger step shows the tags it
+  affects), line 3 Akzeptieren / Ablehnen / Ignorieren; a task by hand shows "Von Hand:" and the owner, only Ablehnen
+  and Ignorieren. Check program fails: Accept locked, the reason in one sentence. Core cards first by effect, then
+  severity; optional and clean-up folded at the end. Footer fixed: "Umsetzen (n)", confirmation with one line per
+  change, then one card after the other; written cards say "geändert, wartet auf Veröffentlichung".
+  **The GTM view no longer reloads by itself** (a reload would wipe that state): the footer offers "GTM-Ansicht neu
+  laden". This replaces "the GTM view reloads once at the end" of 14.12.
+- **Decline** asks for one of `ABLEHN_GRUENDE` (fachlich falsch, bereits bekannt, Kunde oder Agentur behebt es, nicht
+  wichtig genug) plus free text. Claude cards: `HubSync.karteEntscheiden` -> `agenten_geraet_ki_karte_entscheiden`
+  (outbox, own id, learning signal in the Hub); rule cards: the existing No of the rule suggestion with the code in
+  front of the text. **Ignore** hides a card for this container state (fingerprint), without a verdict; stored in
+  `chrome.storage.local` `kartenIgnoriert:GTM-XXXX`; Claude cards also send `ignoriert` (no reason, no text) to the
+  Hub, rule cards only locally. "n ignoriert / Wieder einblenden" brings them back.
+- Tests `tests/ki-zielzustand.test.mjs`; counter-checks `ki-schritt-*`, `ki-anlegen-*`, `karten-*`, `ki-karte-*`.
+
 ## Working together with the Tracking Hub: four fixed sentences
 
 *Proposal. Approved by Daniel on 2026-12-01 for the task "Verzahnung umsetzen". They hold for every tool that shows a
@@ -254,6 +295,8 @@ On **tagassistant.google.com** (GTM Preview, `src/preview/preview.ts`):
 - 0.9.0 (2026-12-14, branch `claude/store-090`, draft PR on `claude/store-083`, no release): one store version with
   the write part, assessment by Claude with both sources, list with tick boxes, suggestions of Claude written into
   the workspace behind `ki_schreiben` (see the dated entries above). Waits for the OAuth client id.
+- 0.9.1 (2026-12-15, same branch): loading state with three stations; target state with 9 points, cards instead of
+  lists, multi-step suggestions, creating code-free variables, Decline with reason and Ignore to the Hub.
 
 ## Open ideas (not started)
 - Shared team database for exceptions / feedback / AI rules (one page, AI learns from everyone).

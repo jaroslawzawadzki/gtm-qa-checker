@@ -34,6 +34,9 @@ const KI_FELD = 'src/shared/kiFeld.ts';
 const kiS = (from, to = '') => ({ file: KI_SCHREIBEN, from, to, test: KI_SCHREIBEN_TEST });
 const kiF = (from, to = '') => ({ file: KI_FELD, from, to, test: KI_SCHREIBEN_TEST });
 const STORE = (from, to = '') => ({ file: 'build.config.mjs', from, to, test: 'tests/store-fassung.test.mjs' });
+const KI_ANLEGEN = 'src/background/kiAnlegen.ts';
+const KARTEN = 'src/content/karten.ts';
+const ziel = (file, from, to = '') => ({ file, from, to, test: 'tests/ki-zielzustand.test.mjs' });
 
 export const MUTATIONEN = {
   // Check program before any tick on a suggestion of Claude (2026-12-14): one counter-check per rule
@@ -61,14 +64,14 @@ export const MUTATIONEN = {
   'ki-haken-schalter-gemerkt': haken('return eingerichtet === true && lese?.fresh === true && lese.antwort.ki_schreiben === true;', 'return eingerichtet === true && lese?.antwort.ki_schreiben === true;'),
   'ki-haken-schalter-ohne-oauth': haken('return eingerichtet === true && lese?.fresh === true && lese.antwort.ki_schreiben === true;', 'return lese?.fresh === true && lese.antwort.ki_schreiben === true;'),
   // Writing suggestions of Claude (2026-12-14): the write path decides which fields get a tick; never pre-ticked
-  'ki-haken-schreibweg': haken("    const s = k.schreibweg ? k.schreibweg(v) : 'feld_nicht_schreibbar';\n    if (s) aus.add(s);"),
-  'ki-haken-schreibweg-fehlt-offen': haken("k.schreibweg ? k.schreibweg(v) : 'feld_nicht_schreibbar'", 'k.schreibweg ? k.schreibweg(v) : null'),
+  'ki-haken-schreibweg': haken("    const s = k.schreibweg ? k.schreibweg(v, k.neueVariablen ?? []) : 'feld_nicht_schreibbar';\n    if (s) aus.add(s);"),
+  'ki-haken-schreibweg-fehlt-offen': haken("k.schreibweg ? k.schreibweg(v, k.neueVariablen ?? []) : 'feld_nicht_schreibbar'", 'k.schreibweg ? k.schreibweg(v, k.neueVariablen ?? []) : null'),
   'ki-haken-vorausgewaehlt': haken('auswahl.has(v.kennung) && pruefung(v).haken === true', 'pruefung(v).haken === true'),
   'ki-haken-ohne-pruefprogramm': haken('auswahl.has(v.kennung) && pruefung(v).haken === true', 'auswahl.has(v.kennung)'),
   'ki-wert-platzhalter-im-text': { file: KI_FELD, from: 'roh === w && !PLATZHALTER_IRGENDWO.test(w)', to: 'roh === w', test: PRUEFUNG_TEST },
-  'ki-wert-variable-geraten': { file: 'src/content/kiUmsetzen.ts', from: 'return treffer.length === 1 ?', to: 'return treffer.length >= 1 ?', test: KI_SCHREIBEN_TEST },
+  'ki-wert-variable-geraten': { file: 'src/content/kiUmsetzen.ts', from: 'return treffer.length + neu.length === 1 ?', to: 'return treffer.length + neu.length >= 1 ?', test: KI_SCHREIBEN_TEST },
   'ki-haken-reihenfolge': haken('return GRUENDE.filter((g) => aus.has(g));', 'return [...aus];'),
-  'ki-haken-widerspruch': haken('if (v.neu.art === neu.art && v.neu.wert === (neu.wert ?? null)) continue;'),
+  'ki-haken-widerspruch': haken('if (s.neu.art === neu.art && s.neu.wert === (neu.wert ?? null)) continue;'),
   // AI assessment, read part: payload, fingerprint, store, answer, call
   'ki-einsch-ohne-platzhalter': { file: 'src/llm/aufbau.ts', from: 'const setze = (s: string): string => karte.setze(s);', to: 'const setze = (s: string): string => s;', test: EINSCH_TEST },
   'ki-einsch-ohne-merkmale': { file: 'src/llm/aufbau.ts', from: "merkmale: v.type === 'jsm' ? merkmaleAusCode(v.parameters.find((p) => p.key === 'javascript')?.value) : [],", to: 'merkmale: [],', test: EINSCH_TEST },
@@ -132,8 +135,9 @@ export const MUTATIONEN = {
   'ki-schreiben-schalter-fehlt-an': { file: VORSCHLAG, from: 'ki_schreiben: raw.ki_schreiben === true,', to: 'ki_schreiben: raw.ki_schreiben !== false,', test: KI_SCHREIBEN_TEST },
   'ki-schreiben-55000': kiS("return nein(code === '55000' ? 'schalter_aus' : 'protokoll_fehlgeschlagen',", "return nein('protokoll_fehlgeschlagen',"),
   'ki-schreiben-protokoll-egal': kiS("await d.protokoll(zeile('beabsichtigt', ''));", "await d.protokoll(zeile('beabsichtigt', '')).catch(() => undefined);"),
-  'ki-schreiben-platzhalter': kiS('if (!clientId || clientId.includes(CLIENT_ID_PLATZHALTER))', 'if (!clientId)'),
-  'ki-schreiben-alt-ungeprueft': kiS('if (ort.wert !== a.altRoh) return', 'if (false) return'),
+  'ki-schreiben-platzhalter': kiS("if (!clientId || clientId.includes(CLIENT_ID_PLATZHALTER)) return nein('oauth_client_fehlt');", "if (!clientId) return nein('oauth_client_fehlt');"),
+  'ki-schreiben-alt-ungeprueft': kiS('if (ort.wert !== a.altRoh) return ende(', 'if (false) return ende('),
+  'ki-vorpruefen-alt': { file: KI_SCHREIBEN, from: "    if (ort.wert !== a.altRoh) return 'alt_passt_nicht';\n", to: '', test: 'tests/ki-zielzustand.test.mjs' },
   'ki-schreiben-html-tag': kiF('const CODE_TYP = /^(html|jsm)$/i;', 'const CODE_TYP = /^(jsm)$/i;'),
   'ki-schreiben-jsm': kiF('const CODE_TYP = /^(html|jsm)$/i;', 'const CODE_TYP = /^(html)$/i;'),
   'ki-schreiben-code-feld': kiF(".some((n) => CODE_NAME.test(n) || klassifiziere(n, 'x').art === 'code');", '.some(() => false);'),
@@ -293,7 +297,7 @@ export const MUTATIONEN = {
   'ohne-kopplung': { file: HUB_SYNC, from: 'if (!(await (this.o.linked ?? (() => true))())) return', to: 'if (false) return' },
   'nur-geaendert': { file: HUB_SYNC, from: 'if (input.result.limitedTo !== undefined) return', to: 'if (false) return' },
   // General outbox
-  'alte-eintraege': { file: HUB_SYNC, from: '!isCount(e) && !!(e as MarkEntry).meldung', to: "e.art === 'markierung'" },
+  'alte-eintraege': { file: HUB_SYNC, from: '!isCount(e) && !isCard(e) && !!(e as MarkEntry).meldung', to: "e.art === 'markierung'" },
   'zaehlen-ohne-leeren': { file: HUB_SYNC, from: 'limitCounts([...(await this.outbox()), entry]));\n    const r = await this.flush();', to: 'limitCounts([...(await this.outbox()), entry]));\n    const r = { lastError: undefined };' },
   'refresh-ohne-leeren': { file: HUB_SYNC, from: 'this.countOff = false;\n    return this.flush();', to: 'this.countOff = false;\n    return { sent: 0, left: 0, refused: 0 };' },
   // 55000
@@ -317,4 +321,33 @@ export const MUTATIONEN = {
   'kauf-teilung': { test: STELLEN_TEST, file: 'src/qa/sst.ts', from: 'key: `${r.tag.id}|${path}`,', to: 'key: r.tag.id,' },
   'verfallen-still': { test: STELLEN_TEST, file: 'src/qa/suppress.ts', from: "FELD_REGELN.has(s.rule) && !s.findingKey.includes('|')", to: 'false' },
   'grenze-aelteste': { file: HUB_SYNC, from: 'return drop > 0 ? entries.filter((e) => !(isCount(e) && drop-- > 0)) : entries;', to: 'return drop > 0 ? entries.slice(0, entries.length - drop) : entries;' },
+  // Zielzustand (2026-12-15), tests/ki-zielzustand.test.mjs: per step, creating a variable, cards, Decline and Ignore
+  'ki-schritt-anlage-zuerst': ziel(PRUEFUNG, "  if (schritt !== 0) aus.add('anlage_nicht_zuerst');\n"),
+  'ki-schritt-name-vergeben': ziel(PRUEFUNG, "|| k.aufbau.eingebaut.includes(s.name)) aus.add('name_vergeben');", '&& false) aus.add(\'name_vergeben\');'),
+  'ki-schritt-hub-regel': ziel(PRUEFUNG, '  if (f) aus.add(anlageGrund(f));\n'),
+  'ki-schritt-ec-anlage': ziel(PRUEFUNG, "  if (s.typ === 'awec' && k.nutzerdaten !== true) aus.add('ec_ohne_nutzerdaten');\n"),
+  'ki-schritt-ec-punkt': ziel(PRUEFUNG, "  if (ec && k.nutzerdaten !== true) return nein(['ec_ohne_nutzerdaten', ...(k.schreibenAn ? [] : (['schalter_aus'] as Grund[]))], 1);\n"),
+  'ki-schritt-anlage-schalter': ziel(PRUEFUNG, "  if (s.typ === 'awec' && k.nutzerdaten !== true) aus.add('ec_ohne_nutzerdaten');\n  if (!k.schreibenAn) aus.add('schalter_aus');", "  if (s.typ === 'awec' && k.nutzerdaten !== true) aus.add('ec_ohne_nutzerdaten');"),
+  'ki-schritt-doppelt': ziel(PRUEFUNG, "    if (gesehen.has(ort)) return nein(['schritt_doppelt'], i + 1);\n"),
+  'ki-schritt-neue-ueberall': ziel(PRUEFUNG, '{ ...k, neueVariablen: neue }', '{ ...k, neueVariablen: [...neue, ...k.aufbau.variablen.map((x) => x.name), "DLV - ecommerce.currency_code"] }'),
+  'ki-schritt-nur-erster': ziel(PRUEFUNG, '    if (g.length) return nein(g, i + 1);\n  }\n  return { haken: true };', '    if (g.length && i === 0) return nein(g, i + 1);\n  }\n  return { haken: true };'),
+  'ki-anlegen-body-typ': ziel(KI_ANLEGEN, "  if (a.api.type !== v.typ) return 'anlage_typ';\n"),
+  'ki-anlegen-body-name': ziel(KI_ANLEGEN, "  if (a.api.name !== v.name) return 'name_praefix';\n"),
+  'ki-anlegen-extra-parameter': ziel(KI_ANLEGEN, "  if (a.api.parameter.length !== v.felder.length) return 'anlage_feld';\n"),
+  'ki-anlegen-parameter-typ': ziel(KI_ANLEGEN, " || p.type !== (ANLAGE_PARAMETER_TYP[s.feld] ?? 'template')) return 'anlage_feld';", ") return 'anlage_feld';"),
+  'ki-anlegen-code': ziel(KI_ANLEGEN, " || klassifiziere(s.feld, p.value).art === 'code')) return 'anlage_feld';", ")) return 'anlage_feld';"),
+  'ki-anlegen-kennung': ziel(KI_ANLEGEN, "  if (typeof a.kiKennung !== 'string' || !/^v[0-9]{1,3}\\/[0-9]{1,2}$/.test(a.kiKennung)) return 'ki_kennung';\n"),
+  'ki-anlegen-id-zum-hub': ziel(KI_ANLEGEN, "  if (enthaeltKennung(JSON.stringify(v))) return 'kennung_im_protokoll';\n"),
+  'ki-anlegen-oauth': ziel(KI_ANLEGEN, "  if (!clientId || clientId.includes(CLIENT_ID_PLATZHALTER)) return nein('oauth_client_fehlt');\n"),
+  'ki-anlegen-schalter': ziel(KI_ANLEGEN, "  if (antwort.ki_schreiben !== true) return nein('schalter_aus');\n"),
+  'ki-anlegen-ohne-protokoll': ziel(KI_ANLEGEN, "    await d.protokoll(zeile('beabsichtigt', null, ''));\n  } catch (e) {", '  } catch (e) {'),
+  'ki-anlegen-name-frei': ziel(KI_ANLEGEN, "  if (namen.has(a.api.name)) return ende('abgelehnt_name_vergeben', 'name_vergeben', '');\n"),
+  'ki-anlegen-ungelesen-frei': ziel(KI_ANLEGEN, "  if (!namen) return ende('fehler', 'variablen_lesen_fehlgeschlagen', 'variablen_lesen_fehlgeschlagen');\n  if (namen.has(", '  if (namen && namen.has('),
+  'ki-anlegen-ohne-kontrolle': ziel(KI_ANLEGEN, ' || !wieGesendet(nachher.body, a.api)) return', ') return'),
+  'karten-vormerken-ohne-erlaubnis': ziel(KARTEN, '    if (!erlaubt || this.ergebnis.has(id)) return false;', '    if (this.ergebnis.has(id)) return false;'),
+  'karten-vormerken-erledigt': ziel(KARTEN, '    if (!erlaubt || this.ergebnis.has(id)) return false;', '    if (!erlaubt) return false;'),
+  'karten-ignoriert-schreiben': ziel(KARTEN, ' && !this.ignoriert.has(k.id) && erlaubt(k));', ' && erlaubt(k));'),
+  'karten-schreiben-ohne-pruefung': ziel(KARTEN, ' && !this.ignoriert.has(k.id) && erlaubt(k));', ' && !this.ignoriert.has(k.id));'),
+  'ki-karte-ohne-grund': ziel(HUB_SYNC, "    if (input.p_entscheidung === 'abgelehnt' && !(ABLEHN_GRUENDE as readonly string[]).includes(input.p_grund ?? '')) return { queued: false, sent: false, why: 'no reason' };\n"),
+  'ki-karte-ignorieren-mit-urteil': ziel(HUB_SYNC, "? { ...input, p_grund: null, p_text: null, p_kennung: this.uuid() }", '? { ...input, p_kennung: this.uuid() }'),
 };
