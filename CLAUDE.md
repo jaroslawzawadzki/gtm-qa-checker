@@ -306,7 +306,11 @@ On **tagassistant.google.com** (GTM Preview, `src/preview/preview.ts`):
   lists, multi-step suggestions, creating code-free variables, Decline with reason and Ignore to the Hub.
 - 0.9.2 (2026-12-15, same branch): GTM terms on the cards (internal names only in the details); a failure of the Hub or
   a cut or discarded answer shows "Einschätzung gerade nicht verfügbar." with the reason below and "Erneut versuchen"
-  (`keinTexte` in `panel/kiBlock.ts`, counter-checks `ki-nicht-verfuegbar-*`); the rule cards stay usable.
+  (`keinTexte` in `panel/kiBlock.ts`, counter-checks `ki-nicht-verfuegbar-*`); the rule cards stay usable. Hub contract
+  synced to the state after #325 / #328: a step "move the firing trigger or exception of a tag" (field
+  `ausloeser:<n>` / `sperren:<n>`, values of art `trigger`) no longer discards the whole answer; the card shows
+  "Trigger (Auslösung)" / "Ausnahme" with the trigger names and is locked with `feld_nicht_schreibbar` (not written
+  yet). Counter-checks `ausloeser-*`.
 
 ## Open ideas (not started)
 - Shared team database for exceptions / feedback / AI rules (one page, AI learns from everyone).

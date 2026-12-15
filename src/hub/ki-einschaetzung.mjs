@@ -27,11 +27,49 @@
 import { bereinigeText } from "./ki-bereinigung.mjs";
 
 export const ELEMENT_ARTEN = Object.freeze(["tag", "trigger", "variable"]);
-export const BEREICHE = Object.freeze(["fast", "sst", "google_ads", "microsoft_ads", "openai_ads", "ga4", "sonstiges"]);
+export const BEREICHE = Object.freeze(["fast", "sst", "google_ads", "microsoft_ads", "openai_ads", "ga4", "einwilligung", "sonstiges"]);
 export const STUFEN = Object.freeze(["kritisch", "warnung", "hinweis"]);
-/** Formen eines neuen Werts, die ein Vorschlag haben darf (Punkt 4 des Auftrags): Auswahlwert, vorhandene Variable, einfacher Text, leer. */
-export const NEU_ARTEN = Object.freeze(["auswahl", "variable", "text", "leer"]);
-const WERT_ARTEN = Object.freeze(["auswahl", "variable", "text", "leer", "code", "kennung", "host", "zahl", "tabelle"]);
+/**
+ * Formen eines neuen Werts, die ein Vorschlag haben darf (Punkt 4 des Auftrags): Auswahlwert, vorhandene Variable, einfacher Text, leer.
+ * trigger (15.12.2026): die Nummer eines vorhandenen Triggers, nur im Feld ausloeser:<Nummer> oder sperren:<Nummer> eines Tags.
+ */
+export const NEU_ARTEN = Object.freeze(["auswahl", "variable", "text", "leer", "trigger"]);
+const WERT_ARTEN = Object.freeze(["auswahl", "variable", "text", "leer", "code", "kennung", "host", "zahl", "tabelle", "trigger"]);
+/** Ausloeser oder Sperre eines Tags umstellen: Feld ausloeser:<Trigger-Nummer> oder sperren:<Trigger-Nummer>, alt und neu mit art trigger. */
+export const MUSTER_AUSLOESER = /^(ausloeser|sperren):([0-9]{1,12})$/;
+/** Die moeglichen Antworten auf eine Pflichtfrage. */
+export const PFLICHT_ANTWORTEN = Object.freeze(["ja", "nein", "teils", "nicht_pruefbar"]);
+/**
+ * Pflichtfragen je Bereich (Entscheidung Daniel, 15.12.2026): das Modell muss jede Frage seines Bereichs beantworten,
+ * mit den Tag-Nummern, auf die sich die Antwort stuetzt. Die Fragen zu Google Ads, Microsoft Ads, GA4 und FAST stammen
+ * aus dem Auftrag; die zu Server und Einwilligung sind ein Vorschlag aus dem Bau und stehen zur Gegenlese.
+ */
+export const PFLICHTFRAGEN = Object.freeze({
+  google_ads: Object.freeze([
+    Object.freeze({ kennung: "ads_ziel_google_tag", frage: "Gehoert jede Conversion-ID eines aktiven Google-Ads-Tags zu einem aktiven Google-Tag mit Server-URL?" }),
+  ]),
+  microsoft_ads: Object.freeze([
+    Object.freeze({ kennung: "ms_basis_ueberall", frage: "Laedt der Basis-Tag (UET) ueberall dort, wo ein Conversion- oder Ereignis-Tag von Microsoft feuert?" }),
+    Object.freeze({ kennung: "ms_einwilligung_start", frage: "Startet die Einwilligung fuer Microsoft auf verweigert (kein Tag setzt sie beim Start auf erteilt)?" }),
+    Object.freeze({ kennung: "ms_nutzerdaten", frage: "Sind die als Nutzerdaten uebergebenen Variablen wirklich Nutzerdaten (E-Mail, Telefon), dem Namen und Typ der Variable nach?" }),
+  ]),
+  ga4: Object.freeze([
+    Object.freeze({ kennung: "ga4_gleiche_einwilligung", frage: "Haengen GA4-Konfiguration (Google-Tag) und GA4-Ereignisse an derselben Einwilligung (derselbe Einwilligungs-Trigger oder beide keiner)?" }),
+    Object.freeze({ kennung: "ga4_gleiches_server_ziel", frage: "Gehen GA4-Konfiguration und alle aktiven GA4-Ereignisse an dieselbe Property und damit an dasselbe Server-Ziel?" }),
+  ]),
+  fast: Object.freeze([
+    Object.freeze({ kennung: "fast_an_einwilligung", frage: "Haengt ein FAST-Tag direkt oder ueber eine Trigger-Gruppe an einem Einwilligungs-Trigger, oder verlangt es selbst eine Einwilligung?" }),
+  ]),
+  sst: Object.freeze([
+    Object.freeze({ kennung: "sst_google_tags_server_url", frage: "Hat jeder aktive Google-Tag eine Server-URL?" }),
+    Object.freeze({ kennung: "sst_am_server_vorbei", frage: "Sendet ein aktives GA4- oder Ads-Tag an eine Kennung, zu der es keinen aktiven Google-Tag mit Server-URL gibt?" }),
+  ]),
+  einwilligung: Object.freeze([
+    Object.freeze({ kennung: "ew_uneinheitlich", frage: "Gibt es einen Bereich, in dem ein Teil der aktiven Tags an einem Einwilligungs-Trigger haengt und ein anderer Teil nicht?" }),
+    Object.freeze({ kennung: "ew_start_gesetzt", frage: "Setzt ein Tag den Start-Zustand der Einwilligung, bevor Mess-Tags feuern (Consent Initialization)?" }),
+  ]),
+});
+const PFLICHT_KENNUNGEN = Object.freeze(Object.values(PFLICHTFRAGEN).flat().map((f) => f.kennung));
 /** Woher ein Befund stammt (Punkt 11 des Auftrags): aus dem Aufbau des Containers, aus dem Website-Ergebnis des Hubs oder aus beiden. */
 export const QUELLEN = Object.freeze(["container", "website", "beide"]);
 /** Wo etwas von Hand zu tun ist, das im Container nicht aenderbar ist, und wer zustaendig ist. */
@@ -57,6 +95,20 @@ export const ZIELZUSTAND_TITEL = Object.freeze({
   sst: "Server Side Tracking ueber die eigene Domain, Tag Gateway aktiv, Messpfad hoechstens 96 Zeichen",
   microsoft_openai_ads: "Microsoft Ads und OpenAI Ads, wo genutzt, mit denselben Anspruechen",
 });
+/**
+ * Welcher Bereich welche Punkte bewertet (ein Aufruf je Bereich, 15.12.2026). Jeder Punkt gehoert zu genau einem Bereich;
+ * zusammen sind es die neun. Ein Bereich bewertet nur seine Punkte, das Programm setzt die neun wieder zusammen.
+ */
+export const PUNKTE_JE_BEREICH = Object.freeze({
+  google_ads: Object.freeze(["enhanced_conversions", "dynamisches_remarketing", "haupt_conversion", "ads_funnel"]),
+  ga4: Object.freeze(["ga4_ereignisse"]),
+  microsoft_ads: Object.freeze(["microsoft_openai_ads"]),
+  fast: Object.freeze(["fast"]),
+  sst: Object.freeze(["sst"]),
+  einwilligung: Object.freeze(["consent_mode_advanced"]),
+});
+/** Bereiche, die ein Befund in einem Aufruf tragen darf: der eigene; Microsoft traegt auch OpenAI Ads (ein gemeinsamer Punkt). */
+const BEFUND_BEREICHE = Object.freeze({ microsoft_ads: Object.freeze(["microsoft_ads", "openai_ads"]) });
 /** Stand je Punkt: trifft_nicht_zu ist kein Fehler (der Kunde hat es nicht), unklar ist nicht entscheidbar und nie erfuellt. */
 export const STAENDE = Object.freeze(["erfuellt", "nicht_erfuellt", "trifft_nicht_zu", "unklar"]);
 /** Rolle eines Befunds: kern, wenn er einen Punkt des Zielzustands traegt; sonst optional oder aufraeumen. */
@@ -83,7 +135,11 @@ const MERKMALE = Object.freeze(["dom_text", "cookie", "datalayer", "url", "speic
 
 const MAX = Object.freeze({ tags: 400, trigger: 400, variablen: 600, felder: 60, zeilen: 40, bedingungen: 20, verweise: 40, eingebaut: 80, regelbefunde: 150, name: 80,
   befunde: 30, vorschlaege: 30, widersprueche: 10, von_hand: 30, zusammenfassung: 600, satz: 600, wert: 200, kurz: 90, grund: 200, hand_satz: 200,
-  hand_schritte: 8, schritte: 10, anlage_name: 100, anlage_text: 200, ads: 200 });
+  hand_schritte: 8, schritte: 10, anlage_name: 100, anlage_text: 200, ads: 200,
+  // Je Bereich (ein Aufruf je Kern-Bereich). Die Summe ueber die Bereiche ist befunde (30): das zusammengesetzte Ergebnis
+  // hat dieselbe feste Form und dieselben Grenzen wie die Antwort eines einzelnen Aufrufs, damit jede Erweiterung, die
+  // diese Form prueft, es annimmt.
+  je_bereich: Object.freeze({ google_ads: 8, ga4: 5, microsoft_ads: 4, fast: 3, sst: 5, einwilligung: 5 }), je_bereich_widersprueche: 3, pflicht_elemente: 60 });
 
 const MUSTER_CONTAINER = /^GTM-[A-Z0-9]{4,12}$/;
 const MUSTER_ID = /^[0-9]{1,12}$/;
@@ -209,6 +265,12 @@ function feldSauber(f) {
     const zeilen = [];
     for (const z of f.zeilen.slice(0, MAX.zeilen)) {
       if (!istObjekt(z)) continue;
+      // Mitglieder einer Trigger-Gruppe: Nummern von Triggern dieses Containers, keine Kennung eines Kunden. Sie bleiben,
+      // sonst kann niemand einen Ausloeser bis in die Gruppe aufloesen.
+      if (f.feld === "triggerIds" && MUSTER_ID.test(String(z.wert ?? ""))) {
+        zeilen.push({ name: MUSTER_FELD.test(String(z.name ?? "")) ? String(z.name) : String(zeilen.length), art: "zahl", wert: String(z.wert) });
+        continue;
+      }
       const n = typeof z.name === "string" && MUSTER_FELD.test(z.name) ? z.name : aufbauName(String(z.name ?? ""));
       zeilen.push({ name: n, ...klassifiziere(n, z.art === "leer" ? null : z.art === "code" ? "<script>" : z.wert) });
     }
@@ -224,6 +286,20 @@ function feldSauber(f) {
 }
 
 const felder = (x) => liste(x, MAX.felder).map(feldSauber).filter(Boolean);
+/**
+ * Felder einer Konstanten-Variable. Steht in ihrem Wert eine Adresse (https://...), bleibt davon der Host, ohne Pfad:
+ * nur so ist eine Server-Adresse erkennbar, die ein Tag ueber eine Konstante bekommt. Ein Pfad geht hier nie mit, er
+ * kann in einer beliebigen Konstante ein Geheimnis sein.
+ */
+function konstantenFelder(x) {
+  return liste(x, MAX.felder).map((f) => {
+    const sauber = feldSauber(f);
+    if (!sauber || sauber.feld !== "value" || !istObjekt(f)) return sauber;
+    if (f.art === "host" && typeof f.wert === "string" && MUSTER_HOST.test(f.wert)) return { feld: "value", art: "host", wert: f.wert.toLowerCase() };
+    const m = typeof f.wert === "string" ? /^https?:\/\/([a-z0-9.-]{1,253})(?::\d{1,5})?(?:[/?#]|$)/i.exec(f.wert.trim()) : null;
+    return m && MUSTER_HOST.test(m[1]) ? { feld: "value", art: "host", wert: m[1].toLowerCase() } : sauber;
+  }).filter(Boolean);
+}
 const ids = (x) => liste(x, MAX.verweise).map(String).filter((s) => MUSTER_ID.test(s));
 const typ = (s) => (typeof s === "string" && MUSTER_TYP.test(s) ? s : "unbekannt");
 
@@ -279,7 +355,7 @@ export function bereinigeAufbau(roh) {
   for (const v of liste(j.variablen, MAX.variablen)) {
     const k = kopf(v);
     if (!k) continue;
-    aus.variablen.push({ ...k, felder: felder(v.felder), merkmale: liste(v.merkmale, MERKMALE.length).filter((m) => MERKMALE.includes(m)) });
+    aus.variablen.push({ ...k, felder: k.typ === "c" ? konstantenFelder(v.felder) : felder(v.felder), merkmale: liste(v.merkmale, MERKMALE.length).filter((m) => MERKMALE.includes(m)) });
   }
   aus.eingebaut = liste(j.eingebaut, MAX.eingebaut).filter((s) => typeof s === "string").map(aufbauName).filter(Boolean);
   for (const b of liste(j.regelbefunde, MAX.regelbefunde)) {
@@ -359,7 +435,9 @@ export const EINSCHAETZUNG_SCHEMA = Object.freeze({
     befunde: { type: "array", items: { type: "object", additionalProperties: false,
       required: ["kennung", "punkt", "rolle", "wirkung", "quelle", "bereich", "stufe", "was", "wo", "warum", "was_tun"],
       properties: {
-        kennung: { type: "string" }, punkt: { type: ["string", "null"], enum: [...ZIELZUSTAND_PUNKTE, null] },
+        // anyOf statt Typliste mit enum: Anthropic lehnt { type: ["string", "null"], enum: [..., null] } ab (HTTP 400
+        // "Enum value ... does not match declared type", gemessen 15.12.2026 im Trockenlauf).
+        kennung: { type: "string" }, punkt: { anyOf: [{ type: "string", enum: [...ZIELZUSTAND_PUNKTE] }, { type: "null" }] },
         rolle: { type: "string", enum: [...ROLLEN] }, wirkung: { type: "string", enum: [...WIRKUNGEN] },
         quelle: { type: "string", enum: [...QUELLEN] }, bereich: { type: "string", enum: [...BEREICHE] }, stufe: { type: "string", enum: [...STUFEN] },
         was: kette(MAX.kurz),
@@ -433,6 +511,11 @@ function aendernFehler(s) {
     if (!genau(w, ["art", "wert"]) || !arten.includes(w.art)) return `${seite} eines Schritts`;
     if (w.wert !== null && (typeof w.wert !== "string" || w.wert.length > MAX.wert)) return `Wert in ${seite} eines Schritts`;
   }
+  // Ausloeser oder Sperre eines Tags umstellen: nur im Feld ausloeser:<Nummer> oder sperren:<Nummer>, nur an einem Tag,
+  // alt ist die Nummer aus dem Feld, neu die Nummer eines anderen Triggers. art trigger gibt es nur dort.
+  const umhaengen = MUSTER_AUSLOESER.exec(s.feld);
+  if ((umhaengen !== null) !== (s.alt.art === "trigger") || (umhaengen !== null) !== (s.neu.art === "trigger")) return "Ausloeser eines Schritts";
+  if (umhaengen && (s.element_art !== "tag" || s.alt.wert !== umhaengen[2] || typeof s.neu.wert !== "string" || !MUSTER_ID.test(s.neu.wert) || s.neu.wert === s.alt.wert)) return "Ausloeser eines Schritts";
   if (s.element_art === "trigger") {
     const t = triggerFeldFehler(s.feld, s.neu);
     if (t) return `Trigger-Schritt: ${t}`;
@@ -448,23 +531,51 @@ function aendernFehler(s) {
  * erfuellt und trifft_nicht_zu haben keinen; variable_anlegen hoechstens einmal je Vorschlag und dann als Schritt 1;
  * Enhanced Conversions als Vorschlag nur mit nutzerdatenInDatenschicht === true (misst der Hub heute nicht: null).
  */
-export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatenschicht = null } = {}) {
+export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatenschicht = null, bereich = null } = {}) {
   const nein = (grund) => ({ ok: false, grund });
   let j = x;
   if (typeof x === "string") {
     try { j = JSON.parse(x); } catch { return nein("kein JSON"); }
   }
-  if (!genau(j, ["zusammenfassung", "zielzustand", "widersprueche", "befunde", "vorschlaege", "von_hand"])) return nein("Felder der Antwort");
+  // Zwei Lesarten derselben Form: der ganze Container (ohne pflicht; so sieht auch das zusammengesetzte Ergebnis aller
+  // Bereiche aus) und die Antwort EINES Bereichs (bereich: nur seine Punkte, seine Pflichtfragen, hoechstens je_bereich).
+  if (bereich !== null && !Object.prototype.hasOwnProperty.call(PUNKTE_JE_BEREICH, bereich)) return nein("Bereich");
+  const mitPflicht = bereich !== null;
+  const punkte = bereich !== null ? PUNKTE_JE_BEREICH[bereich] : ZIELZUSTAND_PUNKTE;
+  const grenze = (name) => (bereich !== null ? MAX.je_bereich[bereich] : MAX[name]);
+  // Die Bereichs-Form (einschaetzungSchema(bereich)) traegt keine widersprueche und keine elemente: fehlen sie, gelten sie
+  // als leer. Das Ergebnis behaelt die volle Form, damit setzeZusammen und jede Erweiterung unveraendert lesen.
+  if (mitPflicht && istObjekt(j)) {
+    if (!Object.prototype.hasOwnProperty.call(j, "widersprueche")) j = { ...j, widersprueche: [] };
+    if (Array.isArray(j.pflicht)) j = { ...j, pflicht: j.pflicht.map((p) => (istObjekt(p) && !Object.prototype.hasOwnProperty.call(p, "elemente") ? { ...p, elemente: [] } : p)) };
+  }
+  if (!genau(j, ["zusammenfassung", "zielzustand", "widersprueche", "befunde", "vorschlaege", "von_hand", ...(mitPflicht ? ["pflicht"] : [])])) return nein("Felder der Antwort");
   if (!text(j.zusammenfassung, MAX.zusammenfassung)) return nein("zusammenfassung");
-  if (!Array.isArray(j.befunde) || j.befunde.length > MAX.befunde) return nein("befunde");
-  if (!Array.isArray(j.vorschlaege) || j.vorschlaege.length > MAX.vorschlaege) return nein("vorschlaege");
-  if (!Array.isArray(j.widersprueche) || j.widersprueche.length > MAX.widersprueche) return nein("widersprueche");
-  if (!Array.isArray(j.von_hand) || j.von_hand.length > MAX.von_hand) return nein("von_hand");
-  if (!Array.isArray(j.zielzustand) || j.zielzustand.length !== ZIELZUSTAND_PUNKTE.length) return nein("zielzustand: genau neun Punkte");
+  if (!Array.isArray(j.befunde) || j.befunde.length > grenze("befunde")) return nein("befunde");
+  if (!Array.isArray(j.vorschlaege) || j.vorschlaege.length > grenze("vorschlaege")) return nein("vorschlaege");
+  if (!Array.isArray(j.widersprueche) || j.widersprueche.length > (bereich !== null ? MAX.je_bereich_widersprueche : MAX.widersprueche)) return nein("widersprueche");
+  if (!Array.isArray(j.von_hand) || j.von_hand.length > grenze("von_hand")) return nein("von_hand");
+  const pflicht = [];
+  if (mitPflicht) {
+    if (!Array.isArray(j.pflicht)) return nein("pflicht");
+    const fragen = new Set();
+    for (const p of j.pflicht) {
+      if (!genau(p, ["frage", "antwort", "kurz", "elemente"]) || !PFLICHT_KENNUNGEN.includes(p.frage) || fragen.has(p.frage)) return nein("Felder einer Pflichtfrage");
+      if (!PFLICHT_ANTWORTEN.includes(p.antwort) || !text(p.kurz, MAX.satz)) return nein("Antwort einer Pflichtfrage");
+      if (!Array.isArray(p.elemente) || p.elemente.length > MAX.pflicht_elemente || !p.elemente.every((e) => typeof e === "string" && MUSTER_ID.test(e))) return nein("Elemente einer Pflichtfrage");
+      fragen.add(p.frage);
+      pflicht.push({ frage: p.frage, antwort: p.antwort, kurz: p.kurz, elemente: [...p.elemente] });
+    }
+    if (bereich !== null) {
+      const soll = PFLICHTFRAGEN[bereich].map((f) => f.kennung);
+      if (fragen.size !== soll.length || !soll.every((k) => fragen.has(k))) return nein("Pflichtfrage fehlt oder gehoert nicht zum Bereich");
+    }
+  }
+  if (!Array.isArray(j.zielzustand) || j.zielzustand.length !== punkte.length) return nein(bereich !== null ? "zielzustand: genau die Punkte des Bereichs" : "zielzustand: genau neun Punkte");
   const zielzustand = [];
   const stand = new Map();
   for (const [i, z] of j.zielzustand.entries()) {
-    if (!genau(z, ["punkt", "stand", "grund"]) || z.punkt !== ZIELZUSTAND_PUNKTE[i]) return nein("zielzustand: jeder Punkt genau einmal, in der festen Reihenfolge");
+    if (!genau(z, ["punkt", "stand", "grund"]) || z.punkt !== punkte[i]) return nein("zielzustand: jeder Punkt genau einmal, in der festen Reihenfolge");
     if (!STAENDE.includes(z.stand) || !text(z.grund, MAX.grund)) return nein("zielzustand: Stand oder Grund eines Punkts");
     stand.set(z.punkt, z.stand);
     zielzustand.push({ punkt: z.punkt, stand: z.stand, grund: z.grund });
@@ -481,7 +592,8 @@ export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatensc
   for (const b of j.befunde) {
     if (!genau(b, ["kennung", "punkt", "rolle", "wirkung", "quelle", "bereich", "stufe", "was", "wo", "warum", "was_tun"])) return nein("Felder eines Befunds");
     if (typeof b.kennung !== "string" || !MUSTER_KENNUNG.b.test(b.kennung) || punktVon.has(b.kennung)) return nein("Kennung eines Befunds");
-    if (b.punkt !== null && !ZIELZUSTAND_PUNKTE.includes(b.punkt)) return nein("Punkt eines Befunds");
+    if (b.punkt !== null && !punkte.includes(b.punkt)) return nein(bereich !== null && ZIELZUSTAND_PUNKTE.includes(b.punkt) ? "Befund zu einem Punkt eines anderen Bereichs" : "Punkt eines Befunds");
+    if (bereich !== null && !(BEFUND_BEREICHE[bereich] ?? [bereich]).includes(b.bereich)) return nein("Befund aus einem anderen Bereich");
     if (b.punkt !== null ? b.rolle !== "kern" : !["optional", "aufraeumen"].includes(b.rolle)) return nein("Rolle eines Befunds (Punkt: kern, ohne Punkt: optional oder aufraeumen)");
     if (!WIRKUNGEN.includes(b.wirkung)) return nein("Wirkung eines Befunds");
     if (!QUELLEN.includes(b.quelle) || (!mitWebsite && b.quelle !== "container")) return nein("Quelle eines Befunds");
@@ -495,7 +607,7 @@ export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatensc
     befunde.push({ kennung: b.kennung, punkt: b.punkt, rolle: b.rolle, wirkung: b.wirkung, quelle: b.quelle, bereich: b.bereich, stufe: b.stufe, was: b.was,
       wo: { element_art: w.element_art, element_id: w.element_id, feld: w.feld }, warum: b.warum, was_tun: b.was_tun });
   }
-  for (const p of ZIELZUSTAND_PUNKTE) {
+  for (const p of punkte) {
     const n = befunde.filter((b) => b.punkt === p).length;
     if (stand.get(p) === "nicht_erfuellt" && n === 0) return nein(`Punkt ${p} nicht_erfuellt ohne Befund`);
     if ((stand.get(p) === "erfuellt" || stand.get(p) === "trifft_nicht_zu") && n > 0) return nein(`Punkt ${p} ${stand.get(p)} mit Befund`);
@@ -541,7 +653,72 @@ export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatensc
     vonHand.push({ kennung: h.kennung, befund: h.befund, was: h.was, schritte: [...h.schritte], wo: h.wo, zustaendig: h.zustaendig });
   }
   for (const b of befunde) if (aktionen.get(b.kennung) !== 1) return nein(`Befund ${b.kennung} ohne genau eine Aktion`);
-  return { ok: true, wert: { zusammenfassung: j.zusammenfassung, zielzustand, widersprueche, befunde, vorschlaege, von_hand: vonHand } };
+  return { ok: true, wert: { zusammenfassung: j.zusammenfassung, zielzustand, widersprueche, befunde, vorschlaege, von_hand: vonHand, ...(mitPflicht ? { pflicht } : {}) } };
+}
+
+/**
+ * Die feste Form fuer den Aufruf EINES Bereichs: wie EINSCHAETZUNG_SCHEMA, dazu pflicht, und zielzustand nur mit den
+ * Punkten des Bereichs. OHNE widersprueche und pflicht OHNE elemente: mit beiden antwortet Anthropic HTTP 400 "The
+ * compiled grammar is too large, which would cause performance issues. Simplify your tool schemas or reduce the number of
+ * strict tools." (gemessen 15.12.2026 im Trockenlauf, alle sechs Bereiche; das Schema ueber den ganzen Container geht
+ * durch, erst pflicht zusammen mit der Auswahl der Schrittarten ist zu gross). Enums wegzulassen hilft nicht, nur weniger
+ * Struktur. pruefeEinschaetzung mit bereich setzt beide als leer ein, das Ergebnis behaelt die volle Form.
+ */
+export function einschaetzungSchema(bereich = null) {
+  if (!Object.prototype.hasOwnProperty.call(PUNKTE_JE_BEREICH, bereich)) return EINSCHAETZUNG_SCHEMA;
+  const z = EINSCHAETZUNG_SCHEMA.properties.zielzustand;
+  const { widersprueche: _ohne, ...eigenschaften } = EINSCHAETZUNG_SCHEMA.properties;
+  return { ...EINSCHAETZUNG_SCHEMA, required: [...EINSCHAETZUNG_SCHEMA.required.filter((x) => x !== "widersprueche"), "pflicht"],
+    properties: { ...eigenschaften,
+      zielzustand: { ...z, items: { ...z.items, properties: { ...z.items.properties, punkt: { type: "string", enum: [...PUNKTE_JE_BEREICH[bereich]] } } } },
+      pflicht: { type: "array", items: { type: "object", additionalProperties: false, required: ["frage", "antwort", "kurz"],
+        properties: { frage: { type: "string", enum: PFLICHTFRAGEN[bereich].map((f) => f.kennung) }, antwort: { type: "string", enum: [...PFLICHT_ANTWORTEN] }, kurz: kette(MAX.satz) } } } } };
+}
+
+const BEREICH_NAME = Object.freeze({ google_ads: "Google Ads", ga4: "GA4", microsoft_ads: "Microsoft Ads", fast: "FAST", sst: "Server", einwilligung: "Einwilligung" });
+
+/**
+ * Setzt die geprueften Antworten der Bereiche zu EINEM Ergebnis der festen Form zusammen: die neun Punkte in ihrer
+ * Reihenfolge, Befunde, Vorschlaege und Aufgaben von Hand mit fortlaufenden Kennungen (b1, v1, h1, ...), die
+ * Zusammenfassung mit je einem Absatz je Bereich. Ein Punkt, dessen Bereich keine brauchbare Antwort hat, steht als
+ * unklar da (zaehlt nie als erfuellt), mit dem Grund aus ausgefallen[bereich].
+ * teile: [{ bereich, wert }] in fester Reihenfolge; wert ist das Ergebnis von pruefeEinschaetzung mit bereich.
+ *
+ * Das Ergebnis hat genau die Form und die Grenzen der Antwort eines einzelnen Aufrufs ueber den ganzen Container
+ * (pruefeEinschaetzung ohne bereich nimmt es an). Die Pflichtfragen stehen deshalb nicht darin, der Lauf gibt sie
+ * daneben zurueck. Die Zusammenfassung traegt so viele Absaetze, wie in ihre Grenze passen; der volle Text je Bereich
+ * steht beim Lauf unter bereiche.
+ */
+export function setzeZusammen(teile, ausgefallen = {}) {
+  const aus = { zusammenfassung: "", zielzustand: [], widersprueche: [], befunde: [], vorschlaege: [], von_hand: [] };
+  const absaetze = [];
+  const stand = new Map();
+  for (const { bereich, wert } of teile) {
+    absaetze.push(`${BEREICH_NAME[bereich] ?? bereich}: ${wert.zusammenfassung}`);
+    for (const z of wert.zielzustand) stand.set(z.punkt, z);
+    const neu = new Map();
+    for (const b of wert.befunde) {
+      // Die Grenzen je Bereich summieren sich auf MAX.befunde; die Zeile haelt das auch dann, wenn jemand eine davon aendert.
+      if (aus.befunde.length >= MAX.befunde) break;
+      const k = `b${aus.befunde.length + 1}`;
+      neu.set(b.kennung, k);
+      aus.befunde.push({ ...b, kennung: k });
+    }
+    for (const v of wert.vorschlaege) if (neu.has(v.befund)) aus.vorschlaege.push({ ...v, kennung: `v${aus.vorschlaege.length + 1}`, befund: neu.get(v.befund) });
+    for (const h of wert.von_hand) if (neu.has(h.befund)) aus.von_hand.push({ ...h, kennung: `h${aus.von_hand.length + 1}`, befund: neu.get(h.befund) });
+    for (const w of wert.widersprueche) if (aus.widersprueche.length < MAX.widersprueche) aus.widersprueche.push(w);
+  }
+  const bereichVon = (p) => Object.keys(PUNKTE_JE_BEREICH).find((b) => PUNKTE_JE_BEREICH[b].includes(p));
+  aus.zielzustand = ZIELZUSTAND_PUNKTE.map((p) => stand.get(p)
+    ?? { punkt: p, stand: "unklar", grund: `Bereich ${BEREICH_NAME[bereichVon(p)]} nicht ausgewertet: ${String(ausgefallen[bereichVon(p)] ?? "keine Antwort").slice(0, 120)}` });
+  let zusammen = "";
+  for (const a of absaetze) {
+    const mit = zusammen ? `${zusammen}\n\n${a}` : a;
+    if (mit.length > MAX.zusammenfassung) break;
+    zusammen = mit;
+  }
+  aus.zusammenfassung = zusammen || String(absaetze[0] ?? "").slice(0, MAX.zusammenfassung);
+  return aus;
 }
 
 const SPRACH_NAME = { de: "Deutsch", en: "English", pl: "Polnisch" };
@@ -550,14 +727,17 @@ const SPRACH_NAME = { de: "Deutsch", en: "English", pl: "Polnisch" };
  * Der Zielzustand als fester, versionierter Block der Anweisung (Auftrag Daniel 15.12.2026). Aendert sich ein Punkt,
  * aendert sich ZIELZUSTAND_VERSION mit.
  */
-export function zielzustandBlock() {
+export function zielzustandBlock(bereich = null) {
+  const eigene = Object.prototype.hasOwnProperty.call(PUNKTE_JE_BEREICH, bereich) ? PUNKTE_JE_BEREICH[bereich] : null;
   return [
     `ZIELZUSTAND, Version ${ZIELZUSTAND_VERSION} (fest):`,
     "Du misst jeden Container immer am besten Tracking. Es gibt keine Stufen (kein Silber, kein Gold, kein Premium) und kein reicht auch. Die neun Punkte, in dieser Reihenfolge:",
     ...ZIELZUSTAND_PUNKTE.map((p, i) => `${i + 1}. ${p}: ${ZIELZUSTAND_TITEL[p]}`),
     "Nicht dabei: der Abgleich mit dem Produkt-Feed (nicht pruefbar). Andere Anbieter (Meta, Pinterest und so weiter) sind optional.",
     "Stand je Punkt: erfuellt; nicht_erfuellt; trifft_nicht_zu (der Kunde hat es nicht, zum Beispiel kein Shop und damit kein Kauf; das ist kein Fehler); unklar (aus Container und Website nicht entscheidbar; zaehlt nie als erfuellt). Was du nicht weisst, ist unklar, nie geraten.",
-    "Im Feld zielzustand stehen genau diese neun Punkte, jeder genau einmal, in dieser Reihenfolge, je mit stand und einem Satz grund (hoechstens 200 Zeichen).",
+    eigene
+      ? `Dieser Aufruf bewertet nur ${eigene.length === 1 ? "den Punkt" : "die Punkte"} ${eigene.join(", ")}; die anderen bewertet je ein eigener Aufruf. Im Feld zielzustand ${eigene.length === 1 ? "steht genau dieser Punkt" : "stehen genau diese Punkte, jeder genau einmal, in dieser Reihenfolge"}, je mit stand und einem Satz grund (hoechstens 200 Zeichen). Ein Befund nennt als punkt nur ${eigene.length === 1 ? "diesen Punkt" : "einen dieser Punkte"} oder null.`
+      : "Im Feld zielzustand stehen genau diese neun Punkte, jeder genau einmal, in dieser Reihenfolge, je mit stand und einem Satz grund (hoechstens 200 Zeichen).",
     "Jeder Punkt mit nicht_erfuellt hat mindestens einen Befund mit diesem punkt; ein Punkt mit erfuellt oder trifft_nicht_zu hat keinen.",
     "Jeder Befund bekommt genau eine Aktion: genau einen Vorschlag oder genau eine Aufgabe von Hand, deren befund seine Kennung ist. Kein Befund ohne Aktion, keiner mit zweien.",
     "Erlaubte Aenderungen im Container: ein Feld an einem bestehenden Tag, Trigger oder einer bestehenden Variable aendern; eine Variable vom Typ v (Datenschicht), c (Konstante) oder awec (Nutzerdaten fuer Enhanced Conversions) anlegen. Verboten: Tags oder Trigger anlegen, irgendetwas loeschen oder pausieren, Custom HTML, Custom JavaScript, Code-Felder, der CODE-Modus einer Variable.",
@@ -567,13 +747,42 @@ export function zielzustandBlock() {
   ].join("\n");
 }
 
-/** Der feste Auftrag an das Modell. Nur die Sprache der Antwort kommt vom Aufrufer, aus einer Liste von drei. */
-export function einschaetzungAnweisung(sprache = "de") {
+/** Worauf ein Aufruf je Bereich achtet (Lehren aus dem ersten echten Lauf, 15.12.2026). */
+const FOKUS = Object.freeze({
+  fast: "Dein Bereich ist FAST, das cookielose Messen von Smarketer: es braucht keine Einwilligung. Ein FAST-Tag, das selbst eine Einwilligung verlangt (einwilligung needed) oder direkt, ueber eine Trigger-Gruppe oder ueber eine Sperre an einem Einwilligungs-Trigger haengt (an_einwilligungs_trigger in der Faktentabelle), ist ein Fehler. FAST-Tag heisst: die Vorlage traegt das Wort FAST; der Name des Tags zaehlt nicht. Gibt es kein FAST-Tag, ist der Punkt nicht erfuellt, und der Befund bekommt eine Aufgabe von Hand.",
+  sst: "Dein Bereich ist das serverseitige Tracking: hat jeder aktive Google-Tag eine Server-URL (server_url in der Faktentabelle), ist es ueberall dieselbe, und sendet ein aktives GA4- oder Ads-Tag an eine Kennung, fuer die es keinen aktiven Google-Tag mit Server-URL gibt (ziele und alle_google_tags). Stimmt der Messweg im Container mit dem ueberein, was die Website zeigt.",
+  google_ads: "Dein Bereich ist Google Ads: gehoert jede Conversion-ID zu einem aktiven Google-Tag mit Server-URL (ziele in der Faktentabelle), kommen Bestellnummer, Wert und Waehrung der Conversion-Tags aus einer Variable, sind erweiterte Conversions eingerichtet, und gibt es einen aktiven Conversion Linker.",
+  microsoft_ads: "Dein Bereich ist Microsoft Ads (UET) und, wo genutzt, OpenAI Ads: laedt der Basis-Tag ueberall dort, wo ein Conversion- oder Ereignis-Tag feuert (vergleiche ausloeser_aufgeloest der Tags), welchen Stand hat die Einwilligung beim Start (ein Tag, das sie auf erteilt setzt, ist ein Befund), kommen Kauf-Ereignis und Wert aus einer Variable, und sind die uebergebenen Nutzerdaten wirklich Nutzerdaten: steht im Feld fuer E-Mail oder Telefon eine Variable, die dem Namen oder Typ nach etwas anderes liefert, etwa eine Einstellungs-Variable, ist das ein Befund. Nutzt der Kunde weder Microsoft Ads noch OpenAI Ads (keine Tags), trifft der Punkt nicht zu.",
+  ga4: "Dein Bereich ist GA4: haengen Konfiguration (Google-Tag) und Ereignisse an derselben Einwilligung und am selben Ziel, stimmen Ereignisse und Parameter, und liefern Felder wie country, region oder city inhaltlich das Richtige: eine Variable, die das Land aus einem Anzeigetext der Seite liest (merkmale dom_text) oder die Region aus der Stadt, ist ein Befund.",
+  einwilligung: "Dein Bereich ist die Einwilligung (Consent Mode Advanced). Pruefe, ob der Container in sich stimmig ist: haengt in einem Bereich ein Teil der aktiven Tags an einem Einwilligungs-Trigger und ein anderer nicht (alle_tags in der Faktentabelle), setzt ein Tag den Start-Zustand der Einwilligung, bevor Mess-Tags feuern, und setzt ein Tag sie beim Start auf erteilt.",
+});
+
+/**
+ * Der feste Auftrag an das Modell. Vom Aufrufer kommt nur die Sprache der Antwort (aus einer Liste von drei). bereich
+ * setzt der Hub selbst: je Bereich laeuft ein eigener Aufruf mit seinen Punkten des Zielzustands, der Faktentabelle
+ * und seinen Pflichtfragen. Ohne Bereich gilt der Auftrag dem ganzen Container, wie er vor dem Aufruf je Bereich war.
+ */
+export function einschaetzungAnweisung(sprache = "de", bereich = null) {
   const s = SPRACH_NAME[sprache] ?? SPRACH_NAME.de;
+  const b = Object.prototype.hasOwnProperty.call(PUNKTE_JE_BEREICH, bereich) ? bereich : null;
+  const jeBereich = b ? [
+    "Die Faktentabelle: im Block <fakten> steht, was das Programm aus dem Aufbau gerechnet hat. Je Tag eine Zeile (tags): Typ, Bereich, aktiv, Einwilligungs-Einstellung, ausloeser, ausloeser_aufgeloest (Trigger-Gruppen sind bis zu ihren Mitgliedern aufgeloest), sperren, an_einwilligungs_trigger (mit weg direkt, gruppe oder sperre), ziel (die Kennung, an die das Tag sendet; ziel_ueber nennt die Konstanten-Variable, aus der sie stammt) und server_url. Je Trigger (trigger): Typ, Mitglieder einer Gruppe, welche Tags er ausloest oder sperrt, und einwilligung_nach_name. Je Kennung (ziele): welche Google-Tags sie laden, ob einer davon aktiv ist und eine Server-URL hat, und welche Tags an sie senden. Unter zahlen stehen die Anzahlen. Eine Zeile nennt nur, was das Tag hat: fehlt ziel, server_url, sperren oder setzt_einwilligung, gibt es das an diesem Tag nicht. Zahlen und Listen nimmst du nur aus dieser Tabelle: du zaehlst nichts selbst und nennst keine Anzahl, die dort nicht steht. Eine Liste von Tags nennst du vollstaendig mit ihren Nummern, nie mit unter anderem oder und weitere. einwilligung_nach_name und nach_name sind Hinweise aus einem Namen, kein gelesener Code: nenne sie als Hinweis aus dem Namen.",
+    "",
+    "Sprache der Sicherheit: was die Faktentabelle eindeutig zeigt, sagst du als Tatsache. Keine Woerter wie wahrscheinlich, sehr wahrscheinlich, vermutlich, offenbar, anscheinend, very likely, likely oder probably, wo die Tabelle es zeigt. Was du nicht sehen kannst (Code, Klartext-Werte), nennst du nicht pruefbar und sagst, was ein Mensch nachsehen soll.",
+    "",
+    `${FOKUS[b]} Du bekommst nur die Tags dieses Bereichs und ihre gemeinsamen Bezuege (Trigger samt Gruppen-Mitgliedern, Variablen, bei Google auch alle Google-Tags). Jeder Befund hat bereich ${(BEFUND_BEREICHE[b] ?? [b]).join(" oder ")}. Die anderen Bereiche prueft ein eigener Aufruf: melde nichts ueber sie.`,
+    "",
+    "Ausloeser umstellen: den Ausloeser oder die Sperre eines Tags aenderst du mit einem Schritt art aendern am Tag, feld ausloeser, Doppelpunkt und der Nummer des Triggers, der heute am Tag steht (zum Beispiel ausloeser:40; fuer eine Sperre sperren:40). alt und neu haben dann art trigger, und wert ist je eine Trigger-Nummer aus dem Aufbau. Nur so, nie ueber ein anderes Feld; art trigger gibt es nur in diesem Feld.",
+    "",
+    "Drei Beispiele, die Nummern sind erfunden. Erstens, FAST hinter der Einwilligung: Tag 31 hat eine Vorlage mit dem Wort FAST, ausloeser 40; Trigger 40 ist eine Gruppe mit den Mitgliedern 52 und 7; Trigger 52 hat einwilligung_nach_name true, Trigger 7 nicht; an_einwilligungs_trigger nennt Trigger 52 mit weg gruppe. Befund im Bereich fast, punkt fast, stufe kritisch, wo: tag 31, feld ausloeser:40. Vorschlag dazu mit einem Schritt: art aendern, element_art tag, element_id 31, feld ausloeser:40, alt art trigger wert 40, neu art trigger wert 7 (das Mitglied der Gruppe ohne Einwilligung). Hat die Gruppe mehrere Mitglieder ohne Einwilligung, ersetzt kein einzelner Trigger die Gruppe: dann kein Vorschlag, sondern eine Aufgabe von Hand, die genau das sagt. Zweitens, ein Ereignis am Server vorbei: Tag 18 (gaawe, aktiv) hat im Feld measurementIdOverride fest das ziel Property B; alle anderen GA4-Ereignisse haben ziel Property A ueber die Variable {{GA4 Mess-ID}}; ziele zeigt fuer Property B keinen Google-Tag. Vorschlag mit einem Schritt: art aendern, element_art tag, element_id 18, feld measurementIdOverride, alt art kennung wert Property B, neu art variable wert {{GA4 Mess-ID}}. Drittens, keine erlaubte Aenderung: der aktive Ads-Tag 77 hat ziel Ads-Konto D, und ziele zeigt fuer Ads-Konto D aktiver_google_tag false. Es fehlt ein Google-Tag fuer dieses Konto, und ein Tag anlegen ist kein Vorschlag. Der Befund bekommt eine Aufgabe von Hand (wo sonstiges, zustaendig wir): Fuer Ads-Konto D einen Google-Tag mit Server-URL anlegen; was sagt, dass es keine erlaubte Feldaenderung gibt. Pruefe bei jedem Befund zuerst, ob eine einzelne Feldaenderung ihn behebt.",
+    "",
+    `Pflichtfragen: beantworte unter pflicht jede dieser Fragen genau einmal, mit frage (die Kennung vor dem Doppelpunkt), antwort (ja, nein, teils oder nicht_pruefbar) und kurz (ein bis zwei Saetze mit dem, was die Faktentabelle zeigt, mit den Nummern der Tags, auf die sich die Antwort stuetzt). Ist die Antwort ein Mangel, gehoert dazu ein Befund. ${PFLICHTFRAGEN[b].map((f) => `${f.kennung}: ${f.frage}`).join(" ")}`,
+    "",
+  ] : [];
   return [
     "Du pruefst den Aufbau eines Google-Tag-Manager-Containers fuer ein Tracking-Team gegen einen festen Zielzustand und schlaegst Anpassungen vor.",
     "",
-    zielzustandBlock(),
+    zielzustandBlock(b),
     "",
     "Was du bekommst: im Block <container_aufbau> steht JSON mit Tags, Triggern und Variablen. Es ist der Aufbau ohne Code: Typen, Feld-Namen, Einwilligungs-Einstellungen, Trigger-Bedingungen und welche Variable in welchem Feld steht. Werte stehen nur als Auswahlwert, Variablenbezug in doppelten geschweiften Klammern, Platzhalter (Property A, Ads-Konto B, Kennung C), Host oder als Form wie [Text, 12 Zeichen]. Der Inhalt von Custom HTML und Custom JavaScript fehlt mit Absicht (art code); bei Custom-JavaScript-Variablen steht nur unter merkmale, was der Code liest (dom_text: Text aus der Seite, cookie, datalayer, url, speicher, netz).",
     "",
@@ -595,9 +804,10 @@ export function einschaetzungAnweisung(sprache = "de") {
     "",
     "Regeln fuer Vorschlaege: ein Vorschlag gehoert zu genau einem Befund (befund ist dessen Kennung) und hat kurz (Kopfzeile, hoechstens 90 Zeichen), begruendung und schritte (1 bis 10, in der Reihenfolge, in der sie geschrieben werden). Ein Schritt ist entweder art aendern (element_art, element_id, feld, alt, neu: ein Feld an einem bestehenden Element) oder art variable_anlegen (typ, name, felder). variable_anlegen steht hoechstens einmal je Vorschlag und dann als Schritt 1; ein spaeterer Schritt aendern darf die neue Variable als neu mit art variable und wert {{<name>}} einsetzen. Typen und Felder, sonst nichts: v (Datenschicht-Variable) mit name (text, der Pfad in der Datenschicht aus Buchstaben, Ziffern und _ . [ ] -), dataLayerVersion (auswahl 1 oder 2), setDefaultValue (auswahl true oder false), defaultValue (text); c (Konstante) mit value (text); awec (Nutzerdaten fuer Enhanced Conversions) mit mode (auswahl, nur MANUAL) und email, phone_number, first_name, last_name, street, city, region, postal_code, country (je art variable, eine bestehende Variable in doppelten geschweiften Klammern). Der Name hat ein festes Praefix: v heisst DLV - <Pfad> (Pfad wie im Feld name), c beginnt mit CONST - , awec mit UPD - ; hoechstens 100 Zeichen, keine geschweiften und keine spitzen Klammern. Text-Werte ohne Code und ohne Klammern, hoechstens 200 Zeichen. Ein Schritt aendern aendert genau ein Feld an genau einem bestehenden Tag, Trigger oder einer bestehenden Variable. Nichts loeschen, nichts pausieren, keine Tags und keine Trigger anlegen. Nie ein Custom-HTML-Tag, nie eine Custom-JavaScript-Variable, nie ein Feld mit art code. element_id und feld muessen genau so im Aufbau stehen. Eine Zeile in einer Tabelle (art tabelle) nennst du als Feldname, Doppelpunkt, Zeilenname, zum Beispiel eventSettingsTable:country; das gilt auch fuer feld im Ort eines Befunds. Bei einem Trigger nennt feld entweder eine Bedingung mit ihrem feld aus dem Aufbau, Doppelpunkt und dem Teil links, operator oder rechts (zum Beispiel customEventFilter:1:rechts fuer den Ereignisnamen), oder eine Einstellung des Trigger-Typs unter felder. links ist nur eine Variable (art variable), operator nur ein Auswahlwert aus equals, contains, startsWith, endsWith, matchRegex, cssSelector, urlMatches, greater, greaterOrEquals, less, lessOrEquals, verneint mit not_ davor. Nie name oder type eines Triggers, keine neue und keine geloeschte Bedingung. Ein Trigger wirkt auf jeden Tag, der ihn unter ausloeser oder sperren nennt: nenne diese Tags in der begruendung. Eine Zeile, deren Name Leerzeichen oder Klammern hat, kann kein Vorschlag sein, nur ein Befund. alt ist der Wert, wie er im Aufbau steht (bei einer Zeile der Wert dieser Zeile). neu ist ein Auswahlwert (art auswahl), eine Variable, die es im Container schon gibt (art variable, mit doppelten geschweiften Klammern), ein einfacher Text ohne HTML und ohne Code (art text; ein Platzhalter wie Property A ist erlaubt) oder leer (art leer, wert null). Bist du nicht sicher, welcher neue Wert richtig ist, mach keinen Vorschlag, sondern eine Aufgabe von Hand mit den Schritten, die ein Mensch pruefen soll.",
     "",
+    ...jeBereich,
     "Von Hand: Vorschlaege gibt es nur fuer das, was im Container aenderbar ist. Was an der Website, am Cookie-Tool, in Stape oder im Server-Container liegt, kommt nach von_hand: kennung, befund (die Kennung des Befunds), was (ein Satz, hoechstens 200 Zeichen), schritte (0 bis 8 genaue Schritte, je hoechstens 200 Zeichen), wo (website, cookie_tool, stape, server_container, sonstiges) und wer zustaendig ist (kunde: Shop und Website; agentur: wer den Shop technisch betreut; wir: das Tracking-Team von Smarketer).",
     "",
-    `Antworte nur mit dem JSON der vorgegebenen Form, in der Sprache ${s}. Kurze, klare Saetze. Kennungen der Befunde b1, b2, ..., der Vorschlaege v1, v2, ..., der Aufgaben von Hand h1, h2, .... Hoechstens ${MAX.befunde} Befunde, ${MAX.vorschlaege} Vorschlaege und ${MAX.von_hand} Aufgaben von Hand, die wichtigsten zuerst. zusammenfassung: drei bis fuenf Saetze zum Stand des Containers, hoechstens ${MAX.zusammenfassung} Zeichen.`,
+    `Antworte nur mit dem JSON der vorgegebenen Form, in der Sprache ${s}. Kurze, klare Saetze. Kennungen der Befunde b1, b2, ..., der Vorschlaege v1, v2, ..., der Aufgaben von Hand h1, h2, .... Hoechstens ${b ? MAX.je_bereich[b] : MAX.befunde} Befunde, ${b ? MAX.je_bereich[b] : MAX.vorschlaege} Vorschlaege und ${b ? MAX.je_bereich[b] : MAX.von_hand} Aufgaben von Hand, die wichtigsten zuerst. zusammenfassung: ${b ? "ein Satz zum Stand dieses Bereichs, hoechstens 80 Zeichen" : `drei bis fuenf Saetze zum Stand des Containers, hoechstens ${MAX.zusammenfassung} Zeichen`}.`,
   ].join("\n");
 }
 
@@ -615,11 +825,14 @@ function material(x) {
  * dieselbe wie vorher. Die Conversion-Aktionen des Ads-Kontos (bereinigeAds) stehen nach der zweiten Quelle im Block
  * <ads_conversion_aktionen>; ohne sie steht die feste Zeile OHNE_ADS_DATEN.
  */
-export function einschaetzungMaterial(aufbau, website = null, wissen = null, ads = null) {
+export function einschaetzungMaterial(aufbau, website = null, wissen = null, ads = null, fakten = null) {
   const zwei = website ? `<website_ergebnis>\n${material(website)}\n</website_ergebnis>` : "OHNE_WEBSITE_DATEN";
   const ads_ = ads?.aktionen?.length ? `<ads_conversion_aktionen>\n${material(ads)}\n</ads_conversion_aktionen>` : "OHNE_ADS_DATEN";
   const drei = wissen?.faelle?.length ? `\n\n<wissensfaelle>\n${material(wissen)}\n</wissensfaelle>` : "";
-  return `<container_aufbau>\n${material(aufbau)}\n</container_aufbau>\n\n${zwei}\n\n${ads_}${drei}\n\nSchaetze diesen Container ein.`;
+  // Die Faktentabelle (ki-fakten.mjs) ist gerechnet aus dem bereinigten Aufbau, also ebenfalls Material ohne Klartext.
+  const tabelle = fakten ? `\n\n<fakten>\n${material(fakten)}\n</fakten>` : "";
+  const auftrag = fakten?.bereich ? `Schaetze den Bereich ${fakten.bereich} dieses Containers ein und beantworte seine Pflichtfragen.` : "Schaetze diesen Container ein.";
+  return `<container_aufbau>\n${material(aufbau)}\n</container_aufbau>${tabelle}\n\n${zwei}\n\n${ads_}${drei}\n\n${auftrag}`;
 }
 
 /**

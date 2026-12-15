@@ -35,6 +35,7 @@ import {
   type KiVorschlag,
   type Klasse,
 } from '../hub/ki-einschaetzung.mjs';
+import { MUSTER_AUSLOESER } from '../hub/ki-einschaetzung.mjs';
 import { KI_BETROFFEN_MAX, kiTriggerFeldFehler } from '../shared/kiFeld';
 import type { VorschlaegeAntwort } from '../shared/vorschlaege';
 import type { VorschlagKarte } from './vorschlagAnzeige';
@@ -194,6 +195,10 @@ function variableDa(k: PruefKontext, bezug: string): boolean {
 /** Every reason this change step cannot be ticked, in the order of GRUENDE. Empty = it can. */
 export function gruendeVon(v: KiEinzel, k: PruefKontext): Grund[] {
   const aus = new Set<Grund>();
+  // Moving the firing trigger or exception of a tag (Hub contract since #325: field ausloeser:<n> / sperren:<n>, values
+  // of art trigger): the extension does not write it yet. The card is shown, locked with this one reason (15.12.2026).
+  // (Own wording on purpose: the counter-checks ki-haken-* anchor on the lines of the full check further down.)
+  if (MUSTER_AUSLOESER.test(v.feld)) return k.schreibenAn ? ['feld_nicht_schreibbar'] : ['feld_nicht_schreibbar', 'schalter_aus'];
   const teile = feldTeile(v.feld);
   // The data must be a workspace: a version cannot be changed.
   if (!k.arbeitsbereich) aus.add('kein_arbeitsbereich');

@@ -344,3 +344,36 @@ test('without a connection the decision waits in the outbox with its id and goes
   assert.equal(ok.calls[0].args.p_kennung, '00000000-0000-4000-8000-000000000001');
   assert.deepEqual(await ok.sync.outbox(), []);
 });
+
+// --- Hub contract since #325: moving the firing trigger of a tag (15.12.2026) -------------------------------------
+const umhaengen = (feld = 'ausloeser:30') => ({ art: 'aendern', element_art: 'tag', element_id: '10', feld, alt: { art: 'trigger', wert: '30' }, neu: { art: 'trigger', wert: '31' } });
+
+test('Hub-Vertrag: eine Antwort mit "Ausloeser umstellen" wird angenommen, nicht ganz verworfen', () => {
+  const e = structuredClone(antwort().einschaetzung);
+  e.vorschlaege[0].schritte = [umhaengen()];
+  const p = qa.pruefeEinschaetzung(JSON.stringify(e), { mitWebsite: true });
+  assert.equal(p.ok, true, p.grund);
+});
+
+test('Ausloeser umstellen: die Karte steht da, gesperrt mit "schreibt die Erweiterung noch nicht"', () => {
+  for (const feld of ['ausloeser:30', 'sperren:30']) {
+    const p = pruefe([umhaengen(feld)]);
+    assert.deepEqual([p.haken, p.grund, p.schritt], [false, 'feld_nicht_schreibbar', 1], feld);
+  }
+  // In a card with other steps the other steps are not the reason.
+  assert.equal(pruefe([aendern({ feld: 'eventName', alt: { art: 'auswahl', wert: 'purchase' }, neu: { art: 'auswahl', wert: 'x' } }), umhaengen()]).schritt, 2);
+});
+
+test('Ausloeser umstellen: GTM-Begriff und Name des Triggers auf der Karte', () => {
+  qa.setLang('de');
+  try {
+    assert.equal(qa.feldAnzeige('tag', 'ausloeser:30'), 'Trigger (Auslösung)');
+    assert.equal(qa.feldAnzeige('tag', 'sperren:30'), 'Ausnahme');
+    const k = { quelle: 'claude', id: 'c:b1', rolle: 'kern', wirkung: 'hoch', stufe: 'warnung', befund: antwort().einschaetzung.befunde[0], aktion: { art: 'vorschlag', v: vorschlag([umhaengen()]) } };
+    const namen = { 'tag/10': 'GA4 - Kauf', 'trigger/30': 'ce - purchase', 'trigger/31': 'ce - purchase ohne Einwilligung' };
+    const zeilen = qa.bestaetigenZeilen(k, { name: (a, id) => namen[`${a}/${id}`] ?? null, zeige: (s) => s, betroffen: () => null });
+    assert.deepEqual(zeilen, ['GA4 - Kauf · Trigger (Auslösung): ce - purchase → ce - purchase ohne Einwilligung']);
+  } finally {
+    qa.setLang('en');
+  }
+});

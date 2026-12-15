@@ -360,8 +360,11 @@ export const MUTATIONEN = {
   'feld-anzeige-tabelle': anzeige(FELD_ANZEIGE, "  eventSettingsTable: 'parameter',", "  eventSettingsTable: 'konfiguration',"),
   'feld-anzeige-zeile-intern': anzeige(FELD_ANZEIGE, "  if (z) return tf(TABELLEN[z[1]] ?? 'parameter', { name: z[2] });", "  if (z) return tf('feld', { name: feld });"),
   'feld-anzeige-variable': anzeige(FELD_ANZEIGE, "  if (art === 'variable' && (VARIABLE", "  if (art === 'variable' && false && (VARIABLE"),
-  'feld-anzeige-bestaetigen-schritt': anzeige(KARTEN_BLOCK, '${feldAnzeige(s.element_art, s.feld)}: ${wertText(s.alt, d.zeige)}', '${s.feld}: ${wertText(s.alt, d.zeige)}'),
+  'feld-anzeige-bestaetigen-schritt': anzeige(KARTEN_BLOCK, '${feldAnzeige(s.element_art, s.feld)}: ${wertText(s.alt, d)}', '${s.feld}: ${wertText(s.alt, d)}'),
   'feld-anzeige-bestaetigen-regel': anzeige(KARTEN_BLOCK, " · ${feldAnzeige('tag', r.vorschlag.feld)}: ${regelAltText(r)}", ' · ${r.vorschlag.feld}: ${regelAltText(r)}'),
   'feld-anzeige-intern-doppelt': anzeige(KARTEN_BLOCK, "return [...new Set(k.aktion.v.schritte.flatMap((s) => (s.art === 'aendern' ? [s.feld] : [])))];", "return k.aktion.v.schritte.flatMap((s) => (s.art === 'aendern' ? [s.feld] : []));"),
+  'ausloeser-ohne-sperre': ziel('src/content/kiPruefung.ts', '  if (MUSTER_AUSLOESER.test(v.feld)) return ', '  if (false) return '),
+  'ausloeser-anzeige-fehlt': ziel(FELD_ANZEIGE, '  if (a) return tf(a[1] === \'sperren\' ? \'sperren\' : \'ausloeser\');', ''),
+  'ausloeser-wert-als-nummer': ziel(KARTEN_BLOCK, "w.art === 'trigger' && typeof w.wert === 'string' ? (d.name('trigger', w.wert) ?? `Trigger ${w.wert}`) : ", ''),
   'feld-anzeige-intern-regel': anzeige(KARTEN_BLOCK, '  if (k.quelle === \'regel\') return [k.regel.vorschlag.feld];', '  if (k.quelle === \'regel\') return [];'),
 };

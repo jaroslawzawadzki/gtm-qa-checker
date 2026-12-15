@@ -3,7 +3,7 @@
 export const ELEMENT_ARTEN: readonly ['tag', 'trigger', 'variable'];
 export const BEREICHE: readonly ['fast', 'sst', 'google_ads', 'microsoft_ads', 'openai_ads', 'ga4', 'sonstiges'];
 export const STUFEN: readonly ['kritisch', 'warnung', 'hinweis'];
-export const NEU_ARTEN: readonly ['auswahl', 'variable', 'text', 'leer'];
+export const NEU_ARTEN: readonly ['auswahl', 'variable', 'text', 'leer', 'trigger'];
 export const QUELLEN: readonly ['container', 'website', 'beide'];
 export const VON_HAND_ORTE: readonly ['website', 'cookie_tool', 'stape', 'server_container', 'sonstiges'];
 export const ZUSTAENDIGE: readonly ['kunde', 'agentur', 'wir'];
@@ -63,6 +63,8 @@ export const TRIGGER_GRUPPEN: readonly ['filter', 'customEventFilter', 'autoEven
 export const MUSTER_BEDINGUNG: RegExp;
 /** <gruppe>:<n>:<links|operator|rechts> */
 export const MUSTER_BEDINGUNG_TEIL: RegExp;
+/** Firing trigger or exception of a tag: ausloeser:<trigger number> or sperren:<trigger number>, values of art trigger. */
+export const MUSTER_AUSLOESER: RegExp;
 /** Operators of a condition in the API v2; negated with not_ in front. */
 export const TRIGGER_OPERATOREN: readonly string[];
 /** Is this field name allowed in a suggestion for a trigger? The reason, or null. */

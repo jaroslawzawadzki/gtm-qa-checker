@@ -39,9 +39,9 @@ test('store manifest 0.9.0: identity, oauth2, Tag Manager host, storage, the thr
   const q = quelle();
   const m = cfg.storeManifest({ ...q, key: 'x' });
   assert.equal('key' in m, false, 'store manifest carries a key');
-  // 0.9.1 (15.12.2026): the next store package after 0.9.0, with the loading state of the assessment by Claude.
-  assert.equal(m.version, '0.9.1');
-  assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.9.1', 'package.json has another version');
+  // 0.9.2 (15.12.2026): GTM terms on the cards, "not available right now", the Hub contract with firing triggers.
+  assert.equal(m.version, '0.9.2');
+  assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.9.2', 'package.json has another version');
   assert.deepEqual([...m.permissions].sort(), ['identity', 'storage']);
   assert.deepEqual(m.host_permissions, [...HOSTS_082, WRITE_HOST]);
   assert.deepEqual(m.oauth2.scopes, [cfg.WRITE_SCOPE]);

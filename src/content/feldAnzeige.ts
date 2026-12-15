@@ -22,6 +22,8 @@ const tf = defineMessages({
     konfiguration: 'Configuration parameter {name}',
     nutzereigenschaft: 'User property {name}',
     feld: 'Field {name}',
+    ausloeser: 'Firing trigger',
+    sperren: 'Exception',
     einwilligung: 'Consent settings',
     k_conversionId: 'Conversion ID',
     k_conversionLabel: 'Conversion label',
@@ -54,6 +56,8 @@ const tf = defineMessages({
     konfiguration: 'Konfigurationsparameter {name}',
     nutzereigenschaft: 'Nutzereigenschaft {name}',
     feld: 'Feld {name}',
+    ausloeser: 'Trigger (Auslösung)',
+    sperren: 'Ausnahme',
     einwilligung: 'Einwilligungseinstellungen',
     k_conversionId: 'Conversion-ID',
     k_conversionLabel: 'Conversion-Label',
@@ -86,6 +90,8 @@ const tf = defineMessages({
     konfiguration: 'Parametr konfiguracji {name}',
     nutzereigenschaft: 'Właściwość użytkownika {name}',
     feld: 'Pole {name}',
+    ausloeser: 'Reguła uruchamiająca',
+    sperren: 'Wyjątek',
     einwilligung: 'Ustawienia zgody',
     k_conversionId: 'Identyfikator konwersji',
     k_conversionLabel: 'Etykieta konwersji',
@@ -119,6 +125,7 @@ const SCHLUESSEL = ['conversionId', 'conversionLabel', 'conversionValue', 'curre
 const VARIABLE = ['name', 'value', 'defaultValue'] as const;
 const CONSENT_FELD = 'consentSettings.consentStatus';
 const ZEILE = /^(\w+):(.+)$/;
+const AUSLOESER = /^(ausloeser|sperren):[0-9]{1,12}$/;
 
 /**
  * The GTM term for a field of a suggestion: a trigger condition part, a table row, a known setting, or "Field <key>"
@@ -136,6 +143,9 @@ export function feldAnzeige(art: 'tag' | 'trigger' | 'variable', feld: string): 
     return tf(gruppe === 'autoEventFilter' ? 'aktivierung' : 'bedingung', { n, teil: tf(`teil_${teil}` as 'teil_links' | 'teil_operator' | 'teil_rechts') });
   }
   if (feld === CONSENT_FELD) return tf('einwilligung');
+  // Firing trigger or exception of a tag (Hub contract since #325: ausloeser:<n>, sperren:<n>); the value names the trigger.
+  const a = AUSLOESER.exec(feld);
+  if (a) return tf(a[1] === 'sperren' ? 'sperren' : 'ausloeser');
   const z = ZEILE.exec(feld);
   if (z) return tf(TABELLEN[z[1]] ?? 'parameter', { name: z[2] });
   if (art === 'variable' && (VARIABLE as readonly string[]).includes(feld)) return tf(`v_${feld}` as `v_${(typeof VARIABLE)[number]}`);

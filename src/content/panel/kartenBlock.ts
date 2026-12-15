@@ -278,7 +278,10 @@ function hakenMarke(): SVGElement {
 }
 
 // --- line 2 ------------------------------------------------------------------------------------------------------
-const wertText = (w: { art: string; wert: string | null }, zeige: (s: string) => string): string => kiWertAnzeige(w, zeige);
+// A value of art trigger (field ausloeser:<n> / sperren:<n> of a tag, Hub contract since #325) is a trigger number:
+// shown with the trigger's name, as GTM shows it.
+const wertText = (w: { art: string; wert: string | null }, d: Pick<KartenDaten, 'name' | 'zeige'>): string =>
+  w.art === 'trigger' && typeof w.wert === 'string' ? (d.name('trigger', w.wert) ?? `Trigger ${w.wert}`) : kiWertAnzeige(w, d.zeige);
 
 function wechsel(alt: string, neu: string): HTMLElement {
   return h('div', { class: 'vl-wechsel kk-wechsel' }, h('span', { class: 'vl-alt' }, alt), h('span', { class: 'vl-pfeil', 'aria-hidden': 'true' }, '→'), h('span', { class: 'vl-neu' }, neu));
@@ -292,7 +295,7 @@ function schrittZeile(s: KiSchritt, i: number, k: KarteClaude, d: KartenDaten, m
     'li',
     { class: 'kk-schritt' },
     h('span', { class: 'kk-el' }, tc('einsetzen', { element, feld: feldAnzeige(s.element_art, s.feld) })),
-    mitWechsel ? wechsel(wertText(s.alt, d.zeige), wertText(s.neu, d.zeige)) : h('span', { class: 'kk-neu-kurz' }, ` → ${wertText(s.neu, d.zeige)}`),
+    mitWechsel ? wechsel(wertText(s.alt, d), wertText(s.neu, d)) : h('span', { class: 'kk-neu-kurz' }, ` → ${wertText(s.neu, d)}`),
     betroffen ? h('div', { class: 'ki-betroffen kk-betroffen' }, betroffenText(betroffen)) : null,
   );
 }
@@ -503,7 +506,7 @@ export function bestaetigenZeilen(k: Karte, d: Pick<KartenDaten, 'name' | 'zeige
     if (s.art === 'variable_anlegen') return tc('anlegen', { name: s.name });
     const element = d.name(s.element_art, s.element_id) ?? `${s.element_art} ${s.element_id}`;
     const betroffen = s.element_art === 'trigger' ? d.betroffen(k, i) : null;
-    return `${element} · ${feldAnzeige(s.element_art, s.feld)}: ${wertText(s.alt, d.zeige)} → ${wertText(s.neu, d.zeige)}${betroffen ? ` (${betroffenText(betroffen)})` : ''}`;
+    return `${element} · ${feldAnzeige(s.element_art, s.feld)}: ${wertText(s.alt, d)} → ${wertText(s.neu, d)}${betroffen ? ` (${betroffenText(betroffen)})` : ''}`;
   });
 }
 
