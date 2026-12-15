@@ -34,6 +34,7 @@ export { waehlbar, gruppen, gewaehlte, setzeUm } from '../src/content/vorschlagL
 export { baueAufbau, rohAufbau, merkmaleAusCode, abdruck as kiAbdruck, koerper as kiKoerper, MAX_BYTES as KI_MAX_BYTES } from '../src/llm/aufbau';
 export { bereinigeAufbau, platzhalterKarte, pruefeEinschaetzung, klassifiziere } from '../src/hub/ki-einschaetzung.mjs';
 export { einschaetzung as hubAiEinschaetzung } from '../src/llm/providers';
+export { erweiterungVersion, versionKopf, VERSION_KOPF } from '../src/shared/erweiterungVersion';
 export { holeEinschaetzung, leseAntwort as leseKiAntwort, grundAus, speicherSchluessel, stationen as kiStationen, ueblicheDauer, dauerDazu, erneutSinnvoll, DAUER_SCHLUESSEL, DAUER_MAX, DAUER_MIN } from '../src/content/kiEinschaetzung';
 export { KI_ZEITLIMIT_MS } from '../src/llm/aufbau';
 export { pruefeVorschlag, gruendeVon, kiSchreibenAn, kiGewaehlte, regelWiderspruch, feldJetzt, feldTeile, bedingungJetzt, GRUENDE as KI_GRUENDE } from '../src/content/kiPruefung';

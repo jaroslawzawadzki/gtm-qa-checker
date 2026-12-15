@@ -19,6 +19,7 @@ import { ABLEHN_GRUENDE } from '../hub/ki-einschaetzung.mjs';
 import type { LintResult } from '../qa/linter';
 import type { EntityRef, Finding } from '../qa/rules';
 import { leseAntwort, LEERE_ANTWORT, type VorschlaegeAntwort } from './vorschlaege';
+import { versionKopf } from './erweiterungVersion';
 
 export interface HubTransport {
   rpc(name: string, args: Record<string, unknown>): Promise<unknown>;
@@ -443,7 +444,7 @@ export function rawTransport(config: () => Promise<HubConfig | null>, doFetch: t
       try {
         res = await doFetch(`${c.url.replace(/\/+$/, '')}/rest/v1/rpc/${name}`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', apikey: c.apikey, Authorization: `Bearer ${c.apikey}` },
+          headers: { 'Content-Type': 'application/json', apikey: c.apikey, Authorization: `Bearer ${c.apikey}`, ...versionKopf() },
           body: JSON.stringify(args),
         });
       } catch (e) {

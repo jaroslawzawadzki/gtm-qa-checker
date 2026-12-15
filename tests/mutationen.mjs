@@ -367,4 +367,9 @@ export const MUTATIONEN = {
   'ausloeser-anzeige-fehlt': ziel(FELD_ANZEIGE, '  if (a) return tf(a[1] === \'sperren\' ? \'sperren\' : \'ausloeser\');', ''),
   'ausloeser-wert-als-nummer': ziel(KARTEN_BLOCK, "w.art === 'trigger' && typeof w.wert === 'string' ? (d.name('trigger', w.wert) ?? `Trigger ${w.wert}`) : ", ''),
   'feld-anzeige-intern-regel': anzeige(KARTEN_BLOCK, '  if (k.quelle === \'regel\') return [k.regel.vorschlag.feld];', '  if (k.quelle === \'regel\') return [];'),
+  // 0.9.3: the version goes with every Hub request (tests/hub-version.test.mjs), one counter-check per request path.
+  'version-kopf-rpc': { file: HUB_SYNC, from: 'Bearer ${c.apikey}`, ...versionKopf() }', to: 'Bearer ${c.apikey}` }', test: 'tests/hub-version.test.mjs' },
+  'version-kopf-einschaetzung': { file: KI, from: 'Bearer ${kennwort}`, ...versionKopf() }', to: 'Bearer ${kennwort}` }', test: 'tests/hub-version.test.mjs' },
+  'version-kopf-ki': { file: KI, from: 'Bearer ${hub.password}`, ...versionKopf() }', to: 'Bearer ${hub.password}` }', test: 'tests/hub-version.test.mjs' },
+  'version-kopf-form': { file: 'src/shared/erweiterungVersion.ts', from: "typeof v === 'string' && FORM.test(v) ? v : null", to: "typeof v === 'string' && v ? v : null", test: 'tests/hub-version.test.mjs' },
 };

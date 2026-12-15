@@ -13,6 +13,7 @@ import { defineMessages } from '../i18n';
 import { bereinigeStreng } from '../hub/ki-bereinigung.mjs';
 import { bereinigeAufbau } from '../hub/ki-einschaetzung.mjs';
 import { KI_ZEITLIMIT_MS, koerper, MAX_BYTES } from './aufbau';
+import { versionKopf } from '../shared/erweiterungVersion';
 
 const t = defineMessages({
   en: {
@@ -89,7 +90,7 @@ export async function einschaetzung(hub: HubAi | null, inhalt: string, doFetch: 
   try {
     res = await doFetch(`${hub.url.replace(/\/+$/, '')}/ki/v1/einschaetzung`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${kennwort}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${kennwort}`, ...versionKopf() },
       body,
       signal: abbruch.signal,
     });
@@ -115,7 +116,7 @@ export async function complete(hub: HubAi | null, art: AiArt, system: string, us
   try {
     res = await doFetch(`${hub.url.replace(/\/+$/, '')}/ki/v1/${art}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hub.password}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hub.password}`, ...versionKopf() },
       body: JSON.stringify({ container: containerOf(user), inhalt: bereinigeStreng(user), anweisung: system }),
     });
   } catch (e) {
