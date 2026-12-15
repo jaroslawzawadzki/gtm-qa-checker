@@ -8,6 +8,7 @@ import { BEREICHE, type Bereich, type KiBefund, type KiVorschlag, type KiWert } 
 import { SCHREIBTEIL } from '../../shared/fassung';
 import type { KeinGrund, KiZustand, Quellen } from '../kiEinschaetzung';
 import type { Grund, Pruefung } from '../kiPruefung';
+import { betroffenKurz, type BetroffenerTag } from '../kiUmsetzen';
 import { h } from './dom';
 import { hakenAus } from '../vorschlagKarte';
 
@@ -97,7 +98,14 @@ const tki = defineMessages({
     g_leer_form: 'empty must not carry a value',
     g_feld_nicht_schreibbar: 'the extension does not write this field yet',
     g_wert_nicht_schreibbar: 'the extension does not write this value yet',
+    g_betroffene_tags_fehlen: 'it is not known which tags use this trigger',
+    g_zu_viele_betroffene_tags: 'more than 100 tags use this trigger; change it in GTM by hand',
     g_schalter_aus: 'switch off',
+    betrifft0: 'affects no tag',
+    betrifft1: 'affects 1 tag: {namen}',
+    betrifft: 'affects {n} tags: {namen}',
+    weitere: 'and {k} more',
+    ausnahme: 'exception',
     umsetzen: 'Apply selected ({n})',
     bestaetigenFrage: 'Create {n} changes by Claude in the workspace?',
     bestaetigenHinweis: 'Only the workspace changes. Nothing is published.',
@@ -194,7 +202,14 @@ const tki = defineMessages({
     g_leer_form: 'leer darf keinen Wert tragen',
     g_feld_nicht_schreibbar: 'dieses Feld schreibt die Erweiterung noch nicht',
     g_wert_nicht_schreibbar: 'diesen Wert schreibt die Erweiterung noch nicht',
+    g_betroffene_tags_fehlen: 'welche Tags diesen Trigger nutzen, ist nicht bekannt',
+    g_zu_viele_betroffene_tags: 'mehr als 100 Tags nutzen diesen Trigger; bitte in GTM von Hand ändern',
     g_schalter_aus: 'Schalter aus',
+    betrifft0: 'betrifft keinen Tag',
+    betrifft1: 'betrifft 1 Tag: {namen}',
+    betrifft: 'betrifft {n} Tags: {namen}',
+    weitere: 'und {k} weitere',
+    ausnahme: 'Ausnahme',
     umsetzen: 'Ausgewählte umsetzen ({n})',
     bestaetigenFrage: '{n} Änderungen von Claude im Arbeitsbereich anlegen?',
     bestaetigenHinweis: 'Es ändert sich nur der Arbeitsbereich. Nichts wird veröffentlicht.',
@@ -291,7 +306,14 @@ const tki = defineMessages({
     g_leer_form: 'puste nie może mieć wartości',
     g_feld_nicht_schreibbar: 'rozszerzenie jeszcze nie zapisuje tego pola',
     g_wert_nicht_schreibbar: 'rozszerzenie jeszcze nie zapisuje tej wartości',
+    g_betroffene_tags_fehlen: 'nie wiadomo, które tagi używają tego wyzwalacza',
+    g_zu_viele_betroffene_tags: 'ponad 100 tagów używa tego wyzwalacza; zmień go ręcznie w GTM',
     g_schalter_aus: 'przełącznik wyłączony',
+    betrifft0: 'nie dotyczy żadnego tagu',
+    betrifft1: 'dotyczy 1 tagu: {namen}',
+    betrifft: 'dotyczy tagów ({n}): {namen}',
+    weitere: 'i {k} innych',
+    ausnahme: 'wyjątek',
     umsetzen: 'Zastosuj zaznaczone ({n})',
     bestaetigenFrage: 'Utworzyć {n} zmian Claude w obszarze roboczym?',
     bestaetigenHinweis: 'Zmienia się tylko obszar roboczy. Nic nie jest publikowane.',
@@ -307,6 +329,17 @@ const tki = defineMessages({
 
 /** The reason a suggestion cannot be ticked, in the language of the panel. */
 export const grundText = (g: Grund): string => tki(`g_${g}` as const);
+
+/**
+ * "affects n tags: Name1, Name2 (exception), ... and k more" for a trigger suggestion, with the real names (only in the
+ * panel, never sent). A tag that has the trigger as an exception (blocking trigger) is marked.
+ */
+export function betroffenText(liste: readonly BetroffenerTag[]): string {
+  if (!liste.length) return tki('betrifft0');
+  const { zeigen, weitere } = betroffenKurz(liste);
+  const namen = zeigen.map((t) => (t.sperrt ? `${t.name} (${tki('ausnahme')})` : t.name)).join(', ') + (weitere ? ` ${tki('weitere', { k: weitere })}` : '');
+  return liste.length === 1 ? tki('betrifft1', { namen }) : tki('betrifft', { n: liste.length, namen });
+}
 /** "Rule and Claude contradict each other" (also shown on the row of the rule suggestion). */
 export const regelWiderspruchText = (): string => tki('regelWiderspruch');
 
@@ -324,6 +357,8 @@ export interface KiBlockDaten {
   zeige: (wert: string) => string;
   /** Opens the full list filtered to the element, or null when that is not possible. */
   oeffne: ((art: string, id: string) => void) | null;
+  /** A trigger suggestion: the tags that use the trigger (real names, only locally), or null when not known. */
+  betroffen: (v: KiVorschlag) => readonly BetroffenerTag[] | null;
   /** Ticked suggestions (kennung). Nothing is ticked by default. */
   auswahl: Set<string>;
   neuZeichnen: () => void;
@@ -451,6 +486,9 @@ function vorschlag(v: KiVorschlag, d: KiBlockDaten): HTMLElement {
         : ergebnis.ok
           ? h('div', { class: 'vl-ergebnis' }, [tki('angelegt'), ergebnis.text].filter(Boolean).join(' '))
           : h('div', { class: 'vl-ergebnis err' }, ergebnis.text);
+  // A trigger acts on every tag that uses it: which ones stands in the row, before the tick (Daniel 14.12.2026).
+  // Unknown has no line here; the row says why it cannot be ticked (betroffene_tags_fehlen).
+  const betroffen = v.element_art === 'trigger' ? d.betroffen(v) : null;
   return h(
     'li',
     { class: 'vl-zeile' },
@@ -459,6 +497,7 @@ function vorschlag(v: KiVorschlag, d: KiBlockDaten): HTMLElement {
       'div',
       { class: 'vl-inhalt' },
       h('div', { class: 'ki-kopf' }, name, h('span', { class: 'ki-feld' }, ` · ${v.feld}`)),
+      betroffen ? h('div', { class: 'ki-betroffen' }, betroffenText(betroffen)) : null,
       h(
         'div',
         { class: 'vl-wechsel' },
@@ -492,7 +531,8 @@ function umsetzFuss(e: { vorschlaege: KiVorschlag[] }, d: KiBlockDaten): Node[] 
     setTimeout(() => ja.isConnected && ja.focus(), 0);
     const zeile = (v: KiVorschlag): string => {
       const name = d.name(v.element_art, v.element_id) ?? `${v.element_art} ${v.element_id}`;
-      return `${name} · ${v.feld}: ${wertText(v.alt, d.zeige).text} → ${wertText(v.neu, d.zeige).text}`;
+      const betroffen = v.element_art === 'trigger' ? d.betroffen(v) : null;
+      return `${name} · ${v.feld}: ${wertText(v.alt, d.zeige).text} → ${wertText(v.neu, d.zeige).text}${betroffen ? ` (${betroffenText(betroffen)})` : ''}`;
     };
     return [
       h(

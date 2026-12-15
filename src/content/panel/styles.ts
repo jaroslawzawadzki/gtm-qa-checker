@@ -430,6 +430,7 @@ ol.top.ki-vorschlaege { margin-top: 12px; }
 .ki-kopf { padding: 0 10px; font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
 .ki-feld { font-weight: 400; color: var(--text-2); }
 .ki-grund { margin: 3px 0 0; padding: 0 10px; font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.ki-betroffen { margin: 3px 0 0; padding: 0 10px; font-size: 12px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 .ki-braucht { margin: 3px 0 0; padding: 0 10px; font-size: 12px; font-weight: 600; color: var(--warn); }
 .sev-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
 .sev-dot.critical { background: var(--crit-line); }

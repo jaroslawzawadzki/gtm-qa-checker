@@ -191,20 +191,57 @@ export function istFastTag(tag, cv) {
   const name = vorlagenName(cv, tag);
   return name !== null && FAST_WORT.test(name);
 }
+/**
+ * Strukturierte Daten (schema.org, Regel v2, Auftrag Daniel 14.12.2026). Ein Custom-HTML-Tag, dessen html nach dem
+ * Entfernen von Kommentaren und Leerraum nur aus einem oder mehreren Bloecken <script type="application/ld+json">...</script>
+ * besteht, sendet nichts: der Browser fuehrt einen solchen Block nicht aus. Kein anderes Skript, kein src=, kein img oder
+ * iframe, kein fetch, XMLHttpRequest, sendBeacon, document.write oder new Image, nirgends im html. GTM-Variablen {{...}} im
+ * JSON sind erlaubt. Rueckgabe:
+ *   "rein"        nur JSON-LD-Bloecke: von der Regel ausgenommen, gezaehlt als "ausgenommen: strukturierte Daten (n)"
+ *   "per_skript"  nennt ld+json, ist aber kein reiner Block und zeigt kein Sende-Signal (baut JSON-LD per JavaScript):
+ *                 nicht pruefbar statt Treffer
+ *   null          alles andere, auch JSON-LD plus Pixel: die Regel prueft wie bisher
+ */
+const LD_JSON = /ld\+json/i;
+const LD_BLOCK = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+const LD_TYP = /\btype\s*=\s*(["']?)application\/ld\+json\1(?=[\s/>]|$)/i;
+const LD_VERBOTEN = /<\s*(script|img|iframe)\b|\bsrc\s*=|\bfetch\s*\(|XMLHttpRequest|sendBeacon|document\s*\.\s*write|new\s+Image\b/i;
+const SENDE_SIGNAL = /<\s*(img|iframe)\b|\bsrc\s*=|\bfetch\s*\(|XMLHttpRequest|sendBeacon|new\s+Image\b/i;
+export function strukturierteDaten(tag) {
+  if (tag?.type !== "html") return null;
+  const html = paramWert(tag, "html").replace(/<!--[\s\S]*?-->/g, "");
+  if (!LD_JSON.test(html)) return null;
+  let bloecke = 0, rein = true;
+  const rest = html.replace(LD_BLOCK, (_, attribute, inhalt) => {
+    bloecke++;
+    if (!LD_TYP.test(attribute) || /\bsrc\s*=/i.test(attribute) || LD_VERBOTEN.test(inhalt)) rein = false;
+    return "";
+  });
+  if (rein && bloecke > 0 && rest.trim() === "") return "rein";
+  return PIXEL_CODE.test(html) || SENDE_SIGNAL.test(html) ? null : "per_skript";
+}
+const STRUKTURIERT_GRUND = "Tag baut strukturierte Daten (JSON-LD) per JavaScript; ob es ausserdem etwas sendet, zeigt der Container nicht sicher: Code des Tags ansehen";
+
 function pruefeDrittTag(e, regel, einstellung = {}) {
   const cv = kern(e?.web);
   if (!cv) return nichtPruefbar(regel, "Web-Container nicht gelesen");
   const ausgenommen = new Set(liste(einstellung.ausgenommene_tag_typen).map(text));
-  const t = [], u = [];
+  const t = [], u = [], strukturiert = [];
   for (const tag of aktiveTags(cv)) {
     if (istGoogleTyp(tag.type) || ausgenommen.has(text(tag.type)) || istBannerTag(tag, cv)) continue;
     if (istFastTag(tag, cv)) continue;
     if (consentStatus(tag) !== "notset") continue;
+    const sd = strukturierteDaten(tag);
+    if (sd === "rein") { strukturiert.push({ tag_id: text(tag?.tagId) || null, tag: text(tag?.name) }); continue; }
+    if (sd === "per_skript") { u.push(unsicherEintrag("web", tag, STRUKTURIERT_GRUND)); continue; }
     const hinweis = triggerMitConsentHinweis(cv, tag);
     if (hinweis.length) { u.push(unsicherEintrag("web", tag, bannerEreignisGrund(hinweis))); continue; }
     t.push(treffer(regel.schluessel, "web", cv, tag, "keine Einwilligungs-Einstellung am Tag (consentSettings nicht gesetzt)", { consent: "nicht gesetzt" }));
   }
-  return abschluss(regel, { treffer: t, unsicher: u });
+  const ergebnis = abschluss(regel, { treffer: t, unsicher: u });
+  return strukturiert.length
+    ? { ...ergebnis, ausgenommen_fest: [{ art: "strukturierte_daten", anzahl: strukturiert.length, text: `ausgenommen: strukturierte Daten (${strukturiert.length})`, tags: strukturiert }] }
+    : ergebnis;
 }
 
 // ───────────── Regel 3: Text statt Nummer als Conversion-ID ─────────────
@@ -440,11 +477,11 @@ export const CONTAINER_REGELN = [
     text: "In der veroeffentlichten Version traegt ein aktives Tag eine fest eingetragene Test-Kennung (Feld testId, test_event_code oder test_code) oder debug_mode steht fest auf true.",
     felder: ["tag.parameter", "tag.paused", "variable (Konstanten)"],
     nicht_pruefbar: "Die Test-Kennung kommt aus einer Variable, deren Wert erst zur Laufzeit feststeht, oder kein Container wurde gelesen." },
-  { schluessel: "container.dritt_tag_ohne_einwilligung", name: "Tag ohne Einwilligungs-Einstellung (kein Google-Tag)", version: 1, braucht: "container_web", dringlichkeit: "kritisch", pruefe: pruefeDrittTag,
-    text: "Im Web-Container hat ein aktives Tag, das nicht von Google stammt, kein Banner-Tag und kein FAST-Tag ist, keine Einwilligungs-Einstellung (consentSettings nicht gesetzt). Banner-Tag heisst: es setzt den Consent-Zustand (default oder update) oder es laedt ein Banner (Vorlage einer CMP, oder Custom HTML einer CMP ohne Pixel-Code und ohne fremdes Skript); der Ausloeser Consent Initialization allein reicht nicht. FAST-Tag heisst: der Name der Vorlage enthaelt das Wort FAST (FAST Script, FAST Conversion); der Name des Tags zaehlt nicht. Die Aussage gilt der Einstellung am Tag, nicht dem Senden.",
+  { schluessel: "container.dritt_tag_ohne_einwilligung", name: "Tag ohne Einwilligungs-Einstellung (kein Google-Tag)", version: 2, braucht: "container_web", dringlichkeit: "kritisch", pruefe: pruefeDrittTag,
+    text: "Im Web-Container hat ein aktives Tag, das nicht von Google stammt, kein Banner-Tag, kein FAST-Tag und kein Tag nur mit strukturierten Daten ist, keine Einwilligungs-Einstellung (consentSettings nicht gesetzt). Banner-Tag heisst: es setzt den Consent-Zustand (default oder update) oder es laedt ein Banner (Vorlage einer CMP, oder Custom HTML einer CMP ohne Pixel-Code und ohne fremdes Skript); der Ausloeser Consent Initialization allein reicht nicht. FAST-Tag heisst: der Name der Vorlage enthaelt das Wort FAST (FAST Script, FAST Conversion); der Name des Tags zaehlt nicht. Tag nur mit strukturierten Daten heisst: Custom HTML, das nach Entfernen von Kommentaren und Leerraum nur aus einem oder mehreren Bloecken script type application/ld+json besteht, ohne anderes Skript, ohne src, ohne Bild oder iframe, ohne fetch, XMLHttpRequest, sendBeacon, document.write oder new Image; GTM-Variablen im JSON sind erlaubt. Die Aussage gilt der Einstellung am Tag, nicht dem Senden.",
     felder: ["tag.type", "tag.consentSettings", "tag.firingTriggerId", "tag.paused", "tag.parameter.html", "customTemplate.name", "trigger (Name und Bedingungen)"],
-    nicht_pruefbar: "Das Tag haengt an einem Banner-Ereignis (Name oder Bedingung des Ausloesers nennt Consent, CMP oder Cookie): live in drei Faellen messen. Oder der Web-Container wurde nicht gelesen.",
-    begruendung: "FAST-Ausnahme: Entscheidung Daniel, 01.12.2026. Auswertung: docs/auswertungen/2026-12-01-fast-code-gelesen.md" },
+    nicht_pruefbar: "Das Tag haengt an einem Banner-Ereignis (Name oder Bedingung des Ausloesers nennt Consent, CMP oder Cookie): live in drei Faellen messen. Oder das Tag baut strukturierte Daten (JSON-LD) per JavaScript und zeigt kein Sende-Signal: Code ansehen. Oder der Web-Container wurde nicht gelesen.",
+    begruendung: "FAST-Ausnahme: Entscheidung Daniel, 01.12.2026. Auswertung: docs/auswertungen/2026-12-01-fast-code-gelesen.md. Ausnahme strukturierte Daten (schema.org): Auftrag Daniel, 14.12.2026, Regel v2; gemessen am 14.12.2026: 40 Elemente in 2 Containern." },
   { schluessel: "container.conversion_id_text", name: "Conversion-ID ist keine Nummer", version: 1, braucht: "container", dringlichkeit: "kritisch", pruefe: pruefeConversionId,
     text: "Ein aktives Google-Ads-Tag (Conversion, Remarketing, User-provided Data, auch im Server) hat als Conversion-ID einen festen Wert, der keine Nummer ist (erlaubt: mindestens 6 Ziffern, wahlweise mit AW- davor), oder die Conversion-ID ist leer.",
     felder: ["tag.type", "tag.parameter.conversionId", "variable (Konstanten)"],
@@ -513,4 +550,134 @@ export function wendeAn(regel, eingabe, einstellung = {}) {
   } catch (e) {
     return nichtPruefbar(regel, "Regel abgebrochen: " + String(e?.message ?? e).slice(0, 160));
   }
+}
+
+// ───────────── Messpfad fuer Google Tag Gateway (Wissensfall softwarekaufen24.de, Entscheidung Daniel 14.12.2026) ─────────────
+// Quelle der Grenze: Mail von Google vom 14.12.2026 und Googles Einrichtungsanleitung zum Tag Gateway, Abschnitt Messpfade:
+// der Messpfad darf hoechstens 100 Zeichen lang sein, sonst antwortet Google mit HTTP 400 und Stape liefert ohne Gateway aus.
+// Stape baut ihn aus Domain, Same-Origin-Pfad und einem Base64-Block mit id=<Web-GTM-ID>&dn=<Domain>&sop=<Pfad>.
+// Rechnung (von uns nachgebaut, trifft die drei Beispiele zeichengenau, Probe scripts/agenten/messpfad-probe.mjs):
+//   Laenge = Zeichen der Domain + Zeichen des Pfads + 7 + Laenge des Base64-Blocks ohne Fuellzeichen.
+// Der Zuschlag 7 ist aus drei Beispielen abgeleitet, nicht aus der Dokumentation. sop traegt den fuehrenden Schraegstrich
+// (ohne ihn trifft keines der drei Beispiele). Domain ist der Host, auf dem der Pfad liegt, mit www, wenn der Shop dort laeuft.
+// Diese Funktionen sind keine Container-Regel (CONTAINER_REGELN): die Regel steht als eigene Regel der Extension in der
+// Wissensdatenbank (extension.sst-messpfad-laenge, Testentwurf, database/2026-12-14m_regel_messpfad_laenge.sql); der
+// Regelstand der Container-Regeln bleibt damit gleich.
+
+export const MESSPFAD = Object.freeze({
+  schluessel: "extension.sst-messpfad-laenge", kennung: "sst-messpfad-laenge", version: 1, grenze: 100, reserve_ab: 97, zuschlag: 7,
+  text: "Der Messpfad fuer Google Tag Gateway (Domain, Same-Origin-Pfad und Base64-Block mit id, dn und sop, so wie Stape ihn baut) ist laenger als 100 Zeichen: Fehler, Google lehnt ihn mit HTTP 400 ab und das Gateway bleibt aus. 97 bis 100 Zeichen: Hinweis, kaum Reserve.",
+});
+
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/** Base64 eines Texts (UTF-8) ohne Fuellzeichen, ohne Buffer und ohne btoa: in Node und Browser gleich. */
+export function base64OhneFuellung(s) {
+  const b = new TextEncoder().encode(String(s));
+  let aus = "";
+  for (let i = 0; i < b.length; i += 3) {
+    const n = (b[i] << 16) | ((b[i + 1] ?? 0) << 8) | (b[i + 2] ?? 0);
+    aus += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + (i + 1 < b.length ? B64[(n >> 6) & 63] : "") + (i + 2 < b.length ? B64[n & 63] : "");
+  }
+  return aus;
+}
+
+const MUSTER_GTM = /^GTM-[A-Z0-9]{4,12}$/;
+const MUSTER_DOMAIN = /^[a-z0-9]([a-z0-9-]{0,62}\.)+[a-z0-9-]{2,63}$/;
+/** Pfad mit genau einem fuehrenden Schraegstrich, ohne Schraegstrich am Ende; leer oder nur "/" ergibt null. */
+const pfadForm = (p) => {
+  const t = text(p).trim().replace(/^\/+/, "").replace(/\/+$/, "");
+  return t ? "/" + t : null;
+};
+
+/**
+ * Laenge des Messpfads, wie Stape ihn baut. Gibt { laenge, block, stufe } oder null, wenn Domain, Pfad oder Web-GTM-ID
+ * fehlen oder keine Form haben (dann wird nicht gerechnet, nie geraten).
+ */
+export function messpfadLaenge({ domain, pfad, webGtmId } = {}) {
+  const d = text(domain).trim().toLowerCase();
+  const p = pfadForm(pfad);
+  const id = text(webGtmId).trim().toUpperCase();
+  if (!MUSTER_DOMAIN.test(d) || !p || !MUSTER_GTM.test(id)) return null;
+  const block = base64OhneFuellung(`id=${id}&dn=${d}&sop=${p}`);
+  const laenge = d.length + p.length + MESSPFAD.zuschlag + block.length;
+  return { laenge, block, stufe: messpfadStufe(laenge) };
+}
+
+// Zeichenzahl neuer Same-Origin-Pfade (Entscheidung Daniel 14.12.2026, woertlich): "Standard sind 5 Zeichen nach dem
+// Schraegstrich, aber die Rechnung entscheidet. Die Laenge soll hoechstens 96 sein. Reicht das mit 5 Zeichen nicht, wird
+// der Pfad kuerzer, bis hinunter auf 2 Zeichen." 96 ist das Ziel fuer neue Pfade; die Regel extension.sst-messpfad-laenge
+// (Fehler ueber 100, Hinweis 97 bis 100) bleibt davon unberuehrt.
+// Das Frontend (Namensgenerator der SST-Installationen) spiegelt diese Rechnung in
+// frontend/src/features/sstInstallationen/regeln/messpfad.mjs; scripts/agenten/messpfad-probe.mjs vergleicht beide.
+export const MESSPFAD_ZEICHEN = Object.freeze({ ziel: 96, standard: 5, min: 2 });
+
+/**
+ * Groesste Zeichenzahl des Pfads (ohne Schraegstrich) von 5 abwaerts bis 2, bei der der Messpfad hoechstens 96 ist.
+ * domain: der Host, auf dem der Pfad liegt (mit www, wenn der Shop dort laeuft). Gerechnet mit messpfadLaenge und einem
+ * Pfad aus k Zeichen: jedes Zeichen aus a-z und 0-9 ist in UTF-8 ein Byte, die Laenge des Base64-Blocks haengt also nur
+ * von k ab, nicht von den Zeichen (die Probe rechnet das fuer jedes der 36 Zeichen an jeder Stelle nach).
+ * Rueckgabe { zeichen, laenge, grund, je }: zeichen null mit Grund, wenn Domain oder Web-GTM-ID fehlen oder selbst
+ * 2 Zeichen nicht reichen; laenge ist die Laenge bei der gewaehlten (oder bei 2) Zeichen; je: [{ zeichen, laenge }] fuer 5 bis 2.
+ */
+export function messpfadZeichenEmpfehlung(domain, webGtmId) {
+  const { ziel, standard, min } = MESSPFAD_ZEICHEN;
+  const je = [];
+  for (let k = standard; k >= min; k--) {
+    const r = messpfadLaenge({ domain, pfad: "/" + "a".repeat(k), webGtmId });
+    if (!r) return { zeichen: null, laenge: null, grund: "Domain oder Web-GTM-ID fehlt oder hat keine Form, ohne beide ist der Messpfad nicht berechenbar", je: [] };
+    je.push({ zeichen: k, laenge: r.laenge });
+  }
+  const passt = je.find((x) => x.laenge <= ziel);
+  if (passt) return { zeichen: passt.zeichen, laenge: passt.laenge, grund: null, je };
+  const kuerzest = je[je.length - 1];
+  return { zeichen: null, laenge: kuerzest.laenge, je,
+    grund: `selbst ${min} Zeichen ergeben ${kuerzest.laenge}, das Ziel ist hoechstens ${ziel}` + (kuerzest.laenge <= MESSPFAD.grenze ? ` (unter der Grenze ${MESSPFAD.grenze} von Google)` : ` (auch ueber der Grenze ${MESSPFAD.grenze} von Google)`) };
+}
+
+/** fehler ueber 100, kaum_reserve von 97 bis 100, sonst ok. */
+export function messpfadStufe(laenge) {
+  if (!Number.isFinite(laenge)) return null;
+  return laenge > MESSPFAD.grenze ? "fehler" : laenge >= MESSPFAD.reserve_ab ? "kaum_reserve" : "ok";
+}
+
+/**
+ * Domain und Same-Origin-Pfad aus einer Server-Adresse (server_container_url). null, wenn die Adresse keinen Pfad hat
+ * (Subdomain: kein Same Origin) oder keine Adresse ist (zum Beispiel ein Variablenbezug, der erst zur Laufzeit feststeht).
+ */
+export function messpfadAusUrl(url) {
+  const roh = text(url).trim();
+  if (!roh || roh.includes("{{")) return null;
+  let u;
+  try { u = new URL(/^https?:\/\//i.test(roh) ? roh : "https://" + roh); } catch { return null; }
+  const pfad = pfadForm(u.pathname);
+  return pfad ? { domain: u.hostname.toLowerCase(), pfad } : null;
+}
+
+/**
+ * Prueft die Server-Adressen eines Web-Containers. urls: die aufgeloesten server_container_url der Google-Tags.
+ * zustand: verletzt (mindestens eine ueber 100), hinweis (hoechstens 100, mindestens eine ab 97), eingehalten,
+ * nicht_anwendbar (keine Adresse mit Pfad: kein Same Origin), nicht_pruefbar (Web-GTM-ID fehlt oder eine Adresse ist
+ * nur ein Variablenbezug). eintraege: je Adresse mit Pfad Domain, Pfad, Laenge und Stufe.
+ */
+export function messpfadPruefen({ webGtmId, urls } = {}) {
+  const id = text(webGtmId).trim().toUpperCase();
+  const alle = [...new Set(liste(urls).map((u) => text(u).trim()).filter(Boolean))];
+  const offen = alle.filter((u) => u.includes("{{"));
+  const mitPfad = alle.map((u) => ({ url: u, ...messpfadAusUrl(u) })).filter((x) => x.pfad);
+  const kopf = { regel: MESSPFAD.schluessel, version: MESSPFAD.version };
+  if (!mitPfad.length) {
+    return offen.length ? { ...kopf, zustand: "nicht_pruefbar", eintraege: [], grund: `Server-Adresse kommt aus einer Variable (${offen.length}), der Pfad steht erst zur Laufzeit fest` }
+      : { ...kopf, zustand: "nicht_anwendbar", eintraege: [], grund: "keine Server-Adresse mit Pfad: kein Same Origin" };
+  }
+  if (!MUSTER_GTM.test(id)) return { ...kopf, zustand: "nicht_pruefbar", eintraege: mitPfad.map((x) => ({ ...x, laenge: null, stufe: null })), grund: "Web-GTM-ID fehlt, ohne sie ist der Base64-Block nicht berechenbar" };
+  const eintraege = mitPfad.map((x) => {
+    const r = messpfadLaenge({ domain: x.domain, pfad: x.pfad, webGtmId: id });
+    return { ...x, laenge: r?.laenge ?? null, stufe: r?.stufe ?? null };
+  });
+  const zustand = eintraege.some((e) => e.stufe === "fehler") ? "verletzt" : eintraege.some((e) => e.stufe === "kaum_reserve") ? "hinweis"
+    : eintraege.some((e) => e.stufe === null) || offen.length ? "nicht_pruefbar" : "eingehalten";
+  const max = Math.max(...eintraege.map((e) => e.laenge ?? 0));
+  return { ...kopf, zustand, eintraege,
+    grund: zustand === "verletzt" ? `Messpfad ${max} Zeichen, erlaubt sind hoechstens ${MESSPFAD.grenze}` : zustand === "hinweis" ? `Messpfad ${max} Zeichen: kaum Reserve bis ${MESSPFAD.grenze}`
+      : zustand === "nicht_pruefbar" ? "eine Server-Adresse ist nicht berechenbar" : null };
 }

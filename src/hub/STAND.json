@@ -1,15 +1,15 @@
 {
   "quelle": "smarketer-tracking-hub",
-  "hubCommit": "68439cf2",
-  "hubBranch": "HEAD",
+  "hubCommit": "e7d7984a",
+  "hubBranch": "claude/ki-trigger",
   "syncedAt": "2026-12-14",
-  "regelstand": "container.consent_standard_granted@1;container.conversion_id_text@1;container.dritt_tag_ohne_einwilligung@1;container.fast_hinter_consent@1;container.kauf_doppelt_ohne_entdopplung@1;container.kauf_mehrfach_im_server@1;container.kundendaten_ohne_consent@1;container.testcode_live@1;container.testcode_pausiert@1",
+  "regelstand": "container.consent_standard_granted@1;container.conversion_id_text@1;container.dritt_tag_ohne_einwilligung@2;container.fast_hinter_consent@1;container.kauf_doppelt_ohne_entdopplung@1;container.kauf_mehrfach_im_server@1;container.kundendaten_ohne_consent@1;container.testcode_live@1;container.testcode_pausiert@1",
   "sha256": {
-    "container-regeln.mjs": "f6ab9383df4e2d8685398c4a379e43e01b406b4529a704308195b04819c12909",
-    "container-beispiele.json": "5cb059709447675102461b008ca136882882dc57dca6f393a538f9767aa32cc2",
-    "pruefset-gemeinsam.json": "5c16f16f0ded35b6007bc6a94a31de2c5605a5090903fffc30700ff2954427a5",
+    "container-regeln.mjs": "174f7b544ceb69511178b608f3d8c878bce29072e9a0d58c6d584383e3b35418",
+    "container-beispiele.json": "bdfe62bc2ed081046bb71b39043d07e7cf72ff1faba92e9a55745c15f8e2f30f",
+    "pruefset-gemeinsam.json": "9afa30359cd400a08b67c488871e2850f3977e368112367d67629efa34952151",
     "markierungen.mjs": "cbd0ae9d121bda60a64049dd18cbf247b63fe936fc30686a6b1bdda6fc75ccdb",
     "ki-bereinigung.mjs": "3d86b7de7d86815270fcdef526e98f273837dbd95befbb61fd290572c3ba8dcf",
-    "ki-einschaetzung.mjs": "4122576c0e29eaa0aa89bc5f2ab41ed270d4819b449024ecfbec57fb936417d6"
+    "ki-einschaetzung.mjs": "1e9ea4c25ac3e41e0c1b43f953367f48f9178f4218e8f9ed85cb6fc8c741f8e2"
   }
 }

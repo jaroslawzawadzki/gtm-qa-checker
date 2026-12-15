@@ -10,9 +10,11 @@
 //     table row with more entries: one line per entry, name = <label or index>.<entry key>
 //     plain list: name = the index; map: name = the entry key; deeper levels are joined with a dot
 //   A suggestion addresses a row as <feld>:<name> (the same form the rule suggestions T1 to T3 use for table rows).
+//   A trigger condition { feld: <gruppe>:<n>, links, operator, rechts }, gruppe filter | customEventFilter |
+//   autoEventFilter as in the Tag Manager API v2, n from 1 within the group; a suggestion names <gruppe>:<n>:<teil>.
 import type { Finding, Severity } from '../qa/rules';
 import type { GtmParameter, Snapshot } from '../shared/types';
-import { bereinigeAufbau, platzhalterKarte, type Aufbau, type PlatzhalterKarte } from '../hub/ki-einschaetzung.mjs';
+import { bereinigeAufbau, platzhalterKarte, TRIGGER_GRUPPEN, type Aufbau, type PlatzhalterKarte } from '../hub/ki-einschaetzung.mjs';
 
 /** Size limit of the Hub for the request body (200 KB, counted as 200 000 bytes so it holds for either reading). */
 export const MAX_BYTES = 200_000;
@@ -149,12 +151,17 @@ export function rohAufbau(e: AufbauEingabe, karte: PlatzhalterKarte, ohnePausier
       id: t.id,
       name: setze(t.name),
       typ: t.type,
-      // All three condition groups of GTM in one list; a negated operator is written not_<operator>.
-      bedingungen: [...t.filters.filter, ...t.filters.customEventFilter, ...t.filters.autoEventFilter].map((c) => ({
-        links: setze(c.left),
-        operator: c.negate ? `not_${c.op}` : c.op,
-        rechts: setze(c.right),
-      })),
+      // All three condition groups of GTM in one list, each condition named by its group in the Tag Manager API v2 and
+      // its place in it, from 1 (feld customEventFilter:1); a negated operator is written not_<operator>. A suggestion
+      // addresses one part of it as <feld>:links, <feld>:operator or <feld>:rechts (Hub contract 14.12.2026).
+      bedingungen: TRIGGER_GRUPPEN.flatMap((g) =>
+        t.filters[g].map((c, i) => ({
+          feld: `${g}:${i + 1}`,
+          links: setze(c.left),
+          operator: c.negate ? `not_${c.op}` : c.op,
+          rechts: setze(c.right),
+        })),
+      ),
       felder: felder(t.parameters, setze),
     })),
     variablen: Object.values(e.snap.variables).map((v) => ({

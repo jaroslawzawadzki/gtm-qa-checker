@@ -35,11 +35,13 @@ export { baueAufbau, rohAufbau, merkmaleAusCode, abdruck as kiAbdruck, koerper a
 export { bereinigeAufbau, platzhalterKarte, pruefeEinschaetzung, klassifiziere } from '../src/hub/ki-einschaetzung.mjs';
 export { einschaetzung as hubAiEinschaetzung } from '../src/llm/providers';
 export { holeEinschaetzung, leseAntwort as leseKiAntwort, grundAus, speicherSchluessel } from '../src/content/kiEinschaetzung';
-export { pruefeVorschlag, gruendeVon, kiSchreibenAn, kiGewaehlte, regelWiderspruch, feldJetzt, feldTeile, GRUENDE as KI_GRUENDE } from '../src/content/kiPruefung';
-// Writing suggestions of Claude (2026-12-14)
-export { schreibeKiVorschlag, kiRiegel, kiElementPfad } from '../src/background/kiSchreiben';
-export { kiStelle, kiWert, kiSetzen, kiWertPasst, nurEinParameter, istCodeFeld as kiIstCodeFeld, enthaeltKennung } from '../src/shared/kiFeld';
-export { kiAufloesen, kiAuftrag } from '../src/content/kiUmsetzen';
+export { pruefeVorschlag, gruendeVon, kiSchreibenAn, kiGewaehlte, regelWiderspruch, feldJetzt, feldTeile, bedingungJetzt, GRUENDE as KI_GRUENDE } from '../src/content/kiPruefung';
+// Writing suggestions of Claude (2026-12-14), triggers by the correction of the same day
+export { schreibeKiVorschlag, kiRiegel, kiElementPfad, kiTagListePfad, betroffeneImArbeitsbereich } from '../src/background/kiSchreiben';
+export { kiStelle, kiWert, kiSetzen, kiWertPasst, nurEinParameter, istCodeFeld as kiIstCodeFeld, enthaeltKennung, kiOrt, kiTriggerStelle, nurEineTriggerStelle, KI_ELEMENT_ARTEN, TRIGGER_OBERSTE, kiElementFuerHub, KI_BETROFFEN_MAX, KI_ELEMENT_MAX_BYTES } from '../src/shared/kiFeld';
+export { kiAufloesen, kiAuftrag, betroffeneTags, betroffenKurz, MAX_NAMEN } from '../src/content/kiUmsetzen';
+export { betroffenText } from '../src/content/panel/kiBlock';
+export { triggerFeldFehler, TRIGGER_OPERATOREN } from '../src/hub/ki-einschaetzung.mjs';
 export { kiSchreibenSenden } from '../src/content/vorschlagAktionen';
 export { tabNachTaste, tabStop } from '../src/content/panel/tabTasten';
 export { breiteBegrenzt, breiteMax, breiteNachTaste, breiteAusZeiger, BREITE_STANDARD } from '../src/content/panel/breite';

@@ -41,6 +41,9 @@ const g = defineMessages({
     code_wert: 'the value is code',
     schon_so: 'the field already has the new value',
     kennung_im_protokoll: 'an id in clear text would go to the Hub',
+    betroffene_tags_fehlen: 'it is not known which tags use this trigger',
+    betroffene_tags_geaendert: 'other tags use this trigger now than were shown; nothing written',
+    tags_lesen_fehlgeschlagen: 'the tags of the workspace could not be read; nothing written',
     protokoll_fehlt: 'Created; the Hub protocol or the decision is missing.',
   },
   de: {
@@ -69,6 +72,9 @@ const g = defineMessages({
     code_wert: 'der Wert ist Code',
     schon_so: 'das Feld hat den neuen Wert schon',
     kennung_im_protokoll: 'eine Kennung im Klartext ginge an den Hub',
+    betroffene_tags_fehlen: 'welche Tags diesen Trigger nutzen, ist nicht bekannt',
+    betroffene_tags_geaendert: 'den Trigger nutzen jetzt andere Tags als angezeigt; nichts geschrieben',
+    tags_lesen_fehlgeschlagen: 'die Tags des Workspace konnten nicht gelesen werden; nichts geschrieben',
     protokoll_fehlt: 'Angelegt; im Hub fehlt das Protokoll oder die Entscheidung.',
   },
   pl: {
@@ -97,12 +103,15 @@ const g = defineMessages({
     code_wert: 'wartość jest kodem',
     schon_so: 'pole ma już nową wartość',
     kennung_im_protokoll: 'identyfikator jawnym tekstem trafiłby do Hubu',
+    betroffene_tags_fehlen: 'nie wiadomo, które tagi używają tego wyzwalacza',
+    betroffene_tags_geaendert: 'tego wyzwalacza używają teraz inne tagi niż pokazane; nic nie zapisano',
+    tags_lesen_fehlgeschlagen: 'nie udało się odczytać tagów workspace; nic nie zapisano',
     protokoll_fehlt: 'Utworzono; w Hubie brakuje protokołu lub decyzji.',
   },
 });
 
 type GrundKey = Parameters<typeof g>[0];
-const KEYS = new Set<string>(['oauth_client_fehlt', 'hub_nicht_erreichbar', 'schalter_aus', 'kein_ja', 'vorschlag_nicht_gefunden', 'schon_abgelehnt', 'anmeldung_fehlt', 'protokoll_fehlgeschlagen', 'alt_passt_nicht', 'lesen_fehlgeschlagen', 'schreiben_fehlgeschlagen', 'kontrolle_fehlgeschlagen', 'mehr_als_ein_feld', 'anderes_element', 'ids_aus_adresse', 'keine_antwort', 'entscheidung', 'feld_nicht_schreibbar', 'wert_nicht_schreibbar', 'html_tag', 'js_variable', 'code_feld', 'code_wert', 'schon_so', 'kennung_im_protokoll']);
+const KEYS = new Set<string>(['oauth_client_fehlt', 'hub_nicht_erreichbar', 'schalter_aus', 'kein_ja', 'vorschlag_nicht_gefunden', 'schon_abgelehnt', 'anmeldung_fehlt', 'protokoll_fehlgeschlagen', 'alt_passt_nicht', 'lesen_fehlgeschlagen', 'schreiben_fehlgeschlagen', 'kontrolle_fehlgeschlagen', 'mehr_als_ein_feld', 'anderes_element', 'ids_aus_adresse', 'keine_antwort', 'entscheidung', 'feld_nicht_schreibbar', 'wert_nicht_schreibbar', 'html_tag', 'js_variable', 'code_feld', 'code_wert', 'schon_so', 'kennung_im_protokoll', 'betroffene_tags_fehlen', 'betroffene_tags_geaendert', 'tags_lesen_fehlgeschlagen']);
 /** Text of a refusal reason of the write module (unknown codes stay as they are). */
 export const grundLabel = (code: string): string => (KEYS.has(code) ? g(code as GrundKey) : code);
 

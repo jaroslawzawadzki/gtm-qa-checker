@@ -79,17 +79,17 @@ other, a failure does not stop the rest, result per row, the GTM view reloads on
 - Switch: `kiSchreibenAn(lese, eingerichtet)` in `src/content/kiPruefung.ts` is on only when the Hub answer that loaded
   the rule suggestions (`agenten_geraet_vorschlaege_lesen`) is fresh and carries `ki_schreiben: true` (Hub: on only
   when `extension_schreiben` AND `extension_ki_schreiben` are on; missing field = off), and the OAuth client id is set.
-- What can be written (`src/shared/kiFeld.ts`, the same code for the tick and for the write): element kinds **tag and
-  variable** only; a simple parameter `<key>` of type template (any allowed new value) or boolean (only `true` /
-  `false`); a table row `<key>:<row name>` of a list parameter whose map has a label entry (name, parameter, key,
-  fieldName, tagName) equal to the row name and exactly one other entry, of type template, and exactly one such row.
-  New value forms: auswahl (token or true/false), variable (exactly one variable with that cleaned name, user-defined
-  or built-in), text (up to 200 characters, no angle brackets, no braces, not code; a whole placeholder goes back to
-  its id), leer. **Not written** (check program reason `feld_nicht_schreibbar` / `wert_nicht_schreibbar`, "Dieses Feld
-  schreibt die Erweiterung noch nicht"): triggers (conditions and settings), integer and reference parameters, rows
-  with more than one value entry, plain lists, maps, nested tables, a placeholder inside a longer text, a variable
-  name that is not unique after cleaning. Never Custom HTML (html), never Custom JavaScript (jsm), never a field html,
-  javascript or any other code field, never a value of the form code.
+- What can be written (`src/shared/kiFeld.ts`, the same code for the tick and for the write): element kinds **tag,
+  trigger and variable** (triggers since the correction below); at a tag or variable a simple parameter `<key>` of
+  type template (any allowed new value) or boolean (only `true` / `false`); a table row `<key>:<row name>` of a list
+  parameter whose map has a label entry (name, parameter, key, fieldName, tagName) equal to the row name and exactly
+  one other entry, of type template, and exactly one such row. New value forms: auswahl (token or true/false),
+  variable (exactly one variable with that cleaned name, user-defined or built-in), text (up to 200 characters, no
+  angle brackets, no braces, not code; a whole placeholder goes back to its id), leer. **Not written** (check program
+  reason `feld_nicht_schreibbar` / `wert_nicht_schreibbar`, "Dieses Feld schreibt die Erweiterung noch nicht"):
+  integer and reference parameters, rows with more than one value entry, plain lists, maps, nested tables, a
+  placeholder inside a longer text, a variable name that is not unique after cleaning. Never Custom HTML (html), never
+  Custom JavaScript (jsm), never a field html, javascript or any other code field, never a value of the form code.
 - Placeholders are resolved only in the content script (`src/content/kiUmsetzen.ts`, map of the run): the real old and
   new value go to the service worker for the comparison with the workspace, never to the Hub.
 - Write module `src/background/kiSchreiben.ts` (message `ki:schreiben`, only with SCHREIBTEIL), the same bolts as the
@@ -101,6 +101,40 @@ other, a failure does not stop the rest, result per row, the GTM view reloads on
   suggestion's values (placeholders) plus sha256 of the real values (`abdruck`); an id in clear text refuses the write.
 - Tests `tests/ki-schreiben.test.mjs`, `tests/ki-pruefung.test.mjs`; counter-checks `ki-schreiben-*`, `ki-haken-*`,
   `ki-wert-*`. The service worker bundle probe (`tests/schreiben-bundle.test.mjs`) covers this module too.
+
+**14.12.2026, correction Daniel: suggestions of Claude change fields at tags, triggers AND variables (in 0.9.0).**
+"Ein Trigger wirkt auf alle Tags, die an ihm haengen." Only fields of existing triggers (conditions, event name, type
+settings); nothing created, nothing deleted; otherwise the same rules as tags and variables (fixed check program
+before the tick, old value must still match, every change in the Hub protocol, never pre-ticked).
+- Field schema, shared with the Hub (`src/hub/ki-einschaetzung.mjs`: `TRIGGER_GRUPPEN`, `MUSTER_BEDINGUNG`,
+  `MUSTER_BEDINGUNG_TEIL`, `TRIGGER_OPERATOREN`, `triggerFeldFehler`; the Hub contract 14s checks exactly this). In the
+  structure (`src/llm/aufbau.ts`) every condition carries `feld: "<gruppe>:<n>"`, gruppe filter, customEventFilter or
+  autoEventFilter as in the Tag Manager API v2, n from 1 within the group. A suggestion names `<gruppe>:<n>:<teil>`:
+  links (new value only art variable), operator (only art auswahl, a value of `TRIGGER_OPERATOREN`, `not_` in front
+  means negate true) or rechts (auswahl, variable, text, leer). In the API: `trigger[gruppe][n-1] = {type: operator,
+  parameter: [arg0 = links, arg1 = rechts, optional negate]}`; a condition with any other parameter (ignore_case) or
+  an operator outside the list is not touched. A type setting is a plain key, writable only when it is in the real
+  trigger exactly once as a parameter of type template or boolean: an entry of `parameter`, or a top-level field of
+  `TRIGGER_OBERSTE` (waitForTags, checkValidation, waitForTagsTimeout, eventName, interval, limit, selector,
+  intervalSeconds, maxTimerLengthSeconds, visibilitySelector, visiblePercentageMin, visiblePercentageMax,
+  continuousTimeMinMilliseconds, totalTimeMinMilliseconds). Never name, type, a group alone, uniqueTriggerId
+  (`kiTriggerFeldFehler`), never a new or a deleted condition.
+- The list of the affected tags (`betroffeneTags` in `src/content/kiUmsetzen.ts`): the tags whose firingTriggerIds or
+  blockingTriggerIds hold the trigger id. Known only when the tag list of the data is read whole (snapshot complete)
+  and carries the trigger references (at least one tag names a trigger); otherwise unknown (null), never empty.
+  Unknown: check program reason `betroffene_tags_fehlen`, no tick. A known empty list is allowed ("betrifft keinen
+  Tag"). The row shows before the tick "betrifft n Tags: Name1, Name2, ..." with the real names (only locally),
+  exceptions (blocking) marked, from 5 names the first 4 and "und k weitere"; EN/DE/PL.
+- Write path: `kiOrt` finds the place (condition part or setting); "exactly one thing changed" for a trigger means
+  only that top-level setting, or in that one condition of that group only arg0, arg1 or type plus negate. Path
+  `.../workspaces/{w}/triggers/{id}`, PUT with fingerprint, GET after. Before the write the service worker lists the
+  tags of the workspace through the API (every page) and counts the tags of the trigger anew; another set than shown
+  at the tick: no write, protocol `fehler` with `betroffene_tags_geaendert` (list unreadable:
+  `tags_lesen_fehlgeschlagen`). `p_element` of a trigger in both Hub RPCs carries `betroffene_tags: [{id, name}]`,
+  names as in the structure (placeholders, never an id in clear text; an empty array is allowed, missing is not).
+- Proof for Daniel: test "PFLICHT: a trigger suggestion without the list of the tags it affects gets no tick"
+  (`tests/ki-pruefung.test.mjs`), counter-check `ki-trigger-ohne-betroffene-liste` removes exactly that bolt and turns
+  it red. Further counter-checks `ki-trigger-*`, `ki-schreiben-trigger-*`, `ki-schreiben-tagliste-versions`.
 
 ## 14.12.2026, Entscheidung Daniel: one store version 0.9.0 with the write part
 

@@ -77,6 +77,28 @@
       "eingabe": { "web": null, "server": { "tag": [], "trigger": [], "variable": [] } }
     },
     {
+      "id": "dritt-tag-richtig-strukturierte-daten", "regel": "container.dritt_tag_ohne_einwilligung", "art": "richtig", "soll": "eingehalten", "soll_treffer": 0,
+      "soll_beleg": "Regel v2 (Auftrag Daniel, 14.12.2026): zwei Custom-HTML-Tags nur mit strukturierten Daten (schema.org), ohne Einwilligungs-Einstellung. Eines mit Kommentar und zwei Bloecken, eines mit GTM-Variablen im JSON und einfachen Anfuehrungszeichen am type. Beide ausgenommen: strukturierte Daten (2)",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Schema - Organisation", "type": "html", "firingTriggerId": ["2147479553"], "consentSettings": { "consentStatus": "notSet" }, "parameter": [{ "type": "template", "key": "html", "value": "<!-- strukturierte Daten -->\n<script type=\"application/ld+json\">\n{ \"@context\": \"schema.org\", \"@type\": \"Organization\", \"name\": \"Beispielshop\" }\n</script>\n<script type=\"application/ld+json\">{ \"@context\": \"schema.org\", \"@type\": \"WebSite\", \"name\": \"Beispielshop\" }</script>\n" }] },
+                { "tagId": "2", "name": "Schema - Produkt", "type": "html", "firingTriggerId": ["2147479553"], "parameter": [{ "type": "template", "key": "html", "value": "<script type='application/ld+json'>{ \"@context\": \"schema.org\", \"@type\": \"Product\", \"name\": \"{{dlv - produktname}}\", \"sku\": {{dlv - artikelnummer}} }</script>" }, { "type": "boolean", "key": "supportDocumentWrite", "value": "false" }] }],
+        "trigger": [], "variable": [] }, "server": null }
+    },
+    {
+      "id": "dritt-tag-falsch-strukturierte-daten-mit-pixel", "regel": "container.dritt_tag_ohne_einwilligung", "art": "falsch", "soll": "verletzt", "soll_treffer": 1,
+      "soll_beleg": "Regel v2: Custom HTML mit einem JSON-LD-Block und dazu einem Pixel-Aufruf. Kein reines Tag mit strukturierten Daten, die Regel greift wie bisher",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Schema und Pixel", "type": "html", "firingTriggerId": ["2147479553"], "parameter": [{ "type": "template", "key": "html", "value": "<script type=\"application/ld+json\">{ \"@context\": \"schema.org\", \"@type\": \"Organization\", \"name\": \"Beispielshop\" }</script>\n<script>fbq('track', 'PageView');</script>" }] }],
+        "trigger": [], "variable": [] }, "server": null }
+    },
+    {
+      "id": "dritt-tag-nicht-pruefbar-strukturierte-daten-per-skript", "regel": "container.dritt_tag_ohne_einwilligung", "art": "nicht_pruefbar", "soll": "nicht_pruefbar", "soll_treffer": 0,
+      "soll_beleg": "Regel v2: Custom HTML baut den JSON-LD-Block per JavaScript (createElement, JSON.stringify) und zeigt kein Sende-Signal. Ob es sonst etwas tut, zeigt der Container nicht sicher: nicht pruefbar statt Treffer",
+      "eingabe": { "web": {
+        "tag": [{ "tagId": "1", "name": "Schema - Produkt per Skript", "type": "html", "firingTriggerId": ["2147479553"], "parameter": [{ "type": "template", "key": "html", "value": "<script>\n  var daten = { \"@context\": \"schema.org\", \"@type\": \"Product\", \"name\": {{dlv - produktname}} };\n  var s = document.createElement('script');\n  s.type = 'application/ld+json';\n  s.text = JSON.stringify(daten);\n  document.head.appendChild(s);\n</script>" }] }],
+        "trigger": [], "variable": [] }, "server": null }
+    },
+    {
       "id": "conversion-id-falsch-text", "regel": "container.conversion_id_text", "art": "falsch", "soll": "verletzt", "soll_treffer": 2,
       "soll_beleg": "Fall A, Web-Container: Konstante Conversion-ID enthaelt den Namen einer Conversion-Aktion statt der Nummer; Conversion- und Remarketing-Tag nutzen sie",
       "eingabe": { "web": {

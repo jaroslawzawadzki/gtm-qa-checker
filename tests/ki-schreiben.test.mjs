@@ -38,8 +38,15 @@ const AUFTRAG = (o = {}) => ({
   ...o.rest,
 });
 
+/** Tags of the workspace in the shape of the API list: 10 fires on trigger 30, 12 has it as exception. */
+const TAGS = () => [
+  { tagId: '10', firingTriggerId: ['30'] },
+  { tagId: '11', firingTriggerId: ['31'] },
+  { tagId: '12', firingTriggerId: ['31'], blockingTriggerId: ['30'] },
+];
+
 /** A fake world: the Hub, the login and Google's API, with a log of every call in order. */
-function welt({ el = apiTag(), ki_schreiben = true, clientId = 'abc.apps.googleusercontent.com', protokollFehler = null, putBehaelt = false, putStatus = 200 } = {}) {
+function welt({ el = apiTag(), ki_schreiben = true, clientId = 'abc.apps.googleusercontent.com', protokollFehler = null, putBehaelt = false, putStatus = 200, tagSeiten = [TAGS()], listeStatus = 200 } = {}) {
   const log = [];
   const protokoll = [];
   const entscheidungen = [];
@@ -62,6 +69,12 @@ function welt({ el = apiTag(), ki_schreiben = true, clientId = 'abc.apps.googleu
     http: async (method, url, token, body) => {
       log.push(`${method} ${url}`);
       assert.equal(token, 'tok');
+      // The tag list of the workspace, page by page (pageToken s1, s2, ...).
+      const liste = /\/tags(?:\?pageToken=s(\d+))?$/.exec(url);
+      if (method === 'GET' && liste) {
+        const i = Number(liste[1] ?? 0);
+        return { status: listeStatus, body: { tag: tagSeiten[i], ...(i + 1 < tagSeiten.length ? { nextPageToken: `s${i + 1}` } : {}) } };
+      }
       if (method === 'GET') return { status: 200, body: structuredClone(gespeichert) };
       if (!putBehaelt) gespeichert = { ...structuredClone(body), fingerprint: 'neu' };
       return { status: putStatus, body: gespeichert };
@@ -217,13 +230,230 @@ test('panel side: a variable name that is not unique after cleaning is not guess
   assert.equal(qa.kiAufloesen({ ...v, neu: { art: 'variable', wert: '{{DLV - currency}}' } }, e.snap, bau.karte).ok, true, 'control: a unique name');
 });
 
-test('only tags and variables: a trigger is never written, and has no API path', async () => {
-  const w = welt();
-  assert.equal((await qa.schreibeKiVorschlag(AUFTRAG({ vorschlag: { element_art: 'trigger', element_id: '30' } }), w.d)).grund, 'feld_nicht_schreibbar');
+test('tags, triggers and variables have an API path in the workspace; nothing else, never with other characters', () => {
+  const a = { accountId: '1', containerId: '2', workspaceId: '3' };
+  assert.equal(qa.kiElementPfad(a, 'trigger', '30'), 'accounts/1/containers/2/workspaces/3/triggers/30');
+  assert.equal(qa.kiElementPfad(a, 'tag', '30'), 'accounts/1/containers/2/workspaces/3/tags/30');
+  assert.equal(qa.kiElementPfad(a, 'folder', '30'), null);
+  assert.equal(qa.kiElementPfad({ ...a, workspaceId: 'x/../4' }, 'tag', '30'), null);
+  assert.equal(qa.kiTagListePfad(a), 'accounts/1/containers/2/workspaces/3/tags');
+  assert.equal(qa.kiTagListePfad({ ...a, workspaceId: 'x/../4' }), null);
+  assert.deepEqual(qa.KI_ELEMENT_ARTEN, ['tag', 'trigger', 'variable']);
+});
+
+// Triggers (correction Daniel 14.12.2026): fields of existing triggers only, the tags the trigger acts on are listed
+// again before the write, every bolt of tags and variables still holds.
+const PFAD_TRIGGER = 'https://tagmanager.googleapis.com/tagmanager/v2/accounts/1000/containers/2000/workspaces/7/triggers/30';
+const PFAD_TAGS = 'https://tagmanager.googleapis.com/tagmanager/v2/accounts/1000/containers/2000/workspaces/7/tags';
+const bed = (type, arg0, arg1, negate, mehr = []) => ({ type, parameter: [p('arg0', arg0), p('arg1', arg1), ...(negate === undefined ? [] : [p('negate', String(negate), 'boolean')]), ...mehr] });
+const apiTrigger = (o = {}) => ({
+  triggerId: '30',
+  name: 'ce - purchase',
+  type: 'customEvent',
+  fingerprint: 'fp30',
+  filter: [bed('contains', '{{Page URL}}', 'person@example.invalid', true)],
+  customEventFilter: [bed('equals', '{{_event}}', 'purchase')],
+  waitForTags: { type: 'boolean', value: 'false' },
+  ...o,
+});
+const BETROFFEN = () => [
+  { id: '10', name: 'GA4 - purchase Property A' },
+  { id: '12', name: 'Ads - Kauf' },
+];
+const TAUFTRAG = (o = {}) =>
+  AUFTRAG({
+    vorschlag: { element_art: 'trigger', element_id: '30', feld: 'customEventFilter:1:rechts', alt: { art: 'auswahl', wert: 'purchase' }, neu: { art: 'auswahl', wert: 'begin_checkout' }, ...o.vorschlag },
+    element: { typ: 'customEvent', name: 'ce - purchase', ...o.element },
+    rest: { altRoh: 'purchase', neuRoh: 'begin_checkout', betroffen: BETROFFEN(), ...o.rest },
+  });
+const ohneStelle = (tr, gruppe, i) => ({ ...tr, [gruppe]: tr[gruppe].filter((_, j) => j !== i) });
+
+test('trigger, condition rechts: protocol first, tag list, GET, PUT with fingerprint, GET; p_element carries betroffene_tags', async () => {
+  const w = welt({ el: apiTrigger() });
+  const r = await qa.schreibeKiVorschlag(TAUFTRAG(), w.d);
+  assert.deepEqual(r, { ok: true, schritt: 'geschrieben', protokollNachtrag: false, entscheidungNachtrag: false });
+  assert.deepEqual(w.log, ['clientId', 'hub GTM-TEST000', 'token', 'protokoll beabsichtigt', `GET ${PFAD_TAGS}`, `GET ${PFAD_TRIGGER}`, `PUT ${PFAD_TRIGGER}?fingerprint=fp30`, `GET ${PFAD_TRIGGER}`, 'protokoll geschrieben', 'entscheiden']);
+  const b = w.body();
+  assert.deepEqual(b.customEventFilter, [bed('equals', '{{_event}}', 'begin_checkout')]);
+  // Exactly that one place: everything else as before.
+  assert.deepEqual(ohneStelle(b, 'customEventFilter', 0), ohneStelle({ ...apiTrigger(), fingerprint: 'neu' }, 'customEventFilter', 0));
+  // Both Hub functions: the element with the tags it acts on, names as in the structure, never an id in clear text.
+  const element = { art: 'trigger', id: '30', typ: 'customEvent', name: 'ce - purchase', betroffene_tags: BETROFFEN() };
+  for (const zeile of w.protokoll) assert.deepEqual(zeile.p_element, element);
+  assert.deepEqual(w.entscheidungen[0].p_element, element);
+  assert.equal(w.protokoll[0].p_feld, 'customEventFilter:1:rechts');
+  // Tags and variables carry no betroffene_tags.
+  const wt = welt();
+  await qa.schreibeKiVorschlag(AUFTRAG(), wt.d);
+  assert.equal('betroffene_tags' in wt.protokoll[0].p_element, false);
+});
+
+test('trigger, condition links (only a variable) and operator (type and negate, not_ = negated)', async () => {
+  const wl = welt({ el: apiTrigger() });
+  const rl = await qa.schreibeKiVorschlag(TAUFTRAG({ vorschlag: { feld: 'customEventFilter:1:links', alt: { art: 'variable', wert: '{{_event}}' }, neu: { art: 'variable', wert: '{{Event}}' } }, rest: { altRoh: '{{_event}}', neuRoh: '{{Event}}' } }), wl.d);
+  assert.equal(rl.ok, true);
+  assert.deepEqual(wl.body().customEventFilter, [bed('equals', '{{Event}}', 'purchase')]);
+  // not_contains -> equals: type equals, negate false.
+  const wo = welt({ el: apiTrigger() });
+  const ro = await qa.schreibeKiVorschlag(TAUFTRAG({ vorschlag: { feld: 'filter:1:operator', alt: { art: 'auswahl', wert: 'not_contains' }, neu: { art: 'auswahl', wert: 'equals' } }, rest: { altRoh: 'not_contains', neuRoh: 'equals' } }), wo.d);
+  assert.equal(ro.ok, true);
+  assert.deepEqual(wo.body().filter, [bed('equals', '{{Page URL}}', 'person@example.invalid', false)]);
+  // equals -> not_startsWith: negate added as true.
+  const wn = welt({ el: apiTrigger() });
+  const rn = await qa.schreibeKiVorschlag(TAUFTRAG({ vorschlag: { feld: 'customEventFilter:1:operator', alt: { art: 'auswahl', wert: 'equals' }, neu: { art: 'auswahl', wert: 'not_startsWith' } }, rest: { altRoh: 'equals', neuRoh: 'not_startsWith' } }), wn.d);
+  assert.equal(rn.ok, true);
+  assert.deepEqual(wn.body().customEventFilter, [bed('startsWith', '{{_event}}', 'purchase', true)]);
+  // The old operator with its not_: contains is not not_contains.
+  const wa = welt({ el: apiTrigger() });
+  const ra = await qa.schreibeKiVorschlag(TAUFTRAG({ vorschlag: { feld: 'filter:1:operator', alt: { art: 'auswahl', wert: 'contains' }, neu: { art: 'auswahl', wert: 'equals' } }, rest: { altRoh: 'contains', neuRoh: 'equals' } }), wa.d);
+  assert.equal(ra.grund, 'alt_passt_nicht');
+  OHNE_SCHREIBEN(wa);
+});
+
+test('trigger, a setting: top-level field of the allowed list, or an entry of its parameter list, exactly once', async () => {
+  const wt = welt({ el: apiTrigger() });
+  const rt = await qa.schreibeKiVorschlag(TAUFTRAG({ vorschlag: { feld: 'waitForTags', alt: { art: 'auswahl', wert: 'false' }, neu: { art: 'auswahl', wert: 'true' } }, rest: { altRoh: 'false', neuRoh: 'true' } }), wt.d);
+  assert.equal(rt.ok, true);
+  assert.deepEqual(wt.body().waitForTags, { type: 'boolean', value: 'true' });
+  const wp = welt({ el: apiTrigger({ parameter: [p('triggerStartOption', 'domReady')] }) });
+  const rp = await qa.schreibeKiVorschlag(TAUFTRAG({ vorschlag: { feld: 'triggerStartOption', alt: { art: 'auswahl', wert: 'domReady' }, neu: { art: 'auswahl', wert: 'windowLoad' } }, rest: { altRoh: 'domReady', neuRoh: 'windowLoad' } }), wp.d);
+  assert.equal(rp.ok, true);
+  assert.deepEqual(wp.body().parameter, [p('triggerStartOption', 'windowLoad')]);
+  // The same key at the top and in the list: not exactly once, not written. A top-level property outside the list.
+  for (const [el, feld] of [
+    [apiTrigger({ parameter: [p('waitForTags', 'false', 'boolean')] }), 'waitForTags'],
+    [apiTrigger({ notes: { type: 'template', value: 'x' }, parameter: [p('notes', 'false', 'boolean')] }), 'notes'],
+    [apiTrigger({ waitForTags: { type: 'integer', value: '2' } }), 'waitForTags'],
+  ]) {
+    const w = welt({ el });
+    const r = await qa.schreibeKiVorschlag(TAUFTRAG({ vorschlag: { feld, alt: { art: 'auswahl', wert: 'false' }, neu: { art: 'auswahl', wert: 'true' } }, rest: { altRoh: 'false', neuRoh: 'true' } }), w.d);
+    assert.equal(r.grund, 'feld_nicht_schreibbar', feld);
+    OHNE_SCHREIBEN(w);
+  }
+});
+
+test('trigger: refused fields (name, type, a group alone, uniqueTriggerId, unknown operator, links as text): nothing fetched', async () => {
+  for (const [feld, neu] of [
+    ['name', { art: 'text', wert: 'neu' }],
+    ['type', { art: 'auswahl', wert: 'click' }],
+    ['customEventFilter', { art: 'auswahl', wert: 'x' }],
+    ['customEventFilter:1', { art: 'auswahl', wert: 'x' }],
+    ['uniqueTriggerId', { art: 'auswahl', wert: 'x' }],
+    ['filter:1:operator', { art: 'auswahl', wert: 'isNot' }],
+    ['customEventFilter:1:links', { art: 'text', wert: 'event' }],
+  ]) {
+    const w = welt({ el: apiTrigger() });
+    const r = await qa.schreibeKiVorschlag(TAUFTRAG({ vorschlag: { feld, neu }, rest: { neuRoh: neu.wert } }), w.d);
+    assert.equal(r.grund, 'feld_nicht_schreibbar', feld);
+    assert.deepEqual(w.log, ['clientId'], feld);
+  }
+  // A condition with more than arg0, arg1 and negate (ignore_case): not written. An operator the extension does not know.
+  for (const el of [apiTrigger({ customEventFilter: [bed('matchRegex', '{{_event}}', 'purchase', undefined, [p('ignore_case', 'true', 'boolean')])] }), apiTrigger({ customEventFilter: [bed('op:9', '{{_event}}', 'purchase')] })]) {
+    const w = welt({ el });
+    const r = await qa.schreibeKiVorschlag(TAUFTRAG(), w.d);
+    assert.equal(r.grund, 'feld_nicht_schreibbar');
+    OHNE_SCHREIBEN(w);
+  }
+});
+
+test('trigger: the tags that use it changed since the tick: not written, protocol with its own reason', async () => {
+  // Tag 11 fires on the trigger now as well.
+  const w = welt({ el: apiTrigger(), tagSeiten: [[...TAGS().slice(0, 1), { tagId: '11', firingTriggerId: ['30', '31'] }, TAGS()[2]]] });
+  const r = await qa.schreibeKiVorschlag(TAUFTRAG(), w.d);
+  assert.equal(r.grund, 'betroffene_tags_geaendert');
+  OHNE_SCHREIBEN(w);
+  assert.deepEqual(w.log.filter((x) => x.startsWith('GET')), [`GET ${PFAD_TAGS}`], 'the trigger itself is not even read');
+  assert.deepEqual(w.protokoll.map((x) => [x.p_schritt, x.p_detail]), [['beabsichtigt', ''], ['fehler', 'betroffene_tags_geaendert']]);
+  assert.deepEqual(w.entscheidungen, []);
+  // One tag fewer than shown.
+  const w2 = welt({ el: apiTrigger(), tagSeiten: [TAGS().slice(0, 2)] });
+  assert.equal((await qa.schreibeKiVorschlag(TAUFTRAG(), w2.d)).grund, 'betroffene_tags_geaendert');
+  OHNE_SCHREIBEN(w2);
+  // The list cannot be read: not written.
+  const w3 = welt({ el: apiTrigger(), listeStatus: 500 });
+  assert.equal((await qa.schreibeKiVorschlag(TAUFTRAG(), w3.d)).grund, 'tags_lesen_fehlgeschlagen');
+  OHNE_SCHREIBEN(w3);
+  // Every page counts: tag 12 on the second page, the set is the same, written.
+  const w4 = welt({ el: apiTrigger(), tagSeiten: [TAGS().slice(0, 2), TAGS().slice(2)] });
+  assert.equal((await qa.schreibeKiVorschlag(TAUFTRAG(), w4.d)).ok, true);
+  assert.ok(w4.log.includes(`GET ${PFAD_TAGS}?pageToken=s1`));
+});
+
+test('trigger: an order without the list of the tags, or with an id in a tag name: refused before anything is fetched', async () => {
+  for (const betroffen of [undefined, null, 'x', [{ id: 'x', name: 'a' }], [{ id: '10' }], [{ id: '10', name: 'a' }, { id: '10', name: 'b' }]]) {
+    const w = welt({ el: apiTrigger() });
+    const r = await qa.schreibeKiVorschlag(TAUFTRAG({ rest: { betroffen } }), w.d);
+    assert.equal(r.grund, 'betroffene_tags_fehlen', JSON.stringify(betroffen));
+    assert.deepEqual(w.log, ['clientId']);
+  }
+  // A known empty list is a list: written when the workspace agrees.
+  const w0 = welt({ el: apiTrigger(), tagSeiten: [[{ tagId: '11', firingTriggerId: ['31'] }]] });
+  assert.equal((await qa.schreibeKiVorschlag(TAUFTRAG({ rest: { betroffen: [] } }), w0.d)).ok, true);
+  assert.deepEqual(w0.protokoll[0].p_element.betroffene_tags, []);
+  const wk = welt({ el: apiTrigger() });
+  assert.equal((await qa.schreibeKiVorschlag(TAUFTRAG({ rest: { betroffen: [{ id: '10', name: `GA4 ${MARKER.property}` }, { id: '12', name: 'x' }] } }), wk.d)).grund, 'kennung_im_protokoll');
+  assert.deepEqual(wk.log, ['clientId']);
+});
+
+test('trigger: the list fits the Hub contract (at most 100 tags, element at most 2000 bytes; names dropped first)', async () => {
+  const el = { art: 'trigger', id: '30', typ: 'customEvent', name: 'ce - purchase' };
+  const bytes = (x) => new TextEncoder().encode(JSON.stringify(x)).length;
+  // Short list: with names.
+  assert.deepEqual(qa.kiElementFuerHub(el, [{ id: '10', name: 'GA4 Kauf' }]).betroffene_tags, [{ id: '10', name: 'GA4 Kauf' }]);
+  // 60 tags with long names do not fit: the ids go, the names stay local.
+  const lang = Array.from({ length: 60 }, (_, i) => ({ id: String(100 + i), name: `GA4 - Ereignis mit einem langen Namen ${i}` }));
+  const nurIds = qa.kiElementFuerHub(el, lang);
+  assert.deepEqual(nurIds.betroffene_tags, lang.map((t) => ({ id: t.id })));
+  assert.ok(bytes(nurIds) <= qa.KI_ELEMENT_MAX_BYTES);
+  // Exactly 100 is allowed, 101 is not.
+  const viele = (n) => Array.from({ length: n }, (_, i) => ({ id: String(i + 1), name: 't' }));
+  assert.equal(qa.kiElementFuerHub(el, viele(qa.KI_BETROFFEN_MAX)).betroffene_tags.length, 100);
+  assert.equal(qa.kiElementFuerHub(el, viele(101)), null);
+  // In the write path: 101 tags are refused before anything is fetched (the Hub would refuse the protocol).
+  const w = welt({ el: apiTrigger() });
+  const r = await qa.schreibeKiVorschlag(TAUFTRAG({ rest: { betroffen: viele(101) } }), w.d);
+  assert.equal(r.grund, 'zu_viele_betroffene_tags');
   assert.deepEqual(w.log, ['clientId']);
-  assert.equal(qa.kiElementPfad({ accountId: '1', containerId: '2', workspaceId: '3' }, 'trigger', '30'), null);
-  assert.equal(qa.kiElementPfad({ accountId: '1', containerId: '2', workspaceId: '3' }, 'tag', '30'), 'accounts/1/containers/2/workspaces/3/tags/30');
-  assert.equal(qa.kiElementPfad({ accountId: '1', containerId: '2', workspaceId: 'x/../4' }, 'tag', '30'), null);
+});
+
+test('trigger: exactly one place changed, nothing else in the trigger', () => {
+  const a = apiTrigger();
+  const s = qa.kiTriggerStelle(a, 'customEventFilter:1:rechts', { art: 'auswahl', wert: 'x' });
+  const ort = qa.kiOrt('trigger', a, 'customEventFilter:1:rechts', { art: 'auswahl', wert: 'x' });
+  const b = ort.setze('x');
+  assert.equal(qa.nurEineTriggerStelle(a, b, s), true);
+  assert.equal(qa.nurEineTriggerStelle(a, { ...b, name: 'anders' }, s), false, 'the name');
+  assert.equal(qa.nurEineTriggerStelle(a, { ...b, filter: [] }, s), false, 'a condition deleted');
+  assert.equal(qa.nurEineTriggerStelle(a, { ...b, customEventFilter: [...b.customEventFilter, bed('equals', '{{_event}}', 'y')] }, s), false, 'a condition added');
+  const c = structuredClone(b);
+  c.customEventFilter[0].parameter[0].value = '{{Event}}';
+  assert.equal(qa.nurEineTriggerStelle(a, c, s), false, 'links changed too');
+  const d = structuredClone(b);
+  d.customEventFilter[0].type = 'contains';
+  assert.equal(qa.nurEineTriggerStelle(a, d, s), false, 'the operator changed too');
+  assert.equal(qa.nurEineTriggerStelle(a, structuredClone(a), s), false, 'nothing changed');
+  // The place itself follows the Hub's field forms: no place for an unknown operator or links as text.
+  assert.equal(qa.kiTriggerStelle(a, 'filter:1:operator', { art: 'auswahl', wert: 'isNot' }), null);
+  assert.equal(qa.kiTriggerStelle(a, 'customEventFilter:1:links', { art: 'text', wert: 'event' }), null);
+  assert.deepEqual(qa.kiTriggerStelle(a, 'filter:1:operator', { art: 'auswahl', wert: 'not_equals' }), { art: 'bedingung', gruppe: 'filter', index: 0, teil: 'operator' });
+});
+
+test('panel side, trigger: the order carries the tags shown (names with placeholders), without them there is no order', () => {
+  const e = eingabe();
+  const bau = qa.baueAufbau(e);
+  const ctx = { publicId: 'GTM-TEST000', accountId: '1000', containerId: '2000' };
+  const v = { kennung: 'v1', befund: null, element_art: 'trigger', element_id: '30', feld: 'filter:1:operator', alt: { art: 'auswahl', wert: 'not_contains' }, neu: { art: 'auswahl', wert: 'not_equals' }, begruendung: 'x' };
+  assert.deepEqual(qa.kiAufloesen(v, e.snap, bau.karte), { ok: true, element: { typ: 'customEvent', name: 'ce - purchase' }, altRoh: 'not_contains', neuRoh: 'not_equals' });
+  assert.equal(qa.kiAuftrag(v, ctx, '7', e.snap, bau.karte), null, 'no list shown: no order');
+  const liste = qa.betroffeneTags(e.snap, '30');
+  const a = qa.kiAuftrag(v, ctx, '7', e.snap, bau.karte, liste);
+  assert.deepEqual(a.betroffen.map((t) => t.id), ['10', '11', '12']);
+  assert.equal(a.betroffen[0].name, 'GA4 - purchase Property A');
+  assert.equal(JSON.stringify(a.betroffen).includes(MARKER.property), false, 'an id in clear text in a tag name');
+  // links resolves a cleaned variable name back to the real one; rechts the real value of the condition.
+  const vl = { ...v, feld: 'customEventFilter:1:links', alt: { art: 'variable', wert: '{{_event}}' }, neu: { art: 'variable', wert: '{{Page URL}}' } };
+  assert.deepEqual([qa.kiAuftrag(vl, ctx, '7', e.snap, bau.karte, liste).altRoh, qa.kiAuftrag(vl, ctx, '7', e.snap, bau.karte, liste).neuRoh], ['{{_event}}', '{{Page URL}}']);
+  assert.deepEqual(qa.kiAufloesen({ ...v, feld: 'filter:1:operator', neu: { art: 'auswahl', wert: 'isNot' } }, e.snap, bau.karte), { ok: false, grund: 'feld_nicht_schreibbar' });
 });
 
 test('field forms the writer cannot map: integer, row with more entries, missing field: refused after the GET', async () => {

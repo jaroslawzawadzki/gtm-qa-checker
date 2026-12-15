@@ -47,9 +47,10 @@ test('payload: consent, triggers with conditions, built-ins, rule findings as id
   assert.deepEqual(tag(a, '10').einwilligung, { status: 'needed', arten: ['ad_storage'] });
   assert.deepEqual(tag(a, '11').einwilligung, { status: 'unbekannt', arten: [] }, 'no consent block read: unknown, not notSet');
   assert.deepEqual([tag(a, '10').ausloeser, tag(a, '12').pausiert], [['30'], true]);
+  // Each condition named by its group in the Tag Manager API v2 and its place in it, from 1 (Hub contract 14.12.2026).
   assert.deepEqual(a.trigger[0].bedingungen, [
-    { operator: 'not_contains', links: { art: 'variable', wert: '{{Page URL}}' }, rechts: { art: 'text', wert: `[Text, ${MARKER.mail.length} Zeichen]` } },
-    { operator: 'equals', links: { art: 'variable', wert: '{{_event}}' }, rechts: { art: 'auswahl', wert: 'purchase' } },
+    { feld: 'filter:1', operator: 'not_contains', links: { art: 'variable', wert: '{{Page URL}}' }, rechts: { art: 'text', wert: `[Text, ${MARKER.mail.length} Zeichen]` } },
+    { feld: 'customEventFilter:1', operator: 'equals', links: { art: 'variable', wert: '{{_event}}' }, rechts: { art: 'auswahl', wert: 'purchase' } },
   ]);
   assert.deepEqual(a.eingebaut, ['Page URL', 'Event']);
   assert.deepEqual(a.regelbefunde, [{ regel: 'hub.container.fast_hinter_consent', stufe: 'kritisch', element_art: 'tag', element_id: '10', feld: 'eventSettingsTable:currency' }]);

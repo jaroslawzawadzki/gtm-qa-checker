@@ -3,24 +3,50 @@
 // the write module in the service worker (src/background/kiSchreiben.ts) decide with this same code.
 //
 // Writable, and nothing else ("lieber weniger Felder sicher als alles unsicher"):
-//  - element kinds tag and variable. Never a trigger: its conditions and most of its settings are not in the
-//    parameter list of the API. Never a Custom HTML tag (type html), never a Custom JavaScript variable (type jsm).
-//  - a simple parameter <key> of type template, or of type boolean (then only true or false);
-//  - a table row <key>:<row name> of a list parameter: a map whose label entry (the first of name, parameter, key,
-//    fieldName, tagName that has a value) is exactly the row name, with exactly one other entry, of type template;
-//    exactly one such row in the table;
+//  - element kinds tag, trigger and variable (correction Daniel 14.12.2026: triggers too, fields of existing triggers
+//    only, nothing created, nothing deleted). Never a Custom HTML tag (type html), never a Custom JavaScript variable
+//    (type jsm).
+//  - tag and variable: a simple parameter <key> of type template, or of type boolean (then only true or false);
+//  - tag and variable: a table row <key>:<row name> of a list parameter: a map whose label entry (the first of name,
+//    parameter, key, fieldName, tagName that has a value) is exactly the row name, with exactly one other entry, of
+//    type template; exactly one such row in the table;
+//  - trigger, a condition part <gruppe>:<n>:<teil> (Hub contract, triggerFeldFehler in src/hub/ki-einschaetzung.mjs):
+//    trigger[gruppe][n-1] = { type: <operator>, parameter: [arg0, arg1, optional negate] } in the API v2. links is
+//    arg0 (only a variable), rechts is arg1, operator is type plus negate (not_<operator> = negate true). The condition
+//    must carry exactly arg0 and arg1 of type template and at most one negate of type boolean, nothing else;
+//  - trigger, a setting <key>: exactly once in the real trigger as a parameter of type template or boolean, either an
+//    entry of its list parameter or a top-level field of TRIGGER_OBERSTE. Never name, type, a group name alone,
+//    uniqueTriggerId, never a new or a deleted condition;
 //  - never a field whose key or row name is code (html, javascript, js, code, script, customScript).
 // Not writable: integer and reference parameters, rows with more than one value entry, plain lists, maps, nested
-// tables, trigger conditions. The check program gives those the reason feld_nicht_schreibbar.
+// tables, a condition with more parameters (ignore_case) or with an operator not in TRIGGER_OPERATOREN (no part of it).
+// The check program gives those the reason feld_nicht_schreibbar.
 //
 // The new value (as the content script resolved it, placeholders back to ids, only locally):
 //  leer: empty text; auswahl: the token itself (true, false or a short word); variable: one {{Name}};
 //  text: plain text up to 200 characters, no angle brackets, no variable braces, nothing that looks like code.
-import { klassifiziere } from '../hub/ki-einschaetzung.mjs';
+import { klassifiziere, MUSTER_BEDINGUNG_TEIL, TRIGGER_OPERATOREN, triggerFeldFehler } from '../hub/ki-einschaetzung.mjs';
 import type { ApiParam } from './vorschlaege';
 
 /** Element kinds whose fields can be written. */
-export const KI_ELEMENT_ARTEN: readonly string[] = ['tag', 'variable'];
+export const KI_ELEMENT_ARTEN: readonly string[] = ['tag', 'trigger', 'variable'];
+/** Top-level fields of an API v2 trigger that a suggestion may change (each a parameter of type template or boolean). */
+export const TRIGGER_OBERSTE: readonly string[] = [
+  'waitForTags',
+  'checkValidation',
+  'waitForTagsTimeout',
+  'eventName',
+  'interval',
+  'limit',
+  'selector',
+  'intervalSeconds',
+  'maxTimerLengthSeconds',
+  'visibilitySelector',
+  'visiblePercentageMin',
+  'visiblePercentageMax',
+  'continuousTimeMinMilliseconds',
+  'totalTimeMinMilliseconds',
+];
 /** Forms of the new value that can be written. Never code. */
 export const KI_NEU_ARTEN: readonly string[] = ['auswahl', 'variable', 'text', 'leer'];
 
@@ -37,6 +63,28 @@ const PLATZHALTER_IRGENDWO = /\b(Property|Ads-Konto|Kennung) [A-Z]{1,2}\b/;
 /** Measurement and ads ids in clear text (never in a Hub protocol). */
 const KENNUNG = /\b(?:G|AW|GT|DC|UA|MC)-[A-Z0-9][A-Z0-9-]{3,}/;
 const MAX_TEXT = 200;
+
+/**
+ * Limits of the Hub contract 14s for a trigger: at most 100 entries in betroffene_tags, and the whole element at most
+ * 2000 bytes (CHECK of the column element). Over the count: no tick (reason zu_viele_betroffene_tags).
+ */
+export const KI_BETROFFEN_MAX = 100;
+export const KI_ELEMENT_MAX_BYTES = 2000;
+
+/**
+ * The element as it goes to the Hub. A trigger carries the list of its tags with names; when that does not fit into
+ * the 2000 bytes, with ids only (the names are only a help for reading, the ids are the list). null: over 100 tags,
+ * or not even the ids fit. Then nothing is written.
+ */
+export function kiElementFuerHub<E extends Record<string, unknown>>(element: E, betroffen: readonly { id: string; name: string }[] | null): (E & { betroffene_tags?: { id: string; name?: string }[] }) | null {
+  const passt = (x: unknown): boolean => new TextEncoder().encode(JSON.stringify(x)).length <= KI_ELEMENT_MAX_BYTES;
+  if (betroffen === null) return passt(element) ? element : null;
+  if (betroffen.length > KI_BETROFFEN_MAX) return null;
+  const mitNamen = { ...element, betroffene_tags: betroffen.map((t) => ({ id: t.id, name: t.name })) };
+  if (passt(mitNamen)) return mitNamen;
+  const nurIds = { ...element, betroffene_tags: betroffen.map((t) => ({ id: t.id })) };
+  return passt(nurIds) ? nurIds : null;
+}
 
 /** A Custom HTML tag or a Custom JavaScript variable. */
 export const istCodeTyp = (typ: string): boolean => CODE_TYP.test(typ);
@@ -118,6 +166,9 @@ export function kiSetzen(params: readonly ApiParam[], s: KiStelle, wert: string)
 export function kiWertPasst(typ: string, neu: { art: string; wert: string | null }, roh: string): boolean {
   if (typeof roh !== 'string' || /[<>]/.test(roh) || klassifiziere('', roh).art === 'code') return false;
   if (typ === 'boolean' && !(neu.art === 'auswahl' && (roh === 'true' || roh === 'false'))) return false;
+  // Trigger condition: the operator only from the list of the API v2 (not_ = negated), links only a variable.
+  if (typ === 'operator' && !(neu.art === 'auswahl' && TRIGGER_OPERATOREN.includes(roh.replace(/^not_/, '')))) return false;
+  if (typ === 'bezug' && neu.art !== 'variable') return false;
   if (neu.art === 'leer') return roh === '';
   if (neu.art === 'auswahl') return roh === neu.wert && (roh === 'true' || roh === 'false' || TOKEN.test(roh));
   if (neu.art === 'variable') return BEZUG.test(roh);
@@ -145,4 +196,168 @@ export function nurEinParameter(vorher: Record<string, unknown>, nachher: Record
   if (a.size !== liste(vorher.parameter).length || b.size !== liste(nachher.parameter).length) return false;
   const anders = [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k));
   return anders.length === 1 && anders[0] === key;
+}
+
+type Obj = Record<string, unknown>;
+const istObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x);
+interface ApiBedingung {
+  type: string;
+  parameter: ApiParam[];
+}
+
+/** Where a writable field of a trigger sits in the API v2 trigger. */
+export type KiTriggerStelle =
+  | { art: 'bedingung'; gruppe: string; index: number; teil: 'links' | 'operator' | 'rechts' }
+  | { art: 'parameter'; param: number }
+  | { art: 'oberste'; key: string };
+
+/**
+ * Is this field form allowed for a trigger at all? The Hub's triggerFeldFehler (never name, type or a group alone; an
+ * operator from the list; links only a variable) and, on top, never uniqueTriggerId. The reason, or null.
+ */
+export function kiTriggerFeldFehler(feld: string, neu: { art: string; wert: string | null }): string | null {
+  if (typeof feld !== 'string') return 'Feld eines Triggers';
+  return feld === 'uniqueTriggerId' ? 'Feld eines Triggers' : triggerFeldFehler(feld, neu);
+}
+
+/** A parameter of type template or boolean without a list or a map. */
+const blattParam = (p: unknown): p is ApiParam => istObj(p) && !p.list && !p.map && (p.type === 'template' || p.type === 'boolean');
+
+/** A condition with exactly arg0 and arg1 (template) and at most one negate (boolean), nothing else. */
+function bedingungOk(c: unknown): c is ApiBedingung {
+  if (!istObj(c) || typeof c.type !== 'string' || !Array.isArray(c.parameter)) return false;
+  const ps = c.parameter as unknown[];
+  const zahl = (k: string) => ps.filter((p) => istObj(p) && p.key === k).length;
+  if (zahl('arg0') !== 1 || zahl('arg1') !== 1 || zahl('negate') > 1) return false;
+  return ps.every((p) => istObj(p) && !p.list && !p.map && (p.key === 'negate' ? p.type === 'boolean' : (p.key === 'arg0' || p.key === 'arg1') && p.type === 'template'));
+}
+
+const bedingungVon = (tr: Obj, s: Extract<KiTriggerStelle, { art: 'bedingung' }>): ApiBedingung => (tr[s.gruppe] as ApiBedingung[])[s.index];
+const argKey = (teil: string): string => (teil === 'links' ? 'arg0' : 'arg1');
+
+/**
+ * The place of a writable field in a real API v2 trigger, or null (not there, not exactly once, or not writable). The
+ * field form and the form of the new value are checked with the Hub's own triggerFeldFehler first.
+ */
+export function kiTriggerStelle(tr: Obj, feld: string, neu: { art: string; wert: string | null }): KiTriggerStelle | null {
+  if (!istObj(tr) || kiTriggerFeldFehler(feld, neu) !== null || istCodeFeld(feld)) return null;
+  const b = MUSTER_BEDINGUNG_TEIL.exec(feld);
+  if (b) {
+    const gruppe = tr[b[1]];
+    const index = Number(b[2]) - 1;
+    if (!Array.isArray(gruppe) || !bedingungOk(gruppe[index])) return null;
+    // A condition with an operator the extension does not know is not touched at all.
+    if (!TRIGGER_OPERATOREN.includes((gruppe[index] as ApiBedingung).type)) return null;
+    return { art: 'bedingung', gruppe: b[1], index, teil: b[3] as 'links' | 'operator' | 'rechts' };
+  }
+  // A setting: a plain key, never a top-level property outside the allowed list.
+  if (!KEY.test(feld)) return null;
+  if (Object.prototype.hasOwnProperty.call(tr, feld) && !TRIGGER_OBERSTE.includes(feld)) return null;
+  const liste = Array.isArray(tr.parameter) ? (tr.parameter as unknown[]) : [];
+  const treffer = liste.map((p, i) => ({ p, i })).filter((x) => istObj(x.p) && x.p.key === feld);
+  const oben = TRIGGER_OBERSTE.includes(feld) && tr[feld] !== undefined;
+  if (treffer.length + (oben ? 1 : 0) !== 1) return null;
+  if (oben) return blattParam(tr[feld]) ? { art: 'oberste', key: feld } : null;
+  return blattParam(treffer[0].p) ? { art: 'parameter', param: treffer[0].i } : null;
+}
+
+function triggerParam(tr: Obj, s: Exclude<KiTriggerStelle, { art: 'bedingung' }>): ApiParam {
+  return s.art === 'oberste' ? (tr[s.key] as ApiParam) : (tr.parameter as ApiParam[])[s.param];
+}
+
+/** The current value at a place of a trigger; an operator as not_<type> when negate is true. */
+export function kiTriggerWert(tr: Obj, s: KiTriggerStelle): string {
+  if (s.art !== 'bedingung') return triggerParam(tr, s).value ?? '';
+  const c = bedingungVon(tr, s);
+  if (s.teil === 'operator') return (c.parameter.find((p) => p.key === 'negate')?.value === 'true' ? 'not_' : '') + c.type;
+  return c.parameter.find((p) => p.key === argKey(s.teil))?.value ?? '';
+}
+
+/** The type the new value must fit: operator, bezug (links: only a variable), template or boolean. */
+export function kiTriggerTyp(tr: Obj, s: KiTriggerStelle): string {
+  if (s.art !== 'bedingung') return triggerParam(tr, s).type ?? '';
+  return s.teil === 'operator' ? 'operator' : s.teil === 'links' ? 'bezug' : 'template';
+}
+
+/** A deep copy of the trigger with exactly this one place changed. An operator sets type and negate. */
+export function kiTriggerSetzen(tr: Obj, s: KiTriggerStelle, wert: string): Obj {
+  const out = JSON.parse(JSON.stringify(tr)) as Obj;
+  if (s.art !== 'bedingung') {
+    triggerParam(out, s).value = wert;
+    return out;
+  }
+  const c = bedingungVon(out, s);
+  if (s.teil === 'operator') {
+    const verneint = wert.startsWith('not_');
+    c.type = verneint ? wert.slice(4) : wert;
+    const n = c.parameter.find((p) => p.key === 'negate');
+    if (n) n.value = String(verneint);
+    else if (verneint) c.parameter.push({ type: 'boolean', key: 'negate', value: 'true' });
+  } else c.parameter.find((p) => p.key === argKey(s.teil))!.value = wert;
+  return out;
+}
+
+const STELLE = '__KI_STELLE__';
+
+/** The trigger as JSON with the one place blanked out (an operator: type and negate), or null without that place. */
+function maskiert(tr: unknown, s: KiTriggerStelle): string | null {
+  if (!istObj(tr)) return null;
+  const x = JSON.parse(JSON.stringify(tr)) as Obj;
+  if (s.art === 'bedingung') {
+    const g = x[s.gruppe];
+    const c = Array.isArray(g) ? g[s.index] : undefined;
+    if (!istObj(c) || !Array.isArray(c.parameter)) return null;
+    if (s.teil === 'operator') {
+      c.type = STELLE;
+      c.parameter = (c.parameter as unknown[]).filter((p) => !(istObj(p) && p.key === 'negate'));
+    } else {
+      const p = (c.parameter as unknown[]).find((q) => istObj(q) && q.key === argKey(s.teil));
+      if (!istObj(p)) return null;
+      p.value = STELLE;
+    }
+  } else {
+    const p = s.art === 'oberste' ? x[s.key] : Array.isArray(x.parameter) ? x.parameter[s.param] : undefined;
+    if (!istObj(p)) return null;
+    p.value = STELLE;
+  }
+  return JSON.stringify(x);
+}
+
+/**
+ * Exactly this one place of the trigger changed, nothing else: every other top-level property, every other condition
+ * of every group and, in this condition, everything but arg0 (links), arg1 (rechts) or type and negate (operator).
+ */
+export function nurEineTriggerStelle(vorher: Obj, nachher: Obj, s: KiTriggerStelle): boolean {
+  const a = maskiert(vorher, s);
+  return a !== null && a === maskiert(nachher, s) && kiTriggerWert(vorher, s) !== kiTriggerWert(nachher, s);
+}
+
+/** A writable field of an element in the API v2: its value, the type the new value must fit, the change, the check. */
+export interface KiOrt {
+  wert: string;
+  typ: string;
+  /** A deep copy of the element with exactly this one value changed. */
+  setze(wert: string): Obj;
+  /** Is this the only change between the element and nachher? */
+  nurEins(nachher: Obj): boolean;
+}
+
+/** The writable place of a field in a real API v2 element (tag, trigger or variable), or null. */
+export function kiOrt(art: string, el: unknown, feld: string, neu: { art: string; wert: string | null }): KiOrt | null {
+  if (!istObj(el)) return null;
+  if (art === 'trigger') {
+    const s = kiTriggerStelle(el, feld, neu);
+    if (!s) return null;
+    return { wert: kiTriggerWert(el, s), typ: kiTriggerTyp(el, s), setze: (w) => kiTriggerSetzen(el, s, w), nurEins: (n) => nurEineTriggerStelle(el, n, s) };
+  }
+  if (art !== 'tag' && art !== 'variable') return null;
+  const params = (Array.isArray(el.parameter) ? el.parameter : []) as ApiParam[];
+  const s = kiStelle(params, feld);
+  if (!s) return null;
+  return {
+    wert: kiWert(params, s),
+    typ: kiTyp(params, s),
+    setze: (w) => ({ ...(JSON.parse(JSON.stringify(el)) as Obj), parameter: kiSetzen(params, s, w) }),
+    nurEins: (n) => nurEinParameter(el, n, kiFeldTeile(feld).key),
+  };
 }

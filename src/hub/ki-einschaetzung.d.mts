@@ -52,9 +52,21 @@ export interface AufbauTag extends Kopf {
 }
 
 export interface AufbauTrigger extends Kopf {
-  bedingungen: { operator: string; links: Klasse; rechts: Klasse }[];
+  /** feld: <gruppe>:<n>, the group of the Tag Manager API v2 and the place in it, from 1 (customEventFilter:1). */
+  bedingungen: { feld?: string; operator: string; links: Klasse; rechts: Klasse }[];
   felder: AufbauFeld[];
 }
+
+/** Condition groups of a trigger in the Tag Manager API v2. */
+export const TRIGGER_GRUPPEN: readonly ['filter', 'customEventFilter', 'autoEventFilter'];
+/** <gruppe>:<n> */
+export const MUSTER_BEDINGUNG: RegExp;
+/** <gruppe>:<n>:<links|operator|rechts> */
+export const MUSTER_BEDINGUNG_TEIL: RegExp;
+/** Operators of a condition in the API v2; negated with not_ in front. */
+export const TRIGGER_OPERATOREN: readonly string[];
+/** Is this field name allowed in a suggestion for a trigger? The reason, or null. */
+export function triggerFeldFehler(feld: string, neu: { art: string; wert: string | null } | null | undefined): string | null;
 
 export interface AufbauVariable extends Kopf {
   felder: AufbauFeld[];
@@ -138,4 +150,4 @@ export interface Einschaetzung {
 export function pruefeEinschaetzung(x: unknown, opt?: { mitWebsite?: boolean }): { ok: true; wert: Einschaetzung } | { ok: false; grund: string };
 
 export function einschaetzungAnweisung(sprache?: string): string;
-export function einschaetzungMaterial(aufbau: unknown, website?: unknown): string;
+export function einschaetzungMaterial(aufbau: unknown, website?: unknown, wissen?: unknown): string;

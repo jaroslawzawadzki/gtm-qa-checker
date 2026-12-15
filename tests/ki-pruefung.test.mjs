@@ -112,13 +112,13 @@ test('(f) the AI write switch: ki_schreiben exactly true in a fresh Hub answer, 
   assert.deepEqual(qa.pruefeVorschlag(v(), kontext({ schreibenAn: qa.kiSchreibenAn(lese({}), true) })), { haken: false, grund: 'schalter_aus', gruende: ['schalter_aus'] });
 });
 
-test('(g) a field the write path cannot write: own reason, no tick (trigger, integer, row with more entries)', () => {
-  // Trigger: never written, even when its field and old value match.
+test('(g) a field the write path cannot write: own reason, no tick (integer, row with more entries)', () => {
+  // A trigger setting of type integer: the trigger itself is writable (correction Daniel 14.12.2026), this field not.
   const mitTrigger = eingabe();
-  mitTrigger.snap.triggers['30'].parameters = [{ type: 'template', key: 'eventName', value: 'purchase' }];
+  mitTrigger.snap.triggers['30'].parameters = [{ type: 'integer', key: 'eventName', value: '5' }];
   const bauT = qa.baueAufbau(mitTrigger);
-  const kT = kontext({ aufbau: bauT.aufbau, schreibweg: schreibweg(mitTrigger.snap, bauT.karte) });
-  nur('feld_nicht_schreibbar', v({ element_art: 'trigger', element_id: '30' }), kT);
+  const kT = kontext({ aufbau: bauT.aufbau, schreibweg: schreibweg(mitTrigger.snap, bauT.karte), betroffen: (id) => qa.betroffeneTags(mitTrigger.snap, id) });
+  nur('feld_nicht_schreibbar', v({ element_art: 'trigger', element_id: '30', alt: { art: 'zahl', wert: '5' }, neu: { art: 'auswahl', wert: 'purchase' } }), kT);
   // An integer parameter of a variable.
   nur('feld_nicht_schreibbar', v({ element_art: 'variable', element_id: '21', feld: 'dataLayerVersion', alt: { art: 'zahl', wert: '2' }, neu: { art: 'auswahl', wert: 'true' } }));
   // A table row with more than one value entry (row name <label>.<entry key>).
@@ -168,4 +168,117 @@ test('rule and Claude disagree: same element and field, different new value', ()
   ];
   const w = qa.regelWiderspruch(ki, karten, setze);
   assert.deepEqual([[...w.ki], [...w.regel]], [['v1'], [1]]);
+});
+
+// Triggers (correction Daniel 14.12.2026): fields of existing triggers, the same check program, and the list of the
+// tags the trigger acts on before any tick. Fixture trigger 30: filter:1 {{Page URL}} not_contains <text>,
+// customEventFilter:1 {{_event}} equals purchase; tags 10, 11 and 12 fire on it.
+const mitBetroffen = (mehr = {}, snap = roh.snap) => kontext({ betroffen: (id) => qa.betroffeneTags(snap, id), ...mehr });
+const tv = (mehr = {}) =>
+  v({ element_art: 'trigger', element_id: '30', feld: 'customEventFilter:1:rechts', alt: { art: 'auswahl', wert: 'purchase' }, neu: { art: 'auswahl', wert: 'begin_checkout' }, ...mehr });
+
+test('trigger: a condition part (rechts, links, operator with not_) and a setting can be ticked when every rule holds', () => {
+  assert.deepEqual(qa.pruefeVorschlag(tv(), mitBetroffen()), { haken: true });
+  assert.deepEqual(gruende(tv({ feld: 'customEventFilter:1:links', alt: { art: 'variable', wert: '{{_event}}' }, neu: { art: 'variable', wert: '{{Page URL}}' } }), mitBetroffen()), []);
+  assert.deepEqual(gruende(tv({ feld: 'filter:1:operator', alt: { art: 'auswahl', wert: 'not_contains' }, neu: { art: 'auswahl', wert: 'not_equals' } }), mitBetroffen()), []);
+  assert.deepEqual(gruende(tv({ feld: 'filter:1:operator', alt: { art: 'auswahl', wert: 'not_contains' }, neu: { art: 'auswahl', wert: 'contains' } }), mitBetroffen()), []);
+  // A setting of the trigger type: a simple parameter under felder.
+  const e = eingabe();
+  e.snap.triggers['30'].parameters = [{ type: 'template', key: 'eventName', value: 'purchase' }];
+  const b = qa.baueAufbau(e);
+  const k = kontext({ aufbau: b.aufbau, schreibweg: schreibweg(e.snap, b.karte), betroffen: (id) => qa.betroffeneTags(e.snap, id) });
+  assert.deepEqual(gruende(tv({ feld: 'eventName', alt: { art: 'auswahl', wert: 'purchase' } }), k), []);
+});
+
+test('trigger: the old value of a condition part against the structure, the operator with its not_', () => {
+  nur('alt_passt_nicht', tv({ alt: { art: 'auswahl', wert: 'page_view' } }), mitBetroffen());
+  nur('alt_passt_nicht', tv({ feld: 'filter:1:operator', alt: { art: 'auswahl', wert: 'contains' }, neu: { art: 'auswahl', wert: 'equals' } }), mitBetroffen());
+  nur('alt_passt_nicht', tv({ feld: 'customEventFilter:1:links', alt: { art: 'variable', wert: '{{Event}}' }, neu: { art: 'variable', wert: '{{Page URL}}' } }), mitBetroffen());
+  // No condition with that feld (place 2 of the group does not exist).
+  nur('feld_fehlt', tv({ feld: 'customEventFilter:2:rechts' }), mitBetroffen());
+  // Two conditions in one group: counted from 1 within the group.
+  const e = eingabe();
+  e.snap.triggers['30'].filters.customEventFilter.push({ op: 'startsWith', negate: false, left: '{{_event}}', right: 'gtm' });
+  const b = qa.baueAufbau(e);
+  assert.deepEqual(b.aufbau.trigger[0].bedingungen.map((x) => x.feld), ['filter:1', 'customEventFilter:1', 'customEventFilter:2']);
+  const k = kontext({ aufbau: b.aufbau, schreibweg: schreibweg(e.snap, b.karte), betroffen: (id) => qa.betroffeneTags(e.snap, id) });
+  assert.deepEqual(gruende(tv({ feld: 'customEventFilter:2:rechts', alt: { art: 'auswahl', wert: 'gtm' }, neu: { art: 'auswahl', wert: 'gtag' } }), k), []);
+});
+
+test('trigger: refused field forms (name, type, a group alone, a condition without its part, unknown operator, links as text)', () => {
+  const nein = (vorschlag, grund) => {
+    const p = qa.pruefeVorschlag(vorschlag, mitBetroffen());
+    assert.equal(p.haken, false, vorschlag.feld);
+    assert.ok(p.gruende.includes(grund), `${vorschlag.feld}: ${p.gruende}`);
+  };
+  for (const feld of ['name', 'type', 'customEventFilter', 'filter', 'autoEventFilter', 'customEventFilter:1', 'uniqueTriggerId']) nein(tv({ feld }), 'feld_nicht_schreibbar');
+  nein(tv({ feld: 'filter:1:operator', alt: { art: 'auswahl', wert: 'not_contains' }, neu: { art: 'auswahl', wert: 'isNot' } }), 'wert_nicht_schreibbar');
+  nein(tv({ feld: 'filter:1:operator', alt: { art: 'auswahl', wert: 'not_contains' }, neu: { art: 'text', wert: 'equals' } }), 'wert_nicht_schreibbar');
+  nein(tv({ feld: 'customEventFilter:1:links', alt: { art: 'variable', wert: '{{_event}}' }, neu: { art: 'text', wert: 'event' } }), 'wert_nicht_schreibbar');
+  // The same with every other rule holding: exactly that reason.
+  const e = eingabe();
+  e.snap.triggers['30'].parameters = [{ type: 'template', key: 'name', value: 'neu' }];
+  const b = qa.baueAufbau(e);
+  const k = kontext({ aufbau: b.aufbau, schreibweg: schreibweg(e.snap, b.karte), betroffen: (id) => qa.betroffeneTags(e.snap, id) });
+  nur('feld_nicht_schreibbar', tv({ feld: 'name', alt: { art: 'auswahl', wert: 'neu' }, neu: { art: 'auswahl', wert: 'anders' } }), k);
+});
+
+test('PFLICHT: a trigger suggestion without the list of the tags it affects gets no tick', () => {
+  // Every other rule holds (control: with the list it can be ticked).
+  assert.deepEqual(qa.pruefeVorschlag(tv(), mitBetroffen()), { haken: true });
+  // No list at all, or a list nobody can tell (null): no tick, with exactly this reason.
+  assert.deepEqual(qa.pruefeVorschlag(tv(), kontext()), { haken: false, grund: 'betroffene_tags_fehlen', gruende: ['betroffene_tags_fehlen'] });
+  assert.deepEqual(qa.pruefeVorschlag(tv(), kontext({ betroffen: () => null })), { haken: false, grund: 'betroffene_tags_fehlen', gruende: ['betroffene_tags_fehlen'] });
+  // The tag list of the data not read whole: unknown, so no tick.
+  const halb = { ...roh.snap, complete: false };
+  assert.deepEqual(qa.pruefeVorschlag(tv(), mitBetroffen({}, halb)).gruende, ['betroffene_tags_fehlen']);
+  // Unknown and empty are different: a known empty list ("affects no tag") allows the tick.
+  assert.deepEqual(qa.pruefeVorschlag(tv(), kontext({ betroffen: () => [] })), { haken: true });
+  // Never pre-ticked: even with the list, only a row the person ticked counts.
+  assert.deepEqual(qa.kiGewaehlte([tv()], new Set(), (x) => qa.pruefeVorschlag(x, mitBetroffen())), []);
+  assert.deepEqual(qa.kiGewaehlte([tv()], new Set(['v1']), (x) => qa.pruefeVorschlag(x, kontext())), [], 'ticked, but without the list: not written');
+});
+
+test('a trigger used by more than 100 tags gets no tick (the Hub takes at most 100 in the list)', () => {
+  const liste = (n) => Array.from({ length: n }, (_, i) => ({ id: String(i + 1), name: 't', sperrt: false }));
+  assert.deepEqual(qa.pruefeVorschlag(tv(), kontext({ betroffen: () => liste(100) })), { haken: true });
+  assert.deepEqual(qa.pruefeVorschlag(tv(), kontext({ betroffen: () => liste(101) })), { haken: false, grund: 'zu_viele_betroffene_tags', gruende: ['zu_viele_betroffene_tags'] });
+});
+
+test('the tags a trigger affects: firing and blocking, unknown is null, empty is known', () => {
+  const e = eingabe();
+  e.snap.tags['12'].firingTriggerIds = ['31'];
+  e.snap.tags['12'].blockingTriggerIds = ['30'];
+  assert.deepEqual(qa.betroffeneTags(e.snap, '30'), [
+    { id: '10', name: 'GA4 - purchase G-TEST00001', sperrt: false },
+    { id: '11', name: e.snap.tags['11'].name, sperrt: false },
+    { id: '12', name: 'Ads - Kauf', sperrt: true },
+  ]);
+  assert.deepEqual(qa.betroffeneTags(e.snap, '31').map((t) => t.id), ['12']);
+  assert.deepEqual(qa.betroffeneTags(e.snap, '99'), [], 'a trigger no tag uses: known and empty');
+  assert.equal(qa.betroffeneTags({ ...e.snap, complete: false }, '30'), null, 'tag list not read whole');
+  const ohne = structuredClone(e.snap);
+  for (const t of Object.values(ohne.tags)) {
+    t.firingTriggerIds = [];
+    t.blockingTriggerIds = [];
+  }
+  assert.equal(qa.betroffeneTags(ohne, '30'), null, 'no tag names any trigger: the references were not read');
+  delete ohne.tags['10'].firingTriggerIds;
+  assert.equal(qa.betroffeneTags(ohne, '30'), null);
+});
+
+test('the line before the tick: "betrifft n Tags: ..." with real names, exceptions marked, from 5 names "und k weitere"', () => {
+  qa.setLang('de');
+  const t = (id, sperrt = false) => ({ id, name: `Tag ${id}`, sperrt });
+  assert.equal(qa.betroffenText([]), 'betrifft keinen Tag');
+  assert.equal(qa.betroffenText([t('1')]), 'betrifft 1 Tag: Tag 1');
+  assert.equal(qa.betroffenText([t('1'), t('2', true)]), 'betrifft 2 Tags: Tag 1, Tag 2 (Ausnahme)');
+  assert.equal(qa.betroffenText(['1', '2', '3', '4'].map((x) => t(x))), 'betrifft 4 Tags: Tag 1, Tag 2, Tag 3, Tag 4');
+  assert.equal(qa.betroffenText(['1', '2', '3', '4', '5', '6'].map((x) => t(x))), 'betrifft 6 Tags: Tag 1, Tag 2, Tag 3, Tag 4 und 2 weitere');
+  assert.equal(qa.betroffenText(['1', '2', '3', '4', '5'].map((x) => t(x))), 'betrifft 5 Tags: Tag 1, Tag 2, Tag 3, Tag 4 und 1 weitere');
+  qa.setLang('en');
+  assert.equal(qa.betroffenText([t('1'), t('2', true)]), 'affects 2 tags: Tag 1, Tag 2 (exception)');
+  qa.setLang('pl');
+  assert.equal(qa.betroffenText([t('1')]), 'dotyczy 1 tagu: Tag 1');
+  qa.setLang('en');
 });

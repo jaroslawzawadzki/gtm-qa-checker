@@ -24,7 +24,7 @@ import type { EinschaetzungAntwort } from '../../llm/providers';
 import type { RuntimeMsg } from '../../shared/messages';
 import { holeEinschaetzung, type KiZustand } from '../kiEinschaetzung';
 import { kiGewaehlte, kiSchreibenAn, pruefeVorschlag, regelWiderspruch, type PruefKontext, type Pruefung } from '../kiPruefung';
-import { kiAufloesen, kiAuftrag } from '../kiUmsetzen';
+import { betroffeneTags, kiAufloesen, kiAuftrag, type BetroffenerTag } from '../kiUmsetzen';
 import { kiSchreibenSenden, schreibenEingerichtetJetzt } from '../vorschlagAktionen';
 import type { KiVorschlag } from '../../hub/ki-einschaetzung.mjs';
 import { kiBilanzText, kiBlock, regelWiderspruchText } from './kiBlock';
@@ -144,6 +144,8 @@ export class QaTab {
   private kiLauf = 0;
   /** Ticked suggestions of Claude (kennung). Nothing is ticked by default. */
   private kiAuswahl = new Set<string>();
+  /** Trigger suggestions (kennung): the tags their row shows, real names (only locally). Missing = not known. */
+  private kiBetroffen = new Map<string, BetroffenerTag[]>();
   /** State of "Ausgewählte umsetzen" for the suggestions of Claude (same form as the rule list). */
   private kiUmsetzen: { bestaetigen: boolean; laeuft: boolean; bilanz: string | null; ergebnisse: Map<string, UmsetzErgebnis | null> } = {
     bestaetigen: false,
@@ -227,6 +229,8 @@ export class QaTab {
         const r = kiAufloesen(v, snap, karte);
         return r.ok ? null : r.grund;
       },
+      // A trigger: the tags that use it, from the same data; unknown (null) means no tick.
+      betroffen: (id) => betroffeneTags(snap, id),
     };
   }
 
@@ -260,7 +264,8 @@ export class QaTab {
       (v) => {
         // Resolved again right before the write, against the data the extension holds at this moment.
         const snap = this.ctl.store.snapshots.get(scope) ?? ki.eingabe.snap;
-        return kiSchreibenSenden(kiAuftrag(v, ctx, ws, snap, karte));
+        // A trigger carries the tags its row showed; the service worker counts them anew before it writes.
+        return kiSchreibenSenden(kiAuftrag(v, ctx, ws, snap, karte, this.kiBetroffen.get(v.kennung) ?? null));
       },
       (v, e) => {
         u.ergebnisse.set(v.kennung, e);
@@ -297,6 +302,13 @@ export class QaTab {
     const pruefung = (v: KiVorschlag): Pruefung => (kontext ? pruefeVorschlag(v, kontext) : { haken: false, grund: 'element_fehlt', gruende: ['element_fehlt'] });
     const vorschlaege = ki.zustand.art === 'ergebnis' ? ki.zustand.antwort.einschaetzung.vorschlaege : [];
     const u = this.kiUmsetzen;
+    // The tags each trigger row shows now; the write order carries exactly this list (kiAuswahlUmsetzen).
+    this.kiBetroffen = new Map();
+    for (const v of vorschlaege) {
+      if (v.element_art !== 'trigger') continue;
+      const liste = betroffeneTags(snap, v.element_id);
+      if (liste) this.kiBetroffen.set(v.kennung, liste);
+    }
     const gewaehlt = kiGewaehlte(vorschlaege, this.kiAuswahl, (v) => (u.ergebnisse.get(v.kennung)?.ok === true ? { haken: false, grund: 'alt_passt_nicht', gruende: ['alt_passt_nicht'] } : pruefung(v)));
     this.kiBox.replaceChildren(
       kiBlock({
@@ -313,6 +325,7 @@ export class QaTab {
           this.renderResult(this.shownLint);
           this.revealMore();
         },
+        betroffen: (v) => this.kiBetroffen.get(v.kennung) ?? null,
         auswahl: this.kiAuswahl,
         neuZeichnen: () => this.renderKi(),
         umsetzen: {

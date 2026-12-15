@@ -9,7 +9,24 @@
 // Writing suggestions of Claude (Go Daniel 14.12.2026): only a row this program allows can be ticked, never pre-ticked.
 // The last structural check asks the write path whether it can write this field and value at all (src/shared/kiFeld.ts
 // through PruefKontext.schreibweg); a field it cannot write gets feld_nicht_schreibbar and no tick.
-import { klassifiziere, NEU_ARTEN, type Aufbau, type AufbauFeld, type KiVorschlag, type Klasse } from '../hub/ki-einschaetzung.mjs';
+//
+// Triggers (correction Daniel 14.12.2026): the same rules, and two more. The field is a condition part
+// <gruppe>:<n>:<teil> (old value against links, operator with not_, or rechts of the condition with that feld in the
+// structure) or a setting under felder; the Hub's triggerFeldFehler (through kiTriggerFeldFehler, which also refuses
+// uniqueTriggerId) decides which forms are allowed at all. And a
+// trigger acts on every tag that uses it: a tick only when the list of those tags is known (PruefKontext.betroffen,
+// reason betroffene_tags_fehlen). An empty list is known; a list nobody can tell is not.
+import {
+  klassifiziere,
+  MUSTER_BEDINGUNG_TEIL,
+  NEU_ARTEN,
+  type Aufbau,
+  type AufbauFeld,
+  type AufbauTrigger,
+  type KiVorschlag,
+  type Klasse,
+} from '../hub/ki-einschaetzung.mjs';
+import { KI_BETROFFEN_MAX, kiTriggerFeldFehler } from '../shared/kiFeld';
 import type { VorschlaegeAntwort } from '../shared/vorschlaege';
 import type { VorschlagKarte } from './vorschlagAnzeige';
 
@@ -50,6 +67,8 @@ export const GRUENDE = [
   'leer_form',
   'feld_nicht_schreibbar',
   'wert_nicht_schreibbar',
+  'betroffene_tags_fehlen',
+  'zu_viele_betroffene_tags',
   'schalter_aus',
 ] as const;
 export type Grund = (typeof GRUENDE)[number];
@@ -70,6 +89,11 @@ export interface PruefKontext {
    * reason. Missing: nothing can be written.
    */
   schreibweg?: (v: KiVorschlag) => 'feld_nicht_schreibbar' | 'wert_nicht_schreibbar' | null;
+  /**
+   * The tags that use a trigger (src/content/kiUmsetzen.ts, betroffeneTags), or null when that is not known. Missing:
+   * not known for any trigger, so no trigger suggestion gets a tick.
+   */
+  betroffen?: (triggerId: string) => readonly unknown[] | null;
 }
 
 export type Pruefung = { haken: true } | { haken: false; grund: Grund; gruende: Grund[] };
@@ -85,9 +109,22 @@ const codeFeld = (name: string): boolean => klassifiziere(name, 'x').art === 'co
 /** A text the shared cleaning treats as code. */
 const codeText = (text: string): boolean => klassifiziere('', text).art === 'code';
 
-function element(aufbau: Aufbau, art: string, id: string): { typ: string; felder: AufbauFeld[] } | null {
+function element(aufbau: Aufbau, art: string, id: string): { typ: string; felder: AufbauFeld[]; bedingungen?: AufbauTrigger['bedingungen'] } | null {
   const liste = art === 'tag' ? aufbau.tags : art === 'trigger' ? aufbau.trigger : art === 'variable' ? aufbau.variablen : [];
   return liste.find((e) => e.id === id) ?? null;
+}
+
+/**
+ * The current classified value of a condition part <gruppe>:<n>:<teil> of a trigger, or null (no condition with that
+ * feld, or not exactly one). The operator as a choice, negated as not_<operator>, exactly as the structure writes it.
+ */
+export function bedingungJetzt(bedingungen: AufbauTrigger['bedingungen'] | undefined, form: string): Klasse | null {
+  const b = MUSTER_BEDINGUNG_TEIL.exec(form);
+  if (!b) return null;
+  const treffer = (bedingungen ?? []).filter((x) => x.feld === `${b[1]}:${b[2]}`);
+  if (treffer.length !== 1) return null;
+  const c = treffer[0];
+  return b[3] === 'links' ? c.links : b[3] === 'rechts' ? c.rechts : { art: 'auswahl', wert: c.operator };
 }
 
 /** The parts of a field form: parameter key and, for a row, its name. */
@@ -129,8 +166,9 @@ export function gruendeVon(v: KiVorschlag, k: PruefKontext): Grund[] {
   if (istCodeFeld) aus.add('code_feld');
   else if (v.alt.art === 'code') aus.add('code_wert');
   if (el) {
-    // (b) the field belongs to this element
-    const jetzt = feldJetzt(el.felder, v.feld);
+    // (b) the field belongs to this element (a trigger: a condition part, or a setting under felder)
+    const bedingung = v.element_art === 'trigger' && MUSTER_BEDINGUNG_TEIL.test(v.feld);
+    const jetzt = bedingung ? bedingungJetzt(el.bedingungen, v.feld) : feldJetzt(el.felder, v.feld);
     if (!jetzt) aus.add('feld_fehlt');
     // (c) the old value still matches (kind and value, after the same placeholder replacement)
     else if (jetzt.art !== v.alt.art || (jetzt.wert ?? null) !== v.alt.wert) aus.add('alt_passt_nicht');
@@ -150,6 +188,13 @@ export function gruendeVon(v: KiVorschlag, k: PruefKontext): Grund[] {
     if (w.length > MAX_TEXT) aus.add('text_laenge');
     if (PLATZHALTER.test(w.trim()) && !k.kennt(w.trim())) aus.add('platzhalter_unbekannt');
   } else if (neu.wert !== null) aus.add('leer_form');
+  // (h) a trigger: only the field forms of the Hub contract (never name, type or a group alone; an operator from the
+  // list, links only a variable). A condition part with a wrong value form is a value the extension does not write.
+  if (v.element_art === 'trigger' && kiTriggerFeldFehler(v.feld, v.neu) !== null) aus.add(MUSTER_BEDINGUNG_TEIL.test(v.feld) ? 'wert_nicht_schreibbar' : 'feld_nicht_schreibbar');
+  // (i) a trigger acts on every tag that uses it: a tick only when the list of those tags is known (empty is known)
+  if (v.element_art === 'trigger' && !(k.betroffen && k.betroffen(v.element_id))) aus.add('betroffene_tags_fehlen');
+  // The Hub takes at most KI_BETROFFEN_MAX tags in the list of a trigger; a longer list would be refused at the protocol.
+  else if (v.element_art === 'trigger' && k.betroffen!(v.element_id)!.length > KI_BETROFFEN_MAX) aus.add('zu_viele_betroffene_tags');
   // (g) only when everything above holds: can the write path write this field and value at all?
   if (aus.size === 0) {
     const s = k.schreibweg ? k.schreibweg(v) : 'feld_nicht_schreibbar';
