@@ -304,6 +304,9 @@ On **tagassistant.google.com** (GTM Preview, `src/preview/preview.ts`):
   the workspace behind `ki_schreiben` (see the dated entries above). Waits for the OAuth client id.
 - 0.9.1 (2026-12-15, same branch): loading state with three stations; target state with 9 points, cards instead of
   lists, multi-step suggestions, creating code-free variables, Decline with reason and Ignore to the Hub.
+- 0.9.2 (2026-12-15, same branch): GTM terms on the cards (internal names only in the details); a failure of the Hub or
+  a cut or discarded answer shows "Einschätzung gerade nicht verfügbar." with the reason below and "Erneut versuchen"
+  (`keinTexte` in `panel/kiBlock.ts`, counter-checks `ki-nicht-verfuegbar-*`); the rule cards stay usable.
 
 ## Open ideas (not started)
 - Shared team database for exceptions / feedback / AI rules (one page, AI learns from everyone).

@@ -94,6 +94,8 @@ export const MUTATIONEN = {
   'ki-lade-neu-aus-speicher': { file: 'src/content/kiEinschaetzung.ts', from: 'const alt = opt.neu ? null : await u.lies(schluessel)', to: 'const alt = await u.lies(schluessel)', test: EINSCH_TEST },
   'ki-lade-anfrage-bei-speicher': { file: 'src/content/kiEinschaetzung.ts', from: 'const fingerabdruck = await abdruck(bau.aufbau);', to: 'const fingerabdruck = await abdruck(bau.aufbau); opt.beiAnfrage?.(0);', test: EINSCH_TEST },
   'ki-lade-ohne-zeitlimit': { file: KI, from: 'signal: abbruch.signal,', to: '', test: EINSCH_TEST },
+  'ki-nicht-verfuegbar-ohne-zeile': { file: 'src/content/panel/kiBlock.ts', from: "STOERUNG_HUB.includes(grund) ? { haupt: tki('nichtVerfuegbar'), grund: zustandText(grund, detail) } : ", to: '', test: EINSCH_TEST },
+  'ki-nicht-verfuegbar-verworfen-fehlt': { file: 'src/content/panel/kiBlock.ts', from: "const STOERUNG_HUB: readonly KeinGrund[] = ['verworfen', ", to: 'const STOERUNG_HUB: readonly KeinGrund[] = [', test: EINSCH_TEST },
   'ki-lade-zeit-als-verbindung': { file: KI, from: "grund: abbruch.signal.aborted ? 'Zeit ueberschritten' : 'keine Verbindung'", to: "grund: 'keine Verbindung'", test: EINSCH_TEST },
   'ki-einsch-anfrage-roh': { file: KI, from: 'const body = koerper(sauber.container, JSON.stringify(sauber));', to: 'const body = koerper(sauber.container, inhalt);', test: EINSCH_TEST },
   'ki-einsch-kennwort': { file: KI, from: 'Authorization: `Bearer ${kennwort}`', to: 'Authorization: `Bearer`', test: EINSCH_TEST },

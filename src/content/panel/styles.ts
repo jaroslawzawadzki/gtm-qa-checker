@@ -459,6 +459,8 @@ ol.top li.vl-fuss { margin-top: 10px; }
 .ki-fehler .ki-marke { flex: none; margin-top: 2px; }
 .ki-fehler-text { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
 .ki-fehler .ki-erneut { flex: none; align-self: center; }
+.ki-fehler-haupt { margin: 0; font-weight: 600; }
+.ki-fehler-grund { margin: 2px 0 0; font-size: 11.5px; color: var(--text-2); }
 .ki-stand { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; }
 .ki-stand .ki-zustand { flex: 1 1 200px; margin: 0; }
 .ki-stand .ki-neu { flex: none; }

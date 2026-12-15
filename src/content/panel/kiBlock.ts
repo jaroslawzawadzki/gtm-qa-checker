@@ -33,6 +33,7 @@ const tki = defineMessages({
     standNeuOhneDauer: 'As of {when}. Newly assessed.',
     neuBewerten: 'Assess again',
     erneut: 'Try again',
+    nichtVerfuegbar: 'Assessment not available right now.',
     ki_aus: 'AI is switched off in the Tracking Hub: no assessment.',
     nicht_gekoppelt: 'Not linked with the Tracking Hub: no assessment.',
     limit: 'Daily AI limit reached: no assessment today.',
@@ -161,6 +162,7 @@ const tki = defineMessages({
     standNeuOhneDauer: 'Stand: {when}. Neu bewertet.',
     neuBewerten: 'Neu bewerten',
     erneut: 'Erneut versuchen',
+    nichtVerfuegbar: 'Einschätzung gerade nicht verfügbar.',
     ki_aus: 'KI ist im Tracking Hub aus: keine Einschätzung.',
     nicht_gekoppelt: 'Nicht mit dem Tracking Hub gekoppelt: keine Einschätzung.',
     limit: 'KI-Tageslimit erreicht: heute keine Einschätzung.',
@@ -289,6 +291,7 @@ const tki = defineMessages({
     standNeuOhneDauer: 'Stan: {when}. Nowa ocena.',
     neuBewerten: 'Oceń ponownie',
     erneut: 'Spróbuj ponownie',
+    nichtVerfuegbar: 'Ocena jest teraz niedostępna.',
     ki_aus: 'AI jest wyłączone w Tracking Hub: brak oceny.',
     nicht_gekoppelt: 'Brak połączenia z Tracking Hub: brak oceny.',
     limit: 'Dzienny limit AI wyczerpany: dziś brak oceny.',
@@ -468,6 +471,18 @@ export const kiBilanzText = (ok: number, n: number): string => tki('bilanz', { o
 
 const zustandText = (grund: KeinGrund, detail: string | undefined): string => tki(grund, { why: detail ?? '?', s: Math.round(KI_ZEITLIMIT_MS / 1000) });
 
+/** A failure of the Hub or of the answer (error, discarded or cut answer, time, no connection), not a setting. */
+const STOERUNG_HUB: readonly KeinGrund[] = ['verworfen', 'anbieter', 'keine_verbindung', 'zeit', 'anfrage', 'sonst'];
+
+/**
+ * The lines of "no assessment" (Daniel 15.12.2026): a failure of the Hub or of the answer says "Assessment not
+ * available right now." with the reason below it; a setting (off, not linked, limit, too large, no id) says its own line.
+ * The rule cards do not depend on this block and stay usable in every case.
+ */
+export function keinTexte(grund: KeinGrund, detail?: string): { haupt: string; grund: string | null } {
+  return STOERUNG_HUB.includes(grund) ? { haupt: tki('nichtVerfuegbar'), grund: zustandText(grund, detail) } : { haupt: zustandText(grund, detail), grund: null };
+}
+
 // --- loading state (Daniel 15.12.2026) -------------------------------------------------------------------------
 // Three stations, each with a drawn mark AND its word (colour never alone). Only the running station moves; with
 // "reduce motion" its arc stands still (styles.ts). The skeleton has the shape of the result and does not move.
@@ -566,6 +581,7 @@ function ladeAnsicht(z: Extract<KiZustand, { art: 'laedt' }>, d: KiBlockDaten, t
 /** No assessment: what happened, in one line, and "try again" where that can help. */
 function keinAnsicht(z: Extract<KiZustand, { art: 'kein' }>, d: KiBlockDaten, titel: HTMLElement): HTMLElement {
   const stoerung = z.grund !== 'ki_aus' && z.grund !== 'zu_gross' && z.grund !== 'kein_container';
+  const texte = keinTexte(z.grund, z.detail);
   return h(
     'section',
     { class: 'ki' },
@@ -574,7 +590,7 @@ function keinAnsicht(z: Extract<KiZustand, { art: 'kein' }>, d: KiBlockDaten, ti
       'div',
       { class: `ki-fehler${stoerung ? ' ki-fehler--stoerung' : ''}` },
       marke(stoerung ? 'fehler' : 'info'),
-      h('p', { class: 'ki-fehler-text', role: 'status' }, zustandText(z.grund, z.detail)),
+      h('div', { class: 'ki-fehler-text', role: 'status' }, h('p', { class: 'ki-fehler-haupt' }, texte.haupt), texte.grund ? h('p', { class: 'ki-fehler-grund' }, texte.grund) : null),
       erneutSinnvoll(z.grund) ? h('button', { class: 'btn small ki-erneut', type: 'button', disabled: d.erneutGesperrt, onClick: () => d.erneut(false) }, tki('erneut')) : null,
     ),
   );

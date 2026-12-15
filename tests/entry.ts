@@ -41,7 +41,7 @@ export { pruefeVorschlag, gruendeVon, kiSchreibenAn, kiGewaehlte, regelWiderspru
 export { schreibeKiVorschlag, kiRiegel, kiElementPfad, kiTagListePfad, betroffeneImArbeitsbereich } from '../src/background/kiSchreiben';
 export { kiStelle, kiWert, kiSetzen, kiWertPasst, nurEinParameter, istCodeFeld as kiIstCodeFeld, enthaeltKennung, kiOrt, kiTriggerStelle, nurEineTriggerStelle, KI_ELEMENT_ARTEN, TRIGGER_OBERSTE, kiElementFuerHub, KI_BETROFFEN_MAX, KI_ELEMENT_MAX_BYTES } from '../src/shared/kiFeld';
 export { kiAufloesen, kiAuftrag, betroffeneTags, betroffenKurz, MAX_NAMEN } from '../src/content/kiUmsetzen';
-export { betroffenText } from '../src/content/panel/kiBlock';
+export { betroffenText, keinTexte } from '../src/content/panel/kiBlock';
 export { triggerFeldFehler, TRIGGER_OPERATOREN } from '../src/hub/ki-einschaetzung.mjs';
 export { kiSchreibenSenden } from '../src/content/vorschlagAktionen';
 // Zielzustand (Daniel 15.12.2026): cards, the check of a whole suggestion, creating a variable, Decline and Ignore.

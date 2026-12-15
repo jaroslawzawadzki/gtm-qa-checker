@@ -286,3 +286,26 @@ test('time limit: derived from the Hub (120 s model, 150 s nginx), the wait ends
   for (const g of ['nicht_gekoppelt', 'limit', 'keine_verbindung', 'zeit', 'anbieter', 'verworfen', 'ki_aus']) assert.equal(qa.erneutSinnvoll(g), true, g);
   assert.equal(qa.erneutSinnvoll('zu_gross'), false);
 });
+
+test('Fehler vom Hub oder abgeschnittene Antwort: "Einschaetzung gerade nicht verfuegbar", Grund darunter, Regelkarten bleiben', () => {
+  qa.setLang('de');
+  try {
+    // A cut answer comes from the Hub as "Antwort ungueltig".
+    const abgeschnitten = qa.grundAus('Antwort ungueltig');
+    for (const [g, d] of [[abgeschnitten.grund, abgeschnitten.detail], ['anbieter', 'Anbieter-Fehler'], ['zeit'], ['keine_verbindung'], ['anfrage'], ['sonst', 'x']]) {
+      const t = qa.keinTexte(g, d);
+      assert.equal(t.haupt, 'Einschätzung gerade nicht verfügbar.', g);
+      assert.ok(t.grund && t.grund.length > 0, g);
+      assert.equal(qa.erneutSinnvoll(g), true, g);
+    }
+    // Settings keep their own line.
+    assert.deepEqual(qa.keinTexte('ki_aus'), { haupt: 'KI ist im Tracking Hub aus: keine Einschätzung.', grund: null });
+    assert.equal(qa.keinTexte('zu_gross').grund, null);
+  } finally {
+    qa.setLang('en');
+  }
+  assert.equal(qa.keinTexte('zeit').haupt, 'Assessment not available right now.');
+  // Without an assessment the rule cards are still there.
+  const regel = { vorschlag: { vorschlag_id: 3, element: { art: 'tag', id: '10', name: 'x' } }, stufe: 'warnung' };
+  assert.deepEqual(qa.kartenAus(null, [regel]).map((k) => k.quelle), ['regel']);
+});
