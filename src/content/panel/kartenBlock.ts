@@ -52,6 +52,7 @@ const tc = defineMessages({
     anmerkung: 'Note (optional)',
     senden: 'Send',
     abbrechen: 'Cancel',
+    feedCheck: 'Feed comparison: not checked',
     zielzustand: '{x} of {y} points of the target state met',
     zielzustandAlle: 'All {y} points of the target state met',
     offen: 'Open: {punkte}',
@@ -121,6 +122,7 @@ const tc = defineMessages({
     anmerkung: 'Anmerkung (freiwillig)',
     senden: 'Senden',
     abbrechen: 'Abbrechen',
+    feedCheck: 'Feed-Abgleich: nicht geprüft',
     zielzustand: '{x} von {y} Punkten des Zielzustands erfüllt',
     zielzustandAlle: 'Alle {y} Punkte des Zielzustands erfüllt',
     offen: 'Offen: {punkte}',
@@ -190,6 +192,7 @@ const tc = defineMessages({
     anmerkung: 'Uwaga (opcjonalnie)',
     senden: 'Wyślij',
     abbrechen: 'Anuluj',
+    feedCheck: 'Porównanie z plikiem produktowym: nie sprawdzono',
     zielzustand: 'Spełniono {x} z {y} punktów stanu docelowego',
     zielzustandAlle: 'Spełniono wszystkie {y} punkty stanu docelowego',
     offen: 'Otwarte: {punkte}',
@@ -495,6 +498,7 @@ export function zielzustandKopf(z: readonly { punkt: Punkt; stand: PunktStand; g
     'div',
     { class: 'kz' },
     h('details', { class: 'kz-mehr' }, h('summary', { class: 'kz-zeile' }, h('span', { class: 'kz-zahl' }, erfuellt === von ? tc('zielzustandAlle', { y: von }) : tc('zielzustand', { x: erfuellt, y: von }))), liste),
+    h('div', { class: 'small muted' }, tc('feedCheck')),
     offen.length ? h('div', { class: 'kz-offen small muted' }, tc('offen', { punkte: offen.map(punktText).join(', ') })) : null,
   );
 }

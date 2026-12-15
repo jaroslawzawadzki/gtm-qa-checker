@@ -13,6 +13,7 @@ import { defineMessages } from '../i18n';
 import { bereinigeStreng } from '../hub/ki-bereinigung.mjs';
 import { bereinigeAufbau } from '../hub/ki-einschaetzung.mjs';
 import { KI_ZEITLIMIT_MS, koerper, MAX_BYTES } from './aufbau';
+import { previewShapes } from '../preview/beleg';
 import { versionKopf } from '../shared/erweiterungVersion';
 
 const t = defineMessages({
@@ -78,7 +79,12 @@ export async function einschaetzung(hub: HubAi | null, inhalt: string, doFetch: 
   if (!hub) return { ok: false, grund: 'nicht gekoppelt' };
   const sauber = bereinigeAufbau(inhalt);
   if (!sauber) return { ok: false, grund: 'Anfrage ungueltig' };
-  const body = koerper(sauber.container, JSON.stringify(sauber));
+  const preview = await previewShapes(sauber.container).catch(() => []);
+  let body = koerper(sauber.container, JSON.stringify(sauber));
+  if (preview.length) {
+    const extra = JSON.stringify({ ...JSON.parse(body), preview });
+    if (new TextEncoder().encode(extra).length <= MAX_BYTES) body = extra;
+  }
   if (new TextEncoder().encode(body).length > MAX_BYTES) return { ok: false, grund: 'zu gross' };
   // Own name for the password: the header line of complete() below stays unique in this file (its counter-check
   // ki-kennwort replaces that line, and hit this one instead while both read the same).

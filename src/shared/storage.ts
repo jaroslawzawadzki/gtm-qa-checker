@@ -1,6 +1,7 @@
 // Extension settings persisted in chrome.storage.local.
 import type { Lang } from '../i18n';
 import { FESTE_LISTEN } from '../hub/container-regeln.mjs';
+import { LIVE_AUDIT_STANDARD, liveAuditStufe, type LiveAuditStufe } from '../preview/auditPlan';
 
 export interface Settings {
   /** UI, report and AI summary language. AI itself runs through the Tracking Hub (src/llm/providers.ts). */
@@ -13,8 +14,10 @@ export interface Settings {
   namingTaxonomy: boolean;
   /** Show naming findings in the markers inside GTM's lists/menu (always as blue/info, so they don't drown real problems). */
   markersHideNaming: boolean;
-  /** Tag Assistant (Preview): review new events with AI automatically (batched). */
+  /** Tag Assistant (Preview): review checked events with AI (batched); never while the live audit is off. */
   previewAutoAi: boolean;
+  /** Tag Assistant (Preview): live audit off, only on the button "Check events", or automatic (0.9.3, src/preview/auditPlan.ts). */
+  previewAudit: LiveAuditStufe;
   /** Show the agency's Google tag best practices on GTM's container Settings page. */
   settingsGuide: boolean;
   /**
@@ -44,6 +47,9 @@ export const DEFAULT_SETTINGS: Settings = {
   markersHideNaming: false,
   settingsGuide: true,
   previewAutoAi: true,
+  // Decision Daniel 15.12.2026: the audit selects events in Tag Assistant only when asked, until it can read them
+  // without selecting them.
+  previewAudit: LIVE_AUDIT_STANDARD,
   hubSync: false,
   hubUrl: '',
   hubKey: '',
@@ -69,6 +75,7 @@ export async function loadSettings(): Promise<Settings> {
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
+    previewAudit: liveAuditStufe(stored.previewAudit),
     financialKeywords: { ...DEFAULT_SETTINGS.financialKeywords, ...stored?.financialKeywords },
   };
 }

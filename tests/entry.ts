@@ -58,3 +58,6 @@ export { nachErweiterungsNeuladen } from '../src/content/testReload';
 export { quelleLabel, einzeltestText } from '../src/content/panel/websiteZeile';
 export { feldAnzeige } from '../src/content/feldAnzeige';
 export { interneNamen, bestaetigenZeilen, umstellenZeilen } from '../src/content/panel/kartenBlock';
+export { previewShape, previewShapes } from '../src/preview/beleg';
+export { loadSettings } from '../src/shared/storage';
+export { ereignisKennungen, kiPruefungErlaubt, liveAuditStufe, offeneKennungen, startOffen, zuPruefen, LIVE_AUDIT_STANDARD } from '../src/preview/auditPlan';

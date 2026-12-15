@@ -3,6 +3,7 @@
 import { getLang, isLang, LANGS, type Lang } from '../../i18n';
 import { savePreviewQa, toPreviewQa } from '../../shared/previewQa';
 import { loadSettings, saveSettings } from '../../shared/storage';
+import { LIVE_AUDIT_STUFEN, liveAuditStufe, type LiveAuditStufe } from '../../preview/auditPlan';
 import type { DetectedCounts, EntityChange, EntityKind, GtmEntity, GtmParameter, ScopeKey, Snapshot } from '../../shared/types';
 import { hasEntities } from '../captureLog';
 import type { Controller } from '../content';
@@ -901,6 +902,12 @@ ol.top .vk.kompakt { width: 100%; }
     const markersNaming = h('input', { type: 'checkbox', checked: !s.markersHideNaming }) as HTMLInputElement;
     const guide = h('input', { type: 'checkbox', checked: s.settingsGuide }) as HTMLInputElement;
     const previewAi = h('input', { type: 'checkbox', checked: s.previewAutoAi }) as HTMLInputElement;
+    const stufenText: Record<LiveAuditStufe, string> = { aus: t('previewAuditAus'), knopf: t('previewAuditKnopf'), auto: t('previewAuditAuto') };
+    const previewAudit = h(
+      'select',
+      { title: t('previewAudit'), 'aria-label': t('previewAuditShort') },
+      ...LIVE_AUDIT_STUFEN.map((st) => h('option', { value: st, selected: st === s.previewAudit }, stufenText[st])),
+    ) as HTMLSelectElement;
     const hubSyncBox = h('input', { type: 'checkbox', checked: s.hubSync === true }) as HTMLInputElement;
     // One setup text instead of two hand-typed fields: the Hub's page "Extension koppeln" shows it for copying (Hub
     // address and public client key in one piece). Pasted once; shown afterwards is only the Hub's host, never the key.
@@ -991,6 +998,7 @@ ol.top .vk.kompakt { width: 100%; }
         markersHideNaming: !markersNaming.checked,
         settingsGuide: guide.checked,
         previewAutoAi: previewAi.checked,
+        previewAudit: liveAuditStufe(previewAudit.value),
         hubSync: hubSyncBox.checked,
         ...(setup ? { hubUrl: setup.url, hubKey: setup.apikey } : {}),
       });
@@ -1030,6 +1038,7 @@ ol.top .vk.kompakt { width: 100%; }
         check(taxonomy, t('taxonomyShort'), t('taxonomy')),
         check(markersNaming, t('markersNamingShort'), t('markersNaming')),
         check(guide, t('settingsGuideShort'), t('settingsGuide')),
+        ...field(t('previewAuditShort'), t('previewAudit'), previewAudit),
         check(previewAi, t('previewAutoAiShort'), t('previewAutoAi')),
         ...field(t('namingPatternShort'), t('namingPattern'), naming),
         ...field(t('expectedSgtm'), t('expectedSgtm'), sgtmUrl),

@@ -1,12 +1,15 @@
 // Content script for Tag Assistant (GTM Preview, tagassistant.google.com) – an ongoing audit:
-//  - every new event is checked automatically while the user is idle: the script briefly selects the
-//    event in Tag Assistant, reads the tags (and for relevant events the variables and dataLayer),
-//    runs live checks and returns to what the user was looking at;
+//  - new events are checked while the user is idle, as the setting "Live audit in Tag Assistant" says (0.9.3, decision
+//    Daniel 15.12.2026, src/preview/auditPlan.ts): off, only on the button "Check events" (default), or automatic.
+//    Checking briefly selects the event in Tag Assistant, reads the tags (and for relevant events the variables and
+//    dataLayer), runs live checks and returns to what the user was looking at; an event checked once is never
+//    selected again (identity: page group, number and name, see ereignisKennungen);
 //  - relevant events (tags fired) are reviewed by AI in batches;
 //  - tag tiles are coloured with dots from the container QA (GTM tab), the live checks and the AI;
 //    events on the left get a dot with their worst finding; the card lists everything to fix.
 // Read-only: it only reads what Tag Assistant renders and clicks Tag Assistant's own navigation.
 import { h } from '../content/panel/dom';
+import { rememberShape } from './beleg';
 import { FESTE_LISTEN } from '../hub/container-regeln.mjs';
 import { bereinigeText, bereinigeWert, datenLayerForm } from '../hub/ki-bereinigung.mjs';
 import { dublettenKennzeichen } from './dubletten';
@@ -17,6 +20,7 @@ import { hubLink, hubSync, teachAi } from '../shared/hubSyncInstance';
 import { addFeedback, loadExceptions } from '../shared/exceptions';
 import { loadPreviewQa, previewQaKey, type MarkCounts, type PreviewQa } from '../shared/previewQa';
 import { loadSettings } from '../shared/storage';
+import { ereignisKennungen, kiPruefungErlaubt, LIVE_AUDIT_STANDARD, offeneKennungen, startOffen, zuPruefen, type LiveAuditStufe } from './auditPlan';
 
 type Severity = 'critical' | 'warning' | 'info';
 const SEVERITIES: Severity[] = ['critical', 'warning', 'info'];
@@ -63,7 +67,16 @@ const t = defineMessages({
     aiNote: 'AI receives tag and variable names and the dataLayer keys; values only as their shape (text, number, empty), except event names, currency, consent states and Google ids. Order ids stay in the browser, only a duplicate flag is sent.',
     aiBadAnswer: 'The AI answer could not be read.',
     noSw: 'No response from the extension – reload the page.',
-    legend: 'red = error · yellow = to fix · blue = info. The audit runs while you do not click in Tag Assistant.',
+    legend: 'red = error · yellow = to fix · blue = info. Checking pauses while you click in Tag Assistant.',
+    checkEvents: 'Check events',
+    checkEventsOpen: '{n} not checked yet',
+    checkEventsNone: 'All events are checked.',
+    auditOffLine: 'Live audit is off (extension settings, Advanced).',
+    auditButtonLine: 'Events are checked only on the button (extension settings, Advanced).',
+    line0: 'QA · nothing to check',
+    line1: 'QA · 1 to check',
+    lineN: 'QA · {n} to check',
+    lineOpen: 'Open the QA panel',
     tipQa: 'Container QA:',
     tipEvent: 'This event:',
     collapse: 'Collapse',
@@ -106,7 +119,16 @@ const t = defineMessages({
     aiNote: 'Die KI erhält Tag- und Variablennamen und die Schlüssel der Datenschicht; Werte nur als Form (Text, Zahl, leer), außer Ereignisnamen, Währung, Consent-Status und Google-Kennungen. Bestellnummern bleiben im Browser, nur ein Dubletten-Kennzeichen geht mit.',
     aiBadAnswer: 'Die KI-Antwort konnte nicht gelesen werden.',
     noSw: 'Keine Antwort der Erweiterung – Seite neu laden.',
-    legend: 'rot = Fehler · gelb = zu beheben · blau = Hinweis. Das Audit läuft, solange Sie nicht in Tag Assistant klicken.',
+    legend: 'rot = Fehler · gelb = zu beheben · blau = Hinweis. Das Prüfen pausiert, solange Sie in Tag Assistant klicken.',
+    checkEvents: 'Ereignisse prüfen',
+    checkEventsOpen: '{n} noch nicht geprüft',
+    checkEventsNone: 'Alle Ereignisse sind geprüft.',
+    auditOffLine: 'Live-Audit ist aus (Einstellungen der Erweiterung, Erweitert).',
+    auditButtonLine: 'Ereignisse werden nur auf Knopfdruck geprüft (Einstellungen der Erweiterung, Erweitert).',
+    line0: 'QA · nichts zu prüfen',
+    line1: 'QA · 1 zu prüfen',
+    lineN: 'QA · {n} zu prüfen',
+    lineOpen: 'QA-Panel öffnen',
     tipQa: 'Container-QA:',
     tipEvent: 'Dieses Ereignis:',
     collapse: 'Einklappen',
@@ -149,7 +171,16 @@ const t = defineMessages({
     aiNote: 'AI dostaje nazwy tagów i zmiennych oraz klucze dataLayer; wartości tylko jako ich forma (tekst, liczba, puste), poza nazwami zdarzeń, walutą, stanami zgody i identyfikatorami Google. Numery zamówień zostają w przeglądarce, wysyłana jest tylko flaga duplikatu.',
     aiBadAnswer: 'Nie udało się odczytać odpowiedzi AI.',
     noSw: 'Brak odpowiedzi rozszerzenia – przeładuj stronę.',
-    legend: 'czerwony = błąd · żółty = do poprawy · niebieski = info. Audyt działa, gdy nie klikasz w Tag Assistancie.',
+    legend: 'czerwony = błąd · żółty = do poprawy · niebieski = info. Sprawdzanie wstrzymuje się, gdy klikasz w Tag Assistancie.',
+    checkEvents: 'Sprawdź zdarzenia',
+    checkEventsOpen: 'Jeszcze niesprawdzone: {n}',
+    checkEventsNone: 'Wszystkie zdarzenia są sprawdzone.',
+    auditOffLine: 'Audyt na żywo jest wyłączony (ustawienia wtyczki, Zaawansowane).',
+    auditButtonLine: 'Zdarzenia są sprawdzane tylko po kliknięciu przycisku (ustawienia wtyczki, Zaawansowane).',
+    line0: 'QA · nic do sprawdzenia',
+    line1: 'QA · do sprawdzenia: 1',
+    lineN: 'QA · do sprawdzenia: {n}',
+    lineOpen: 'Otwórz panel QA',
     tipQa: 'QA kontenera:',
     tipEvent: 'To zdarzenie:',
     collapse: 'Zwiń',
@@ -203,6 +234,9 @@ interface EventData {
 }
 
 interface Audit {
+  /** Identity of the event in the list (ereignisKennungen): page group, number and name. */
+  id: string;
+  /** What the row shows ("23 Click"); the event name in notes and in the AI payload. */
   key: string;
   live: Note[];
   ai: Note[];
@@ -257,8 +291,13 @@ class PreviewAuditor {
   private readonly root: ShadowRoot;
   private readonly publicId = location.hash.match(/[?&]id=(GTM-[A-Z0-9]+)/)?.[1] ?? null;
   private qa: PreviewQa | null = null;
+  /** Checked events by identity (Audit.id). */
   private readonly audits = new Map<string, Audit>();
-  private open = sessionStorage.getItem('gtmqa-preview-open') !== '0';
+  private open = startOffen(sessionStorage.getItem('gtmqa-preview-open'));
+  /** Setting "Live audit in Tag Assistant". */
+  private stufe: LiveAuditStufe = LIVE_AUDIT_STANDARD;
+  /** Stage "button": the events that were open when "Check events" was pressed; null = no run asked for. */
+  private runde: Set<string> | null = null;
   /** Linked with the Hub (Hub switch on, address set, profile linked): only then is AI asked at all. */
   private hasKey = false;
   private autoAi = true;
@@ -286,9 +325,10 @@ class PreviewAuditor {
     this.root = this.host.attachShadow({ mode: 'open' });
     installFonts();
     new MutationObserver(() => this.schedule()).observe(document.documentElement, { childList: true, subtree: true });
-    // Real user input pauses the audit (our own .click() calls are not trusted events).
+    // Real user input pauses the audit (our own .click() calls are not trusted events). A click into our own panel (the
+    // button "Check events", opening the panel) is no work in Tag Assistant and does not pause it.
     for (const type of ['pointerdown', 'keydown', 'wheel']) {
-      document.addEventListener(type, (e) => e.isTrusted && (this.lastUserInput = Date.now()), true);
+      document.addEventListener(type, (e) => e.isTrusted && !e.composedPath().includes(this.host) && (this.lastUserInput = Date.now()), true);
     }
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
@@ -311,6 +351,8 @@ class PreviewAuditor {
     // AI runs through the Hub: it needs the Hub switch and a linked profile (the Hub decides on and off).
     this.hasKey = s.hubSync && !!s.hubUrl && (await hubLink.linkedAs()) !== null;
     this.autoAi = s.previewAutoAi;
+    this.stufe = s.previewAudit;
+    if (this.stufe !== 'knopf') this.runde = null;
     this.refresh();
   }
 
@@ -345,18 +387,22 @@ class PreviewAuditor {
 
   // --- reading Tag Assistant ----------------------------------------------------------------------
 
-  private eventRows(): HTMLElement[] {
-    return [...document.querySelectorAll<HTMLElement>('.message-list__row--indented')];
+  /** The event rows of the list (newest first, as Tag Assistant shows them), each with its text and its identity. */
+  private eventRows(): { el: HTMLElement; key: string; id: string }[] {
+    const all = [...document.querySelectorAll<HTMLElement>('.message-list__row')];
+    const zeilen = all.map((el) => ({ gruppe: !el.classList.contains('message-list__row--indented'), text: ownText(el) }));
+    const ids = ereignisKennungen(zeilen);
+    return all.flatMap((el, i) => (ids[i] === null ? [] : [{ el, key: zeilen[i].text, id: ids[i]! }]));
   }
 
   private selectedRow(): HTMLElement | null {
     return document.querySelector<HTMLElement>('.message-list__row--selected');
   }
 
-  /** Key of the selected event, or null for the summary / page groups. */
-  private selectedKey(): string | null {
+  /** Identity and text of the selected event, or null for the summary / page groups. */
+  private selectedEvent(): { key: string; id: string } | null {
     const row = this.selectedRow();
-    return row?.classList.contains('message-list__row--indented') ? ownText(row) : null;
+    return this.eventRows().find((r) => r.el === row) ?? null;
   }
 
   private tiles(): Tile[] {
@@ -395,11 +441,27 @@ class PreviewAuditor {
 
   // --- the ongoing audit --------------------------------------------------------------------------
 
-  /** One step: audit the next unchecked event while the user is idle, then restore their view. */
+  /** Stage "button": check the events that are open now, once; the view of the user is restored afterwards. */
+  private checkEvents(): void {
+    if (this.stufe !== 'knopf') return;
+    this.runde = new Set(offeneKennungen(this.eventRows().map((r) => r.id), new Set(this.audits.keys()), null, 'auto'));
+    this.refresh();
+  }
+
+  /** One step: audit the next events the stage allows while the user is idle, then restore their view. */
   private async auditStep(): Promise<void> {
     if (this.auditing || Date.now() - this.lastUserInput < IDLE_MS) return;
-    const pending = this.eventRows().filter((r) => !this.audits.has(ownText(r)));
-    if (!pending.length) return;
+    const rows = this.eventRows();
+    const allowed = new Set(offeneKennungen(rows.map((r) => r.id), new Set(this.audits.keys()), this.runde, this.stufe));
+    const pending = rows.filter((r) => allowed.has(r.id));
+    if (!pending.length) {
+      // The run asked for by the button is done (or its events are gone from the list).
+      if (this.runde) {
+        this.runde = null;
+        this.refresh();
+      }
+      return;
+    }
 
     const userRow = this.selectedRow();
     const userTab = this.activeTab();
@@ -407,16 +469,15 @@ class PreviewAuditor {
     const interrupted = () => this.lastUserInput > started;
     try {
       // Oldest first, a few per step so the user gets control back quickly.
-      for (const row of pending.reverse().slice(0, 4)) {
+      for (const { el, key, id } of pending.reverse().slice(0, 4)) {
         if (interrupted()) return;
-        const key = ownText(row);
         if (SKIP_EVENTS.test(eventName(key))) {
-          this.audits.set(key, { key, live: [], ai: [], aiWanted: false });
+          this.audits.set(id, { id, key, live: [], ai: [], aiWanted: false });
           continue;
         }
-        this.auditing = key;
+        this.auditing = id;
         this.refresh();
-        await this.readEvent(row, key);
+        await this.readEvent(el, key, id);
       }
     } finally {
       this.auditing = null;
@@ -443,7 +504,7 @@ class PreviewAuditor {
     return document.querySelector<HTMLElement>(`.header__tab[data-ng-click="ctrl.selectTab(Tab.${id})"]`);
   }
 
-  private async readEvent(row: HTMLElement, key: string): Promise<void> {
+  private async readEvent(row: HTMLElement, key: string, id: string): Promise<void> {
     row.click();
     await wait(150);
     if (this.activeTab() !== 'TAGS') this.tab('TAGS')?.click();
@@ -451,18 +512,19 @@ class PreviewAuditor {
     const tiles = this.tiles();
     const fired = tiles.filter((x) => x.section === 'fired');
     const audit: Audit = {
+      id,
       key,
       live: this.liveNotes(key, tiles),
       ai: [],
       aiWanted: fired.length > 0 && !NO_AI_EVENTS.test(eventName(key)),
     };
-    if (audit.aiWanted) {
+    if (audit.aiWanted || /^(add_shipping_info|add_payment_info|purchase)$/.test(eventName(key))) {
       audit.data = {
         event: key,
         fired: fired.map((x) => ({ name: x.name, type: x.type, status: x.status || undefined })),
         blockedByConsent: tiles.filter((x) => x.section === 'consent').map((x) => x.name),
         notFired: tiles.filter((x) => x.section === 'notFired' && !/paused|pausiert|wstrzym/i.test(x.status)).map((x) => x.name).slice(0, 40),
-        ...(await this.readVariablesAndDataLayer()),
+        ...(await this.readVariablesAndDataLayer(eventName(key))),
       };
       this.tab('TAGS')?.click();
       await wait(150);
@@ -474,7 +536,7 @@ class PreviewAuditor {
         audit.aiDone = true;
       }
     }
-    this.audits.set(key, audit);
+    this.audits.set(id, audit);
     this.saveSession();
   }
 
@@ -491,8 +553,9 @@ class PreviewAuditor {
   /** Audits of this Tag Assistant tab survive a reload (sessionStorage is per tab). */
   private restoreSession(): void {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(this.sessionKey) ?? '[]') as Audit[];
-      for (const a of saved) this.audits.set(a.key, a);
+      const saved = JSON.parse(sessionStorage.getItem(this.sessionKey) ?? '[]') as Partial<Audit>[];
+      // Stored before 0.9.3 (no identity): the number alone does not say which page it was on, so it counts as unchecked.
+      for (const a of saved) if (typeof a.id === 'string' && typeof a.key === 'string') this.audits.set(a.id, a as Audit);
     } catch {
       // nothing stored or unreadable – start fresh
     }
@@ -532,7 +595,7 @@ class PreviewAuditor {
 
   private previousVariables: Record<string, string> = {};
 
-  private async readVariablesAndDataLayer(): Promise<Pick<EventData, 'variables' | 'undefinedVariables' | 'dataLayer'>> {
+  private async readVariablesAndDataLayer(event: string): Promise<Pick<EventData, 'variables' | 'undefinedVariables' | 'dataLayer'>> {
     this.tab('VARIABLES')?.click();
     await wait(350);
     const rows = [...document.querySelectorAll('variables-tab tr')]
@@ -552,14 +615,18 @@ class PreviewAuditor {
     }
     this.tab('DATALAYER')?.click();
     await wait(300);
-    const dataLayer = mask((document.querySelector('data-data-layer-tab')?.textContent ?? '').replace(/\s+/g, ' ').trim(), 2500);
+    const raw = (document.querySelector('data-data-layer-tab')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (this.publicId === location.hash.match(/[?&]id=(GTM-[A-Z0-9]+)/)?.[1]) {
+      await rememberShape(this.publicId, event, raw).catch(() => console.warn('Preview evidence unavailable'));
+    }
+    const dataLayer = mask(raw, 2500);
     return { variables, undefinedVariables: undefinedVariables.slice(0, 40), dataLayer };
   }
 
   // --- AI -------------------------------------------------------------------------------------------
 
   private queueAi(): void {
-    if (!this.autoAi || !this.hasKey || this.aiRequests >= AI_MAX_REQUESTS) return;
+    if (!kiPruefungErlaubt(this.stufe, this.autoAi) || !this.hasKey || this.aiRequests >= AI_MAX_REQUESTS) return;
     clearTimeout(this.aiTimer);
     this.aiTimer = setTimeout(() => void this.runAiBatch(), AI_DEBOUNCE_MS);
   }
@@ -604,10 +671,11 @@ class PreviewAuditor {
       const response: LlmResponse = await chrome.runtime.sendMessage({ type: 'llm:preview', input: JSON.stringify(payload) } satisfies RuntimeMsg);
       if (!response?.ok) throw new Error(response?.error ?? t('noSw'));
       const items = parseAi(response.text);
-      const keys = new Set(batch.map((a) => a.key));
       for (const it of items) {
-        const event = it.event && keys.has(it.event) ? it.event : batch[0].key;
-        this.audits.get(event)!.ai.push({
+        // The AI names the event by its text; the answer goes to the audit of this batch with that text.
+        const target = batch.find((a) => a.key === it.event) ?? batch[0];
+        const event = target.key;
+        target.ai.push({
           // An AI answer is never "critical": that needs a rule released in the Hub.
           severity: it.severity === 'critical' ? 'warning' : it.severity,
           event,
@@ -726,8 +794,8 @@ class PreviewAuditor {
   // --- rendering ------------------------------------------------------------------------------------
 
   private render(): void {
-    const key = this.selectedKey();
-    const audit = key ? this.audits.get(key) : undefined;
+    const sel = this.selectedEvent();
+    const audit = sel ? this.audits.get(sel.id) : undefined;
     const notes = audit ? this.shown([...audit.live, ...audit.ai]) : [];
     for (const tile of this.tiles()) {
       this.decorateTile(tile, this.qa?.tags[tile.name], notes.filter((n) => n.tag === tile.name));
@@ -767,12 +835,11 @@ class PreviewAuditor {
   }
 
   private decorateEvents(): void {
-    for (const row of this.eventRows()) {
-      const key = ownText(row);
-      const audit = this.audits.get(key);
+    for (const { el: row, id } of this.eventRows()) {
+      const audit = this.audits.get(id);
       const notes = audit ? this.shown([...audit.live, ...audit.ai]) : [];
       const worst = worstOf(notes);
-      const busy = this.auditing === key;
+      const busy = this.auditing === id;
       const signature = busy ? 'busy' : worst ? `${worst}:${notes.filter((n) => n.severity === worst).length}` : audit ? 'ok' : '';
       const existing = row.querySelector<HTMLElement>(`[${BADGE_ATTR}]`);
       if ((existing?.getAttribute(BADGE_ATTR) ?? '') === signature) continue;
@@ -798,13 +865,20 @@ class PreviewAuditor {
     // Keep the open feedback form (and what is typed in it) while the audit keeps running.
     if (this.formFor && this.root.querySelector('.fb-form')) return;
     const all = this.shown([...this.audits.values()].flatMap((a) => [...a.live, ...a.ai]));
-    const key = this.selectedKey();
+    const sel = this.selectedEvent();
     const tiles = this.tiles();
+    const rows = this.eventRows();
+    const unchecked = offeneKennungen(rows.map((r) => r.id), new Set(this.audits.keys()), null, 'auto').length;
+    // The same list as "To check" in the open card: the collapsed line counts exactly these.
+    const issueCount = zuPruefen(all).length;
     const signature = JSON.stringify([
       getLang(),
       this.open,
       this.qa?.createdAt,
-      key,
+      sel?.id,
+      this.stufe,
+      this.runde?.size ?? -1,
+      unchecked,
       this.auditing,
       this.aiRunning,
       this.aiError,
@@ -824,26 +898,27 @@ class PreviewAuditor {
       return m;
     };
     if (!this.open) {
-      const pill = h('button', { class: 'pill', onClick: () => this.setOpen(true) }, mark(), 'QA');
-      for (const s of SEVERITIES) {
-        const n = all.filter((x) => x.severity === s).length;
-        if (n) pill.append(dot(s, n));
-      }
-      this.root.replaceChildren(style, pill);
+      // Collapsed (the start state): one line with the number of findings. A button, so click, Enter and Space open it.
+      const line = h(
+        'button',
+        { class: 'line', type: 'button', title: t('lineOpen'), 'aria-label': t('lineOpen'), 'aria-expanded': 'false', onClick: () => this.setOpen(true) },
+        mark(),
+        issueCount === 0 ? t('line0') : issueCount === 1 ? t('line1') : t('lineN', { n: issueCount }),
+      );
+      this.root.replaceChildren(style, line);
       return;
     }
 
     const qa = this.qa;
-    const total = this.eventRows().length;
-    const checked = this.eventRows().filter((r) => this.audits.has(ownText(r))).length;
+    const total = rows.length;
+    const checked = total - unchecked;
     const aiDone = [...this.audits.values()].filter((a) => a.aiDone).length;
     const order = (n: Note) => SEVERITIES.indexOf(n.severity);
     // Newest events first (higher number), most severe first.
-    const issues = all
-      .filter((n) => n.severity !== 'info' || n.source === 'ai')
-      .sort((a, b) => Number(b.event.match(/^\d+/)?.[0] ?? 0) - Number(a.event.match(/^\d+/)?.[0] ?? 0) || order(a) - order(b));
+    const issues = zuPruefen(all).sort((a, b) => Number(b.event.match(/^\d+/)?.[0] ?? 0) - Number(a.event.match(/^\d+/)?.[0] ?? 0) || order(a) - order(b));
     const qaTags = tiles.filter((x) => qa?.tags[x.name] && (qa.tags[x.name].critical || qa.tags[x.name].warning));
-    const audit = key ? this.audits.get(key) : undefined;
+    const audit = sel ? this.audits.get(sel.id) : undefined;
+    const auditingKey = this.auditing ? (rows.find((r) => r.id === this.auditing)?.key ?? '') : '';
 
     const card = h(
       'div',
@@ -866,9 +941,18 @@ class PreviewAuditor {
             : t('qaNone', { id: this.publicId ?? 'GTM' }),
         ),
         h('p', { class: 'small status' }, t('auditStatus', { done: checked, total, ai: aiDone })),
-        this.auditing ? h('p', { class: 'small busy' }, t('auditRunning', { name: this.auditing })) : null,
+        this.stufe === 'aus' ? h('p', { class: 'small muted' }, t('auditOffLine')) : null,
+        this.stufe === 'knopf'
+          ? h(
+              'div',
+              { class: 'check' },
+              h('button', { class: 'btn', type: 'button', disabled: !!this.runde || unchecked === 0, onClick: () => this.checkEvents() }, t('checkEvents')),
+              h('p', { class: 'small muted' }, unchecked ? t('checkEventsOpen', { n: unchecked }) : t('checkEventsNone'), ' ', t('auditButtonLine')),
+            )
+          : null,
+        this.auditing ? h('p', { class: 'small busy' }, t('auditRunning', { name: auditingKey })) : null,
         this.aiRunning ? h('p', { class: 'small busy' }, t('aiRunning', { n: this.aiRunning })) : null,
-        !this.hasKey ? h('p', { class: 'small muted' }, t('aiNoKey')) : !this.autoAi ? h('p', { class: 'small muted' }, t('aiOff')) : null,
+        this.stufe === 'aus' ? null : !this.hasKey ? h('p', { class: 'small muted' }, t('aiNoKey')) : !this.autoAi ? h('p', { class: 'small muted' }, t('aiOff')) : null,
         this.aiRequests >= AI_MAX_REQUESTS
           ? h(
               'p',
@@ -885,7 +969,7 @@ class PreviewAuditor {
           ? h(
               'ul',
               {},
-              ...issues.slice(0, 25).map((n) => noteItem(n, () => this.select(n.event), this.feedbackControls(n))),
+              ...issues.slice(0, 25).map((n) => noteItem(n, () => this.select(n), this.feedbackControls(n))),
               issues.length > 25 ? h('li', { class: 'more' }, t('more', { n: issues.length - 25 })) : null,
             )
           : h('p', { class: 'small muted' }, t('noIssues')),
@@ -916,11 +1000,11 @@ class PreviewAuditor {
             )
           : null,
 
-        audit?.data && this.hasKey
+        audit?.data && this.hasKey && this.stufe !== 'aus'
           ? h(
               'div',
               { class: 'ai' },
-              h('button', { class: 'btn', disabled: !!this.aiRunning, onClick: () => void this.runAiBatch(audit.key) }, t('aiButton')),
+              h('button', { class: 'btn', disabled: !!this.aiRunning, onClick: () => void this.runAiBatch(audit.id) }, t('aiButton')),
               h('p', { class: 'small muted' }, t('aiNote')),
             )
           : null,
@@ -930,9 +1014,10 @@ class PreviewAuditor {
     this.root.replaceChildren(style, card);
   }
 
-  private select(key: string): void {
-    const row = this.eventRows().find((r) => ownText(r) === key);
-    row?.click();
+  /** Selects the event a note belongs to (by its identity, so the same number on another page is not chosen). */
+  private select(n: Note): void {
+    const id = [...this.audits.values()].find((a) => a.live.includes(n) || a.ai.includes(n))?.id;
+    this.eventRows().find((r) => r.id === id)?.el.click();
     this.lastUserInput = Date.now();
   }
 }
@@ -985,12 +1070,14 @@ function noteItem(n: Note, onClick: () => void, extra?: Node): Node {
 const CSS = /* css */ `
 :host { all: initial; }
 * { box-sizing: border-box; }
-.pill, .card { position: fixed; right: 18px; bottom: 18px; z-index: 2147483646; font: 13px/1.5 'GtmQaInter', Inter, system-ui, sans-serif; color: #111827; }
-.pill {
-  display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 14px 0 10px; border-radius: 999px; cursor: pointer;
+.line, .card { position: fixed; right: 18px; bottom: 18px; z-index: 2147483646; font: 13px/1.5 'GtmQaInter', Inter, system-ui, sans-serif; color: #111827; }
+.line {
+  display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 8px; border-radius: 999px; cursor: pointer; white-space: nowrap;
   border: 1px solid rgba(255,255,255,.18); background: linear-gradient(135deg, #3c0a6d 0%, #6e6eaa 100%); color: #fff;
-  font-weight: 700; letter-spacing: .05em; box-shadow: 0 6px 18px rgba(52,2,84,.3);
+  font-weight: 600; font-size: 12px; box-shadow: 0 4px 12px rgba(52,2,84,.25);
 }
+.line:focus-visible, .btn:focus-visible { outline: 2px solid #340254; outline-offset: 2px; }
+.check { margin: 8px 0; }
 .mark { display: inline-flex; width: 18px; height: 18px; }
 .mark svg { width: 100%; height: 100%; }
 .card {
