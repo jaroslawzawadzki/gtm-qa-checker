@@ -259,12 +259,30 @@ On **tagmanager.google.com** (`src/content/`):
   agency AI rules appended.
 
 On **tagassistant.google.com** (GTM Preview, `src/preview/preview.ts`):
-- Ongoing audit: while the user is idle (~1.8 s without input in TA) new events are briefly selected, Tags / Variables / Data Layer
-  read, then the user's view is restored. Live checks: failed tag, fired N× in one event, blocked by consent (info), conversion event
+- **Setting "Live-Audit in Tag Assistant"** (`previewAudit`, since 0.9.3, decision Daniel 15.12.2026), rules in
+  `src/preview/auditPlan.ts`, tests `tests/preview-audit.test.mjs`, counter-checks `preview-*`:
+  - `aus`: no event is clicked, no AI request.
+  - `knopf` (default): the open card has "Ereignisse prüfen" (EN/DE/PL). One press checks the events unchecked at that
+    moment exactly once, then restores the user's view; events arriving later wait for the next press.
+  - `auto`: the behaviour before 0.9.3 (below).
+  - Older stored settings have no `previewAudit` and become `knopf`; an unknown value becomes `knopf`, never `auto`.
+    `previewAutoAi` keeps its meaning as the AI switch and is ignored while the stage is `aus`.
+- **Event identity** (`ereignisKennungen`): page group text (nearest group row above the event) + row text
+  (number and name) + the occurrence of that pair counted from the oldest end. A page change adds new identities and
+  starts no new full run; checked events stay checked (audits in sessionStorage by identity; entries from before
+  0.9.3 count as unchecked). The same number on another page, or on the same page loaded again, is another event.
+  Assumptions not yet measured in a live TA session: the list is in DOM order newest first, and a group row sits above
+  its events. Risk: if TA drops older groups of the same address, occurrences shift and a newer visit could inherit an
+  older identity. The content of an event is not visible without clicking, so it is not part of the identity.
+- **Panel starts collapsed:** one line (button, keyboard reachable, `aria-expanded`) with the number of findings to
+  check (`zuPruefen`, the same count as "To check" in the card). "Open" survives a reload in the same tab only.
+- Ongoing audit (stage `auto`, and stage `knopf` during a run): while the user is idle (~1.8 s without input in TA)
+  new events are briefly selected, Tags / Variables / Data Layer read, then the user's view is restored. Live checks: failed tag, fired N× in one event, blocked by consent (info), conversion event
   without tags. Dots / ✓ between event number and name (right edge is used by TA hover controls).
 - Container QA findings come from the GTM tab via `chrome.storage` (`src/shared/previewQa.ts`, saved on every Run QA, keyed `previewQa:GTM-XXXX`).
 - AI review in batches for events with fired tags (`llm:preview`, JSON answer), cached per container by event fingerprint
-  (`previewAi:GTM-XXXX`, 150 entries), audit state in sessionStorage (survives F5), max 15 automatic requests per session, toggle in Settings.
+  (`previewAi:GTM-XXXX`, 150 entries), audit state in sessionStorage (survives F5), max 15 automatic requests per session, toggle in Settings
+  (never while the live audit stage is `aus`).
 - Feedback 👍 / 👎 with "why" on every finding → feedback record, optional AI rule; 👎 hides the finding for that tag/container permanently.
 
 ## GTM / Tag Assistant internals we learned (keep – they are not documented)
@@ -326,7 +344,11 @@ On **tagassistant.google.com** (GTM Preview, `src/preview/preview.ts`):
   `tags_lesen_fehlgeschlagen`), GET the tag, exactly one id swapped in `firingTriggerId` or `blockingTriggerId`
   (`kiAusloeserOrt`), PUT with fingerprint, GET to check (old number still there: `kontrolle_fehlgeschlagen`), Hub
   protocol with both lists (`kiElementUmstellen`). Counter-checks `ausloeser-*`, `ki-schreiben-umstellen-*`,
-  `ki-ausloeser-*`, `unbekannt-*`.
+  `ki-ausloeser-*`, `unbekannt-*`. **Tag Assistant must not get in the way** (decision Daniel 15.12.2026): setting
+  "Live-Audit in Tag Assistant" aus / nur auf Knopfdruck (default) / automatisch, a page change checks only new events
+  (identity rule in the Tag Assistant section), the small panel starts collapsed as one line with the number of
+  findings. Reading events without clicking them was investigated, not built (no TA session measured yet).
+  Counter-checks `preview-*`.
 
 ## Open ideas (not started)
 - Shared team database for exceptions / feedback / AI rules (one page, AI learns from everyone).

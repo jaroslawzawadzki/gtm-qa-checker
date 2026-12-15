@@ -14,6 +14,9 @@ const KOMPAKT_TEST = 'tests/kompakt.test.mjs';
 const DETAIL = 'src/content/detailView.ts';
 const DETAIL_TEST = 'tests/detailansicht.test.mjs';
 
+const PLAN = 'src/preview/auditPlan.ts';
+const PLAN_TEST = 'tests/preview-audit.test.mjs';
+
 const SCHREIBEN = 'src/background/gtmSchreiben.ts';
 const SCHREIBEN_TEST = 'tests/schreiben.test.mjs';
 const BUNDLE_TEST = 'tests/schreiben-bundle.test.mjs';
@@ -400,4 +403,19 @@ export const MUTATIONEN = {
   'version-kopf-einschaetzung': { file: KI, from: 'Bearer ${kennwort}`, ...versionKopf() }', to: 'Bearer ${kennwort}` }', test: 'tests/hub-version.test.mjs' },
   'version-kopf-ki': { file: KI, from: 'Bearer ${hub.password}`, ...versionKopf() }', to: 'Bearer ${hub.password}` }', test: 'tests/hub-version.test.mjs' },
   'version-kopf-form': { file: 'src/shared/erweiterungVersion.ts', from: "typeof v === 'string' && FORM.test(v) ? v : null", to: "typeof v === 'string' && v ? v : null", test: 'tests/hub-version.test.mjs' },
+  // 0.9.3, Tag Assistant: the preview check must not get in the way (decision Daniel 15.12.2026).
+  'preview-standard-auto': { file: PLAN, from: "LIVE_AUDIT_STANDARD: LiveAuditStufe = 'knopf'", to: "LIVE_AUDIT_STANDARD: LiveAuditStufe = 'auto'", test: PLAN_TEST },
+  'preview-standard-einstellung': { file: 'src/shared/storage.ts', from: '  previewAudit: LIVE_AUDIT_STANDARD,', to: "  previewAudit: 'auto',", test: PLAN_TEST },
+  'preview-migration': { file: 'src/shared/storage.ts', from: '    previewAudit: liveAuditStufe(stored.previewAudit),', to: '', test: PLAN_TEST },
+  'preview-unbekannt-auto': { file: PLAN, from: '?? LIVE_AUDIT_STANDARD;', to: "?? 'auto';", test: PLAN_TEST },
+  'preview-aus-klickt': { file: PLAN, from: "if (stufe === 'aus') return [];", to: '', test: PLAN_TEST },
+  'preview-aus-ki': { file: PLAN, from: "return autoKi && stufe !== 'aus';", to: 'return autoKi;', test: PLAN_TEST },
+  'preview-knopf-ohne-druck': { file: PLAN, from: 'return runde ? neu.filter((k) => runde.has(k)) : [];', to: 'return runde ? neu.filter((k) => runde.has(k)) : neu;', test: PLAN_TEST },
+  'preview-knopf-nachzuegler': { file: PLAN, from: 'return runde ? neu.filter((k) => runde.has(k)) : [];', to: 'return runde ? neu : [];', test: PLAN_TEST },
+  'preview-nur-neue': { file: PLAN, from: 'alle.filter((k) => !geprueft.has(k))', to: 'alle.filter(() => true)', test: PLAN_TEST },
+  'preview-kennung-ohne-seite': { file: PLAN, from: 'return `${gruppe} | ${z.text}`;', to: 'return z.text;', test: PLAN_TEST },
+  'preview-kennung-von-oben': { file: PLAN, from: 'for (let i = roh.length - 1; i >= 0; i--) {', to: 'for (let i = 0; i < roh.length; i++) {', test: PLAN_TEST },
+  'preview-kennung-ohne-zaehler': { file: PLAN, from: 'kennung[i] = `${r} #${n}`;', to: 'kennung[i] = r;', test: PLAN_TEST },
+  'preview-zeile-zahl': { file: PLAN, from: "n.severity !== 'info' || n.source === 'ai'", to: "n.severity !== 'info'", test: PLAN_TEST },
+  'preview-start-offen': { file: PLAN, from: "return gespeichert === '1';", to: "return gespeichert !== '0';", test: PLAN_TEST },
 };
