@@ -108,6 +108,22 @@ function umwelt(antworten, gekoppelt = true) {
 }
 const gut = () => ({ ok: true, text: JSON.stringify(antwort()) });
 
+test('checkout evidence refreshes the answer once and expires', async t => {
+  const previous = globalThis.chrome;
+  t.after(() => { globalThis.chrome = previous; });
+  const u = umwelt([gut(), gut(), gut()]);
+  const read = () => qa.holeEinschaetzung(qa.baueAufbau(eingabe()), u);
+  let time = 0;
+  globalThis.chrome = {storage:{local:{get:async ids=>({[ids[2]]:{event:'purchase',keys:['items'],time}})}}};
+  await read();
+  time = Date.now();
+  assert.equal((await read()).gespeichert, false);
+  assert.equal((await read()).gespeichert, true);
+  time = 0;
+  assert.equal((await read()).gespeichert, false);
+  assert.equal(u.gesendet.length, 3);
+});
+
 test('same container state: the stored answer with its time, no request; changed: a request', async () => {
   const u = umwelt([gut(), gut()]);
   const erst = await qa.holeEinschaetzung(qa.baueAufbau(eingabe()), u);

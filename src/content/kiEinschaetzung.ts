@@ -10,6 +10,7 @@
 // placeholder map is never stored: it lives in the memory of the content script for one run.
 import { pruefeEinschaetzung, zeit, type Einschaetzung, type KiGesperrt } from '../hub/ki-einschaetzung.mjs';
 import { abdruck, type AufbauErgebnis } from '../llm/aufbau';
+import { previewShapes } from '../preview/beleg';
 import type { EinschaetzungAntwort } from '../llm/providers';
 
 /** Where the two sources of the answer stand (from the Hub). */
@@ -188,7 +189,9 @@ export async function holeEinschaetzung(bau: AufbauErgebnis, u: KiUmwelt, opt: H
   if (bau.status !== 'ok') return { art: 'kein', grund: 'kein_container' };
   if (!(await u.gekoppelt())) return { art: 'kein', grund: 'nicht_gekoppelt' };
   const schluessel = speicherSchluessel(bau.aufbau.container);
-  const fingerabdruck = await abdruck(bau.aufbau);
+  const preview = await previewShapes(bau.aufbau.container).catch(() => []);
+  // A changed or expired checkout shape invalidates the answer. Re-reading identical fields does not.
+  const fingerabdruck = await abdruck(bau.aufbau) + preview.map(p => '|' + p.event + ':' + p.keys.join(',')).join('');
   const alt = opt.neu ? null : await u.lies(schluessel).catch(() => null);
   if (obj(alt) && alt.abdruck === fingerabdruck && typeof alt.zeit === 'number') {
     // A stored answer is read like a fresh one: an older form is not shown, it is asked again.

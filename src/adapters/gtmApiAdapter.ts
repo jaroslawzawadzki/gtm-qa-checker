@@ -182,7 +182,7 @@ export function extractEntities(body: unknown): Extracted {
         const gallery = isObj(tpl.galleryReference) ? str(tpl.galleryReference.galleryTemplateId) : undefined;
         const templateId = id(tpl.templateId);
         if (typeof tpl.name !== 'string' || (!gallery && !templateId)) continue;
-        out.templates.push({ id: gallery ? `cvt_${gallery}` : `cvt_${str(tpl.containerId)}_${templateId}`, name: tpl.name });
+        out.templates.push({ id: gallery ? `cvt_${gallery}` : `cvt_${str(tpl.containerId)}_${templateId}`, name: tpl.name, signal: vorlagenSignal(tpl.templateData) });
       }
       return;
     }
@@ -536,7 +536,7 @@ function internalTemplate(o: Obj): GtmTemplate | null {
   if (!name) return null;
   const gallery = isObj(o.galleryReference) ? str(o.galleryReference.galleryTemplateId) : undefined;
   // Tags reference gallery templates as cvt_<galleryId>, container-local ones as cvt_<containerId>_<templateId>.
-  return { id: gallery ? `cvt_${gallery}` : `cvt_${str(key.containerId)}_${str(key.customTemplateId)}`, name };
+  return { id: gallery ? `cvt_${gallery}` : `cvt_${str(key.containerId)}_${str(key.customTemplateId)}`, name, signal: vorlagenSignal(JSON.stringify(data)) };
 }
 
 function internalHeader(o: Obj): VersionHeader {
@@ -737,3 +737,4 @@ function publicVariable(o: Obj): GtmVariable | null {
   if (!variableId || typeof o.name !== 'string') return null;
   return { kind: 'variable', ...publicBase(o, variableId) };
 }
+import { vorlagenSignal } from '../hub/ki-einschaetzung.mjs';

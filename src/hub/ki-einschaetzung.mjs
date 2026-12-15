@@ -334,6 +334,15 @@ function konstantenFelder(x) {
 const ids = (x) => liste(x, MAX.verweise).map(String).filter((s) => MUSTER_ID.test(s));
 const typ = (s) => (typeof s === "string" && MUSTER_TYP.test(s) ? s : "unbekannt");
 
+// Nur das Ergebnis der lokalen Erkennung darf in den Aufbau, niemals der Vorlagencode.
+export function vorlagenSignal(inhalt) {
+  if (typeof inhalt !== "string") return "unbekannt";
+  if (/\bcreateQueue\b/.test(inhalt) && /\bfast_conversions\b/.test(inhalt)) return "fast_conversion";
+  if (/\bfast_config\b/.test(inhalt) && /\binjectScript\b/.test(inhalt)
+      && /https:\/\/fast-static\.smarketer\.de\/fast\.js(?=['"?#\s]|$)/.test(inhalt)) return "fast_script";
+  return /(?:^|[\s'"\x60(=]|https?:\/\/|\/\/)bzr(?:cdn)?\.openai\.com(?=[:/?#\s'"\x60)]|$)/i.test(inhalt) ? "openai_ads" : "unbekannt";
+}
+
 function kopf(e) {
   if (!istObjekt(e) || !MUSTER_ID.test(String(e.id ?? ""))) return null;
   const aus = { id: String(e.id), name: aufbauName(e.name), typ: typ(e.typ) };
@@ -361,11 +370,16 @@ export function bereinigeAufbau(roh) {
       geaendert: zeit(j.stand?.geaendert), gelesen: zeit(j.stand?.gelesen) },
     tags: [], trigger: [], variablen: [], eingebaut: [], regelbefunde: [],
   };
+  const fastVorlagen = liste(j.fast_vorlagen, MAX.tags)
+    .filter((v) => typeof v?.typ === "string" && /^cvt_[0-9]{1,15}_[0-9]{1,15}$/.test(v.typ) && ["fast_script", "fast_conversion"].includes(v.signal))
+    .map(({ typ, signal }) => ({ typ, signal }));
+  if (fastVorlagen.length) aus.fast_vorlagen = fastVorlagen;
   for (const t of liste(j.tags, MAX.tags)) {
     const k = kopf(t);
     if (!k) continue;
     const e = istObjekt(t.einwilligung) ? t.einwilligung : {};
     aus.tags.push({ ...k, pausiert: t.pausiert === true,
+      ...(["fast_script", "fast_conversion", "openai_ads", "unbekannt"].includes(t.vorlagen_signal) ? { vorlagen_signal: t.vorlagen_signal } : {}),
       einwilligung: { status: typeof e.status === "string" && MUSTER_TOKEN.test(e.status) ? e.status : "unbekannt",
         arten: liste(e.arten, 12).filter((a) => typeof a === "string" && /^[a-z_]{1,40}$/.test(a)) },
       ausloeser: ids(t.ausloeser), sperren: ids(t.sperren), felder: felder(t.felder) });
@@ -451,13 +465,19 @@ const SCHRITT_ANLEGEN = { type: "object", additionalProperties: false, required:
     felder: { type: "array", items: { type: "object", additionalProperties: false, required: ["feld", "art", "wert"],
       properties: { feld: { type: "string", enum: ANLAGE_FELDNAMEN }, art: { type: "string", enum: ["auswahl", "text", "variable"] }, wert: kette(MAX.anlage_text) } } } } };
 /** Tag anlegen und Trigger anlegen: nur mit einschaetzungSchema(bereich, { anlage: true }), heute nirgends gesetzt. */
-const TAG_FELDNAMEN = Object.freeze([...new Set(Object.values(TAG_ANLAGE_FELDER).flatMap((f) => Object.keys(f)))]);
+// Separater, noch nicht aktivierter Schreibvertrag. Die UET-Basis ist nur zum Lesen definiert.
+export const UET_BASIS = Object.freeze({ tagId: "variable", eventType: "PAGE_LOAD" });
+export const UET_EREIGNIS = Object.freeze({ tagId: "variable", eventType: "CUSTOM", customEventAction: "text" });
+const ERWEITERTE_TYPEN = ["baut", "fast_conversion"];
+const EXTRA_FELDER = { baut: { tagId: "variable", eventType: "auswahl", customEventAction: "text" }, fast_conversion: {} };
+const EXTRA_NAMEN = { baut: "Microsoft Ads - ", fast_conversion: "FAST - " };
+const TAG_FELDNAMEN = Object.freeze([...new Set(Object.values({ ...TAG_ANLAGE_FELDER, ...EXTRA_FELDER }).flatMap((f) => Object.keys(f)))]);
 const SCHRITT_TAG_ANLEGEN = { type: "object", additionalProperties: false, required: ["art", "typ", "name", "ereignis", "ausloeser", "felder", "pausiert", "beleg"],
-  properties: { art: { type: "string", enum: ["tag_anlegen"] }, typ: { type: "string", enum: [...TAG_ANLAGE_TYPEN] }, name: kette(MAX.anlage_name),
+  properties: { art: { type: "string", enum: ["tag_anlegen"] }, typ: { type: "string", enum: [...TAG_ANLAGE_TYPEN, ...ERWEITERTE_TYPEN] }, name: kette(MAX.anlage_name),
     ereignis: { type: ["string", "null"] }, ausloeser: { type: "object", additionalProperties: false, required: ["art", "wert"],
       properties: { art: { type: "string", enum: ["neu", "trigger"] }, wert: { type: "string" } } },
     felder: { type: "array", items: { type: "object", additionalProperties: false, required: ["feld", "art", "wert"],
-      properties: { feld: { type: "string", enum: TAG_FELDNAMEN }, art: { type: "string", enum: ["text", "variable"] }, wert: kette(MAX.anlage_text) } } },
+      properties: { feld: { type: "string", enum: TAG_FELDNAMEN }, art: { type: "string", enum: ["text", "variable", "auswahl"] }, wert: kette(MAX.anlage_text) } } },
     pausiert: { type: "boolean" }, beleg: { type: ["string", "null"] } } };
 const SCHRITT_TRIGGER_ANLEGEN = { type: "object", additionalProperties: false, required: ["art", "schluessel", "typ", "name", "ereignis"],
   properties: { art: { type: "string", enum: ["trigger_anlegen"] }, schluessel: { type: "string" }, typ: { type: "string", enum: ["customEvent"] },
@@ -564,27 +584,30 @@ export function triggerAnlageFehler(s) {
  * ohne Website-Ergebnis: Grund oder null. Dieselben Regeln in derselben Reihenfolge und mit denselben Texten wie
  * agenten.ki_tag_anlage_fehler im Hub (2026-12-15d), der sie vor jedem Protokoll prueft.
  */
-export function tagAnlageFormFehler(s) {
+export function tagAnlageFormFehler(s, { erweiterteAnlage = false } = {}) {
   if (!genau(s, ["art", "typ", "name", "ereignis", "ausloeser", "felder", "pausiert", "beleg"]) || s.art !== "tag_anlegen") return "tag_anlegen: genau art, typ, name, ereignis, ausloeser, felder, pausiert und beleg";
-  if (!TAG_ANLAGE_TYPEN.includes(s.typ)) return "tag_anlegen: nur Typ gaawe, awct, sp oder gclidw (nie Custom HTML oder Custom JavaScript, Microsoft UET und FAST nur von Hand)";
+  const erweitert = erweiterteAnlage === true && ERWEITERTE_TYPEN.includes(s.typ);
+  if (!erweitert && !TAG_ANLAGE_TYPEN.includes(s.typ)) return "tag_anlegen: nur Typ gaawe, awct, sp oder gclidw (nie Custom HTML oder Custom JavaScript, Microsoft UET und FAST nur von Hand)";
   if (s.pausiert !== true) return "tag_anlegen: ein neuer Tag ist immer pausiert";
   const ereignisTag = s.typ !== "gclidw";
   if (ereignisTag ? !istEreignis(s.ereignis) : s.ereignis !== null) return "tag_anlegen: ereignis als fester Name (Buchstaben, Ziffern, _), beim Conversion Linker null";
-  if (s.name !== (ereignisTag ? TAG_ANLAGE_PRAEFIX[s.typ] + s.ereignis : TAG_ANLAGE_PRAEFIX.gclidw)) return "tag_anlegen: Name mit festem Praefix (GA4 - , Google Ads - Conversion - , Google Ads - Remarketing - , Google Ads - Conversion Linker)";
+  if (s.name !== (ereignisTag ? (erweitert ? EXTRA_NAMEN : TAG_ANLAGE_PRAEFIX)[s.typ] + s.ereignis : TAG_ANLAGE_PRAEFIX.gclidw)) return "tag_anlegen: Name mit festem Praefix (GA4 - , Google Ads - Conversion - , Google Ads - Remarketing - , Google Ads - Conversion Linker)";
   if (ereignisTag ? typeof s.beleg !== "string" || /^ *$/.test(s.beleg) || [...s.beleg].length > MAX.wert || STEUER.test(s.beleg) || /[{}<>]/.test(s.beleg) : s.beleg !== null) {
     return "tag_anlegen: beleg (ein Satz aus dem Website-Ergebnis, ohne Klammern), beim Conversion Linker null";
   }
   if (!Array.isArray(s.felder)) return "tag_anlegen: felder als Liste";
-  const erlaubt = TAG_ANLAGE_FELDER[s.typ];
+  const erlaubt = (erweitert ? EXTRA_FELDER : TAG_ANLAGE_FELDER)[s.typ];
   const gesehen = new Set();
   for (const f of s.felder) {
     if (!genau(f, ["feld", "art", "wert"]) || typeof f.feld !== "string" || !Object.prototype.hasOwnProperty.call(erlaubt, f.feld) || gesehen.has(f.feld)) return "tag_anlegen: nur die Felder des Typs, jedes einmal, je mit feld, art und wert";
     gesehen.add(f.feld);
     if (f.art !== erlaubt[f.feld] || typeof f.wert !== "string") return "tag_anlegen: Ziel-IDs und Werte nur als Variable, nie fest eingetragen";
+    if (f.art === "auswahl" && f.wert !== UET_EREIGNIS.eventType) return "tag_anlegen: UET nur als CUSTOM-Ereignis";
     if (f.art === "text" && f.wert !== s.ereignis) return "tag_anlegen: eventName ist das Ereignis";
     if (f.art === "variable" && !ANLAGE_VARIABLE.test(f.wert)) return "tag_anlegen: Variable als {{Name}}";
   }
-  for (const p of TAG_ANLAGE_PFLICHT[s.typ]) if (!gesehen.has(p)) return "tag_anlegen: Pflichtfeld fehlt (gaawe: eventName, measurementIdOverride; awct: conversionId, conversionLabel; sp: conversionId)";
+  if (erweitert && Object.keys(erlaubt).some((feld) => !gesehen.has(feld))) return "tag_anlegen: Pflichtfeld der Vorlage fehlt";
+  for (const p of (TAG_ANLAGE_PFLICHT[s.typ] ?? [])) if (!gesehen.has(p)) return "tag_anlegen: Pflichtfeld fehlt (gaawe: eventName, measurementIdOverride; awct: conversionId, conversionLabel; sp: conversionId)";
   const a = s.ausloeser;
   if (!genau(a, ["art", "wert"]) || typeof a.wert !== "string" || !(a.art === "neu" && MUSTER_SCHLUESSEL.test(a.wert) || a.art === "trigger" && MUSTER_ID.test(a.wert))) {
     return "tag_anlegen: ausloeser als {art neu, wert t<n>} oder {art trigger, wert <Nummer>}";
@@ -602,10 +625,14 @@ export function tagAnlageFormFehler(s) {
  * Aufbau; ein neuer Trigger steht vorher im selben Vorschlag und hat dasselbe Ereignis; ein vorhandener Trigger ist ein
  * benutzerdefiniertes Ereignis mit genau der Bedingung {{_event}} equals <Ereignis>. neueTrigger: schluessel -> ereignis.
  */
-export function tagAnlageFehler(s, { aufbau = null, ereignisseInDatenschicht = null, neueTrigger = new Map() } = {}) {
-  const form = tagAnlageFormFehler(s);
+export function tagAnlageFehler(s, { erweiterteAnlage = false, aufbau = null, ereignisseInDatenschicht = null, neueTrigger = new Map() } = {}) {
+  const form = tagAnlageFormFehler(s, { erweiterteAnlage });
   if (form) return form;
   if (!istObjekt(aufbau) || !Array.isArray(aufbau.trigger) || !Array.isArray(aufbau.variablen)) return "tag_anlegen: ohne Aufbau nicht pruefbar";
+  if (s.typ === "fast_conversion" && (aufbau.fast_vorlagen ?? []).filter((v) => v.signal === "fast_conversion").length !== 1) return "tag_anlegen: keine eindeutige FAST-Conversion-Vorlage";
+  if (s.typ === "baut" && !aufbau.tags?.some((t) => t.typ === "baut" && !t.pausiert
+    && t.felder?.some((f) => f.feld === "eventType" && f.wert === UET_BASIS.eventType)
+    && t.felder.some((f) => f.feld === "tagId" && f.wert === s.felder.find((p) => p.feld === "tagId").wert))) return "tag_anlegen: passende aktive UET-Basis fehlt";
   if (s.typ !== "gclidw" && !(Array.isArray(ereignisseInDatenschicht) && ereignisseInDatenschicht.includes(s.ereignis))) {
     return "tag_anlegen: Ereignis-Tag nur, wenn das Website-Ergebnis das Ereignis in der Datenschicht zeigt (sonst Aufgabe von Hand an den Shop)";
   }
@@ -708,7 +735,7 @@ function schrittInGrenzen(s) {
  * Je Vorschlag: ein neuer Trigger nur, wenn ein Tag desselben Vorschlags ihn nutzt; alle Tags vom selben Typ, jedes
  * Ereignis einmal, hoechstens TAG_ANLAGE_HOECHSTENS; ein Typ nur in einem Vorschlag der Antwort (eine Karte je Art).
  */
-export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatenschicht = null, bereich = null, unbekanntSperren = false, aufbau = null, ereignisseInDatenschicht = null } = {}) {
+export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatenschicht = null, fakten = null, erweiterteAnlage = false, bereich = null, unbekanntSperren = false, aufbau = null, ereignisseInDatenschicht = null } = {}) {
   const nein = (grund) => ({ ok: false, grund });
   let j = x;
   if (typeof x === "string") {
@@ -834,7 +861,7 @@ export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatensc
           schritte.push({ art: s.art, schluessel: s.schluessel, typ: s.typ, name: s.name, ereignis: s.ereignis });
         }
       } else if (s?.art === "tag_anlegen") {
-        f = tagAnlageFehler(s, { aufbau, ereignisseInDatenschicht, neueTrigger });
+        f = tagAnlageFehler(s, { erweiterteAnlage, aufbau, ereignisseInDatenschicht, neueTrigger });
         if (!f && tagTyp !== null && s.typ !== tagTyp) f = "tag_anlegen: alle Tags eines Vorschlags vom selben Typ (eine Karte je Art)";
         if (!f && tagEreignisse.has(s.ereignis)) f = "tag_anlegen: jedes Ereignis nur einmal je Vorschlag";
         if (!f && tagEreignisse.size >= TAG_ANLAGE_HOECHSTENS) f = `tag_anlegen: hoechstens ${TAG_ANLAGE_HOECHSTENS} Tags je Vorschlag`;
@@ -869,6 +896,37 @@ export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatensc
     vonHand.push({ kennung: h.kennung, befund: h.befund, was: h.was, schritte: [...h.schritte], wo: h.wo, zustaendig: h.zustaendig });
   }
   for (const b of befunde) if (aktionen.get(b.kennung) !== 1) return nein(`Befund ${b.kennung} ohne genau eine Aktion`);
+  // Fest eingetragene IDs sind schon im Aufbau pseudonymisiert. Keine Aussage zu dynamischen Zielen.
+  if (bereich === "google_ads" && fakten) {
+    const ohneGoogle = new Set(fakten.ziele.filter((z) => !z.aktiver_google_tag).map((z) => z.ziel));
+    const fehlend = fakten.tags.filter((t) => t.typ === "awct" && t.aktiv && t.ziel_fest && !t.ziel_ueber
+      && /^Ads-Konto [A-Z]{1,2}$/.test(t.ziel) && ohneGoogle.has(t.ziel));
+    const frei = (art, vergeben) => {
+      let i = 1;
+      while (vergeben.has(art + i)) i++;
+      return art + i;
+    };
+    for (const t of fehlend) {
+      if (befunde.length >= MAX.je_bereich.google_ads) break;
+      if (befunde.some((b) => b.wo.element_art === "tag" && b.wo.element_id === t.id && b.wo.feld === "conversionId")) continue;
+      const kennung = frei("b", punktVon);
+      const h = frei("h", hKennungen);
+      const [was, warum, tun] = ({
+        de: ["Aktiver Conversion-Tag ohne passenden aktiven Google-Tag", "Kein aktiver Google-Tag hat diese feste Conversion-ID.", "Google-Tag und Server-URL für diese Conversion-ID prüfen."],
+        en: ["Active conversion tag without a matching active Google tag", "No active Google tag has this fixed conversion ID.", "Check the Google tag and server URL for this conversion ID."],
+        pl: ["Aktywny tag konwersji bez odpowiedniego aktywnego tagu Google", "Żaden aktywny tag Google nie ma tego stałego identyfikatora konwersji.", "Sprawdź tag Google i adres serwera dla tego identyfikatora konwersji."],
+      })[SPRACHEN.includes(aufbau?.sprache) ? aufbau.sprache : "de"];
+      befunde.push({ kennung, punkt: "haupt_conversion", rolle: "kern", wirkung: "hoch", quelle: "container", bereich, stufe: "warnung",
+        was, wo: { element_art: "tag", element_id: t.id, feld: "conversionId" }, warum, was_tun: tun });
+      vonHand.push({ kennung: h, befund: kennung, was: tun, schritte: [tun], wo: "sonstiges", zustaendig: "wir" });
+      punktVon.set(kennung, "haupt_conversion");
+      hKennungen.add(h);
+      const z = zielzustand.find((z) => z.punkt === "haupt_conversion");
+      if (z.stand !== "nicht_erfuellt") Object.assign(z, { stand: "unklar", grund: warum });
+      const frage = pflicht.find((p) => p.frage === "ads_ziel_google_tag");
+      Object.assign(frage, { antwort: "nein", kurz: warum });
+    }
+  }
   return { ok: true, wert: { zusammenfassung: j.zusammenfassung, zielzustand, widersprueche, befunde, vorschlaege, von_hand: vonHand, ...(mitPflicht ? { pflicht } : {}) },
     ...(unbekanntSperren ? { gesperrt } : {}) };
 }
@@ -887,8 +945,12 @@ export function pruefeEinschaetzung(x, { mitWebsite = true, nutzerdatenInDatensc
  */
 export function einschaetzungSchema(bereich = null, { anlage = false } = {}) {
   const v = EINSCHAETZUNG_SCHEMA.properties.vorschlaege;
+  // Nur im gewaehlten Bereich zulaessige Typen. Keine neue Alternative je Anbieter.
+  const typen = ({ google_ads: ["awct", "sp", "gclidw"], ga4: ["gaawe"], fast: ["fast_conversion"], microsoft_ads: ["baut"] })[bereich];
+  const schritt = typen ? { ...SCHRITT_TAG_ANLEGEN, properties: { ...SCHRITT_TAG_ANLEGEN.properties,
+    typ: { type: "string", enum: typen } } } : SCHRITT_TAG_ANLEGEN;
   const basis = anlage ? { ...EINSCHAETZUNG_SCHEMA, properties: { ...EINSCHAETZUNG_SCHEMA.properties, vorschlaege: { ...v, items: { ...v.items, properties: { ...v.items.properties,
-    schritte: { type: "array", items: { anyOf: [SCHRITT_AENDERN, SCHRITT_ANLEGEN, SCHRITT_TAG_ANLEGEN, SCHRITT_TRIGGER_ANLEGEN] } } } } } } } : EINSCHAETZUNG_SCHEMA;
+    schritte: { type: "array", items: { anyOf: [SCHRITT_AENDERN, SCHRITT_ANLEGEN, schritt, SCHRITT_TRIGGER_ANLEGEN] } } } } } } } : EINSCHAETZUNG_SCHEMA;
   if (!Object.prototype.hasOwnProperty.call(PUNKTE_JE_BEREICH, bereich)) return basis;
   const z = basis.properties.zielzustand;
   const { widersprueche: _ohne, ...eigenschaften } = basis.properties;
@@ -975,7 +1037,7 @@ export function zielzustandBlock(bereich = null, { anlage = false } = {}) {
 
 /** Worauf ein Aufruf je Bereich achtet (Lehren aus dem ersten echten Lauf, 15.12.2026). */
 const FOKUS = Object.freeze({
-  fast: "Dein Bereich ist FAST, das cookielose Messen von Smarketer: es braucht keine Einwilligung. Ein FAST-Tag, das selbst eine Einwilligung verlangt (einwilligung needed) oder direkt, ueber eine Trigger-Gruppe oder ueber eine Sperre an einem Einwilligungs-Trigger haengt (an_einwilligungs_trigger in der Faktentabelle), ist ein Fehler. FAST-Tag heisst: die Vorlage traegt das Wort FAST; der Name des Tags zaehlt nicht. Gibt es kein FAST-Tag, ist der Punkt nicht erfuellt, und der Befund bekommt eine Aufgabe von Hand.",
+  fast: "Dein Bereich ist FAST, das cookielose Messen von Smarketer: es braucht keine Einwilligung. Ein FAST-Tag, das selbst eine Einwilligung verlangt (einwilligung needed) oder direkt, ueber eine Trigger-Gruppe oder ueber eine Sperre an einem Einwilligungs-Trigger haengt (an_einwilligungs_trigger in der Faktentabelle), ist ein Fehler. FAST wird am Inhalt erkannt (vorlagen_signal fast_script oder fast_conversion), nie am Namen. Fehlt ein Inhaltssignal, ist die Zuordnung unklar. Nur wenn Beleg, Vorlage und Freigabe vorliegen, darfst du das Anlegen vorschlagen.",
   sst: "Dein Bereich ist das serverseitige Tracking: hat jeder aktive Google-Tag eine Server-URL (server_url in der Faktentabelle), ist es ueberall dieselbe, und sendet ein aktives GA4- oder Ads-Tag an eine Kennung, fuer die es keinen aktiven Google-Tag mit Server-URL gibt (ziele und alle_google_tags). Stimmt der Messweg im Container mit dem ueberein, was die Website zeigt.",
   google_ads: "Dein Bereich ist Google Ads: gehoert jede Conversion-ID zu einem aktiven Google-Tag mit Server-URL (ziele in der Faktentabelle), kommen Bestellnummer, Wert und Waehrung der Conversion-Tags aus einer Variable, sind erweiterte Conversions eingerichtet, und gibt es einen aktiven Conversion Linker. Die Faktentabelle fuehrt je Conversion-ID eine feste Zeile (conversion_ids): steht dort google_tag nein oder server_url nein, ist das ein Befund, auch wenn kein Tag-Name darauf hinweist.",
   microsoft_ads: "Dein Bereich ist Microsoft Ads (UET) und, wo genutzt, OpenAI Ads: laedt der Basis-Tag ueberall dort, wo ein Conversion- oder Ereignis-Tag feuert (vergleiche ausloeser_aufgeloest der Tags), welchen Stand hat die Einwilligung beim Start (ein Tag, das sie auf erteilt setzt, ist ein Befund), kommen Kauf-Ereignis und Wert aus einer Variable, und sind die uebergebenen Nutzerdaten wirklich Nutzerdaten: steht im Feld fuer E-Mail oder Telefon eine Variable, die dem Namen oder Typ nach etwas anderes liefert, etwa eine Einstellungs-Variable, ist das ein Befund. Nutzt der Kunde weder Microsoft Ads noch OpenAI Ads (keine Tags), trifft der Punkt nicht zu.",
@@ -988,7 +1050,8 @@ const TAG_ANLAGE_ANWEISUNG = [
   "Tag anlegen und Trigger anlegen: Fehlt ein Tag, darfst du ihn mit einem Schritt art tag_anlegen vorschlagen; passt kein vorhandener Trigger, steht davor im selben Vorschlag ein Schritt art trigger_anlegen.",
   "Ein neuer Tag ist immer pausiert (pausiert true); scharf schaltet ihn ein Mensch in GTM.",
   `Nur diese Typen: gaawe (GA4-Ereignis, name ${TAG_ANLAGE_PRAEFIX.gaawe}<Ereignis>, felder eventName als text gleich dem Ereignis und measurementIdOverride), awct (Google-Ads-Conversion, name ${TAG_ANLAGE_PRAEFIX.awct}<Ereignis>, felder conversionId und conversionLabel, dazu conversionValue, currencyCode, orderId), sp (Google-Ads-Remarketing, name ${TAG_ANLAGE_PRAEFIX.sp}<Ereignis>, feld conversionId, dazu conversionLabel), gclidw (Conversion Linker, name ${TAG_ANLAGE_PRAEFIX.gclidw}, keine felder, ereignis und beleg null, ausloeser nur Trigger 2147479553 oder 2147479573).`,
-  "Nie Custom HTML, nie Custom JavaScript; Microsoft UET und FAST nur als Aufgabe von Hand.",
+  "Zusaetzlich baut (Microsoft Ads - <Ereignis>) nur mit aktiver UET-Basis PAGE_LOAD derselben tagId-Variable: tagId als variable, eventType als auswahl CUSTOM, customEventAction als text gleich dem Ereignis. Eine Basis wird nie angelegt.",
+  "fast_conversion (FAST - <Ereignis>, leere felder) nur bei genau einer fast_vorlagen mit signal fast_conversion. Das Signal kommt aus dem Inhalt. Nie nach Namen entscheiden. Fehlt der Beleg, nur von Hand. Nie Custom HTML, nie Custom JavaScript.",
   "Jede Ziel-ID und jeder Wert ist eine Variable, die es im Aufbau schon gibt (art variable, {{Name}}): nie ein fest eingetragener Wert, nie eine Variable, die derselbe Vorschlag erst anlegt.",
   "Ein Tag mit Ereignis (alle Typen ausser gclidw) nur, wenn im Block <website_ergebnis> unter ereignisse_in_datenschicht genau dieses Ereignis steht; beleg nennt dann in einem Satz, was das Website-Ergebnis zeigt. Sonst ist es eine Aufgabe von Hand an den Shop (zustaendig kunde oder agentur): das Ereignis in die Datenschicht geben.",
   "ausloeser ist art neu mit dem schluessel des neuen Triggers oder art trigger mit der Nummer eines vorhandenen Triggers vom typ customEvent mit genau einer Bedingung {{_event}} equals <Ereignis>; nie Alle Seiten, nie ein Seitenaufruf.",
@@ -1013,7 +1076,7 @@ export function einschaetzungAnweisung(sprache = "de", bereich = null, { anlage 
     "",
     "Ausloeser umstellen: den Ausloeser oder die Sperre eines Tags aenderst du mit einem Schritt art aendern am Tag, feld ausloeser, Doppelpunkt und der Nummer des Triggers, der heute am Tag steht (zum Beispiel ausloeser:40; fuer eine Sperre sperren:40). alt und neu haben dann art trigger, und wert ist je eine Trigger-Nummer aus dem Aufbau. Nur so, nie ueber ein anderes Feld; art trigger gibt es nur in diesem Feld.",
     "",
-    `Drei Beispiele, die Nummern sind erfunden. Erstens, FAST hinter der Einwilligung: Tag 31 hat eine Vorlage mit dem Wort FAST, ausloeser 40; Trigger 40 ist eine Gruppe mit den Mitgliedern 52 und 7; Trigger 52 hat einwilligung_nach_name true, Trigger 7 nicht; an_einwilligungs_trigger nennt Trigger 52 mit weg gruppe. Befund im Bereich fast, punkt fast, stufe kritisch, wo: tag 31, feld ausloeser:40. Vorschlag dazu mit einem Schritt: art aendern, element_art tag, element_id 31, feld ausloeser:40, alt art trigger wert 40, neu art trigger wert 7 (das Mitglied der Gruppe ohne Einwilligung). Hat die Gruppe mehrere Mitglieder ohne Einwilligung, ersetzt kein einzelner Trigger die Gruppe: dann kein Vorschlag, sondern eine Aufgabe von Hand, die genau das sagt. Zweitens, ein Ereignis am Server vorbei: Tag 18 (gaawe, aktiv) hat im Feld measurementIdOverride fest das ziel Property B; alle anderen GA4-Ereignisse haben ziel Property A ueber die Variable {{GA4 Mess-ID}}; ziele zeigt fuer Property B keinen Google-Tag. Vorschlag mit einem Schritt: art aendern, element_art tag, element_id 18, feld measurementIdOverride, alt art kennung wert Property B, neu art variable wert {{GA4 Mess-ID}}. Drittens, keine erlaubte Aenderung: der aktive Ads-Tag 77 hat ziel Ads-Konto D, und ziele zeigt fuer Ads-Konto D aktiver_google_tag false. Es fehlt ein Google-Tag fuer dieses Konto, und ${anlage ? "einen Google-Tag anlegen (kein fester Typ fuer Tag anlegen)" : "ein Tag anlegen"} ist kein Vorschlag. Der Befund bekommt eine Aufgabe von Hand (wo sonstiges, zustaendig wir): Fuer Ads-Konto D einen Google-Tag mit Server-URL anlegen; was sagt, dass es keine erlaubte Feldaenderung gibt. Pruefe bei jedem Befund zuerst, ob eine einzelne Feldaenderung ihn behebt.`,
+    `Drei Beispiele, die Nummern sind erfunden. Erstens, FAST hinter der Einwilligung: Tag 31 hat vorlagen_signal fast_conversion, ausloeser 40; Trigger 40 ist eine Gruppe mit den Mitgliedern 52 und 7; Trigger 52 hat einwilligung_nach_name true, Trigger 7 nicht; an_einwilligungs_trigger nennt Trigger 52 mit weg gruppe. Befund im Bereich fast, punkt fast, stufe kritisch, wo: tag 31, feld ausloeser:40. Vorschlag dazu mit einem Schritt: art aendern, element_art tag, element_id 31, feld ausloeser:40, alt art trigger wert 40, neu art trigger wert 7 (das Mitglied der Gruppe ohne Einwilligung). Hat die Gruppe mehrere Mitglieder ohne Einwilligung, ersetzt kein einzelner Trigger die Gruppe: dann kein Vorschlag, sondern eine Aufgabe von Hand, die genau das sagt. Zweitens, ein Ereignis am Server vorbei: Tag 18 (gaawe, aktiv) hat im Feld measurementIdOverride fest das ziel Property B; alle anderen GA4-Ereignisse haben ziel Property A ueber die Variable {{GA4 Mess-ID}}; ziele zeigt fuer Property B keinen Google-Tag. Vorschlag mit einem Schritt: art aendern, element_art tag, element_id 18, feld measurementIdOverride, alt art kennung wert Property B, neu art variable wert {{GA4 Mess-ID}}. Drittens, keine erlaubte Aenderung: der aktive Ads-Tag 77 hat ziel Ads-Konto D, und ziele zeigt fuer Ads-Konto D aktiver_google_tag false. Es fehlt ein Google-Tag fuer dieses Konto, und ${anlage ? "einen Google-Tag anlegen (kein fester Typ fuer Tag anlegen)" : "ein Tag anlegen"} ist kein Vorschlag. Der Befund bekommt eine Aufgabe von Hand (wo sonstiges, zustaendig wir): Fuer Ads-Konto D einen Google-Tag mit Server-URL anlegen; was sagt, dass es keine erlaubte Feldaenderung gibt. Pruefe bei jedem Befund zuerst, ob eine einzelne Feldaenderung ihn behebt.`,
     "",
     `Pflichtfragen: beantworte unter pflicht jede dieser Fragen genau einmal, mit frage (die Kennung vor dem Doppelpunkt), antwort (ja, nein, teils oder nicht_pruefbar) und kurz (ein bis zwei Saetze mit dem, was die Faktentabelle zeigt, mit den Nummern der Tags, auf die sich die Antwort stuetzt). Ist die Antwort ein Mangel, gehoert dazu ein Befund. ${PFLICHTFRAGEN[b].map((f) => `${f.kennung}: ${f.frage}`).join(" ")}`,
     "",

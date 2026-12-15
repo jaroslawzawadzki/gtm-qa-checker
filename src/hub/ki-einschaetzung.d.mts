@@ -1,5 +1,6 @@
 // Types for src/hub/ki-einschaetzung.mjs (verbatim copy from the Tracking Hub, see scripts/hub-sync.mjs).
 
+export function vorlagenSignal(inhalt: unknown): 'unbekannt' | 'openai_ads' | 'fast_conversion' | 'fast_script';
 export const ELEMENT_ARTEN: readonly ['tag', 'trigger', 'variable'];
 export const BEREICHE: readonly ['fast', 'sst', 'google_ads', 'microsoft_ads', 'openai_ads', 'ga4', 'sonstiges'];
 export const STUFEN: readonly ['kritisch', 'warnung', 'hinweis'];

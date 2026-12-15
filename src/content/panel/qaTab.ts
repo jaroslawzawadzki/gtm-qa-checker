@@ -188,6 +188,7 @@ export class QaTab {
       sprache: getLang(),
       snap,
       templates: store.templates,
+      templateSignals: store.templateSignals,
       // Only what is known: the published version of a workspace is not known here, so it stays null.
       stand: {
         version: art === 'version' ? id : null,
