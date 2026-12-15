@@ -113,8 +113,8 @@ test('same container state: the stored answer with its time, no request; changed
   const erst = await qa.holeEinschaetzung(qa.baueAufbau(eingabe()), u);
   assert.deepEqual([erst.art, erst.gespeichert, erst.zeit, u.gesendet.length], ['ergebnis', false, 1765706400000, 1]);
   assert.equal(erst.antwort.einschaetzung.vorschlaege[0].kennung, 'v1');
-  // What is stored: fingerprint, time, answer. No placeholder map, no real id.
-  assert.deepEqual([...u.speicher.keys()], ['kiEinschaetzung:GTM-TEST000']);
+  // What is stored: fingerprint, time, answer (no placeholder map, no real id), and the duration of the real run.
+  assert.deepEqual([...u.speicher.keys()], ['kiEinschaetzung:GTM-TEST000', qa.DAUER_SCHLUESSEL]);
   const g = u.speicher.get('kiEinschaetzung:GTM-TEST000');
   assert.deepEqual(Object.keys(g).sort(), ['abdruck', 'antwort', 'gekuerzt', 'zeit']);
   assert.equal(JSON.stringify(g).includes(MARKER.property), false);
@@ -199,4 +199,90 @@ test('the call: POST /ki/v1/einschaetzung with container and content only, no in
   assert.deepEqual(await qa.hubAiEinschaetzung(null, bau.json, fetchMock(200, {})), { ok: false, grund: 'nicht gekoppelt' });
   assert.deepEqual(await qa.hubAiEinschaetzung(HUB, '{"kein":"aufbau"}', fetchMock(200, {})), { ok: false, grund: 'Anfrage ungueltig' });
   assert.equal(calls.length, vorher, 'not linked or not a structure: no request');
+});
+
+// --- loading state (Daniel 15.12.2026): stations, running time, usual duration, time limit, stored answer --------
+
+const mitWebsite = () => {
+  const a = antwort();
+  a.quellen = { ...a.quellen, website: { host: 'shop.example.invalid', lauf: '2026-12-13T08:00:00Z', aelter_als_container: false }, ohne_website: false };
+  return a;
+};
+
+test('stations move on only when the step really happened; the website is known only from the answer', async () => {
+  const anfrage = { art: 'laedt', schritt: 'anfrage', seit: 0, ueblich: null };
+  assert.deepEqual(qa.kiStationen(anfrage), { container: 'fertig', website: 'wartet', claude: 'laeuft' }, 'while the request is out the website is not known: it waits, no tick');
+  assert.deepEqual(qa.kiStationen({ ...anfrage, schritt: 'pruefen', website: true }), { container: 'fertig', website: 'fertig', claude: 'prueft' });
+  assert.deepEqual(qa.kiStationen({ ...anfrage, schritt: 'pruefen', website: false }), { container: 'fertig', website: 'ohne', claude: 'prueft' });
+
+  const ohne = await qa.holeEinschaetzung(qa.baueAufbau(eingabe()), umwelt([gut()]));
+  assert.deepEqual(qa.kiStationen(ohne), { container: 'fertig', website: 'ohne', claude: 'fertig' }, 'no website result: "without website data", never a tick');
+  const mit = await qa.holeEinschaetzung(qa.baueAufbau(eingabe()), umwelt([{ ok: true, text: JSON.stringify(mitWebsite()) }]));
+  assert.deepEqual(qa.kiStationen(mit), { container: 'fertig', website: 'fertig', claude: 'fertig' });
+
+  // A stored answer, no answer, nothing yet: no stations at all.
+  assert.equal(qa.kiStationen({ ...ohne, gespeichert: true }), null);
+  assert.equal(qa.kiStationen({ art: 'kein', grund: 'limit' }), null);
+  assert.equal(qa.kiStationen({ art: 'still' }), null);
+});
+
+test('stored answer: no request, no loading state, no duration; "assess again" goes past the store', async () => {
+  const u = umwelt([gut(), gut()]);
+  const angefragt = [];
+  const erst = await qa.holeEinschaetzung(qa.baueAufbau(eingabe()), u, { beiAnfrage: (seit) => angefragt.push(seit) });
+  assert.deepEqual([erst.gespeichert, angefragt.length], [false, 1], 'a real request announces itself once');
+  const wieder = await qa.holeEinschaetzung(qa.baueAufbau(eingabe()), u, { beiAnfrage: (seit) => angefragt.push(seit) });
+  assert.deepEqual([wieder.art, wieder.gespeichert, wieder.dauer, angefragt.length, u.gesendet.length], ['ergebnis', true, null, 1, 1], 'from the store: no loading state, no request');
+  const neu = await qa.holeEinschaetzung(qa.baueAufbau(eingabe()), u, { neu: true, beiAnfrage: (seit) => angefragt.push(seit) });
+  assert.deepEqual([neu.gespeichert, angefragt.length, u.gesendet.length], [false, 2, 2], '"assess again": a new request although the container is unchanged');
+});
+
+test('the usual duration comes from real runs only, needs at least three and is their median', async () => {
+  assert.equal(qa.DAUER_MIN, 3);
+  assert.equal(qa.ueblicheDauer(undefined), null);
+  assert.equal(qa.ueblicheDauer([20000, 30000]), null, 'two runs: no usual duration, no guess');
+  assert.equal(qa.ueblicheDauer([30000, 10000, 20000]), 20000);
+  assert.equal(qa.ueblicheDauer([40000, 10000, 20000, 30000]), 25000);
+  assert.equal(qa.ueblicheDauer(['x', -5, null, NaN, 10000, 20000]), null, 'entries that are not a duration do not count');
+  const voll = Array.from({ length: 14 }, (_, i) => (i + 1) * 1000);
+  assert.deepEqual(qa.dauerDazu(voll, 99000), [6000, 7000, 8000, 9000, 10000, 11000, 12000, 13000, 14000, 99000], 'at most the last ten');
+
+  // A real run stores its duration; a stored answer, a failure and a discarded answer do not.
+  let uhr = 1765706400000;
+  const u = umwelt([{ ok: false, grund: 'Limit erreicht' }, { ok: true, text: '{"kaputt":1}' }, gut()]);
+  u.jetzt = () => (uhr += 7000);
+  u.sende = async (inhalt) => (u.gesendet.push(inhalt), uhr += 23000, [{ ok: false, grund: 'Limit erreicht' }, { ok: true, text: '{"kaputt":1}' }, gut()][u.gesendet.length - 1]);
+  await qa.holeEinschaetzung(qa.baueAufbau(eingabe()), u);
+  await qa.holeEinschaetzung(qa.baueAufbau(eingabe()), u);
+  assert.equal(u.speicher.get(qa.DAUER_SCHLUESSEL), undefined, 'failure and discarded answer: no duration');
+  const ok = await qa.holeEinschaetzung(qa.baueAufbau(eingabe()), u);
+  assert.equal(ok.dauer, 30000, 'from the request going out to the answer');
+  assert.deepEqual(u.speicher.get(qa.DAUER_SCHLUESSEL), [30000]);
+  await qa.holeEinschaetzung(qa.baueAufbau(eingabe()), u);
+  assert.deepEqual(u.speicher.get(qa.DAUER_SCHLUESSEL), [30000], 'the stored answer adds no duration');
+});
+
+// Own limit of 5 s: without the time limit the request would wait for ever, and so would this test.
+test('time limit: derived from the Hub (120 s model, 150 s nginx), the wait ends with "time exceeded"', { timeout: 5000 }, async () => {
+  assert.equal(qa.KI_ZEITLIMIT_MS, 145000);
+  const haengt = (url, opt) =>
+    new Promise((_, ab) => opt.signal?.addEventListener('abort', () => ab(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+  const r = await qa.hubAiEinschaetzung(HUB, qa.baueAufbau(eingabe()).json, haengt, 20);
+  assert.deepEqual(r, { ok: false, grund: 'Zeit ueberschritten' });
+  // A body that hangs counts the same.
+  const kopfDa = async (url, opt) => ({ ok: true, status: 200, json: () => haengt(url, opt) });
+  assert.deepEqual(await qa.hubAiEinschaetzung(HUB, qa.baueAufbau(eingabe()).json, kopfDa, 20), { ok: false, grund: 'Zeit ueberschritten' });
+  // A network error stays "no connection".
+  const weg = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  assert.deepEqual(await qa.hubAiEinschaetzung(HUB, qa.baueAufbau(eingabe()).json, weg, 20), { ok: false, grund: 'keine Verbindung' });
+
+  // The panel's states: time exceeded, Hub not reachable (nginx answers "Dienst nicht erreichbar").
+  assert.deepEqual(qa.grundAus('Zeit ueberschritten'), { grund: 'zeit' });
+  assert.deepEqual(qa.grundAus('Dienst nicht erreichbar'), { grund: 'keine_verbindung' });
+  assert.deepEqual(qa.grundAus('keine Verbindung'), { grund: 'keine_verbindung' });
+  // "Try again" everywhere except where the structure itself is the reason.
+  for (const g of ['nicht_gekoppelt', 'limit', 'keine_verbindung', 'zeit', 'anbieter', 'verworfen', 'ki_aus']) assert.equal(qa.erneutSinnvoll(g), true, g);
+  assert.equal(qa.erneutSinnvoll('zu_gross'), false);
 });

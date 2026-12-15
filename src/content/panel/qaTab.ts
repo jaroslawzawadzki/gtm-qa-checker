@@ -22,12 +22,28 @@ import { defineMessages, getLang } from '../../i18n';
 import { baueAufbau, type AufbauEingabe, type AufbauErgebnis } from '../../llm/aufbau';
 import type { EinschaetzungAntwort } from '../../llm/providers';
 import type { RuntimeMsg } from '../../shared/messages';
-import { holeEinschaetzung, type KiZustand } from '../kiEinschaetzung';
+import { DAUER_SCHLUESSEL, holeEinschaetzung, ueblicheDauer, type KiZustand } from '../kiEinschaetzung';
 import { kiGewaehlte, kiSchreibenAn, pruefeVorschlag, regelWiderspruch, type PruefKontext, type Pruefung } from '../kiPruefung';
 import { betroffeneTags, kiAufloesen, kiAuftrag, type BetroffenerTag } from '../kiUmsetzen';
 import { kiSchreibenSenden, schreibenEingerichtetJetzt } from '../vorschlagAktionen';
 import type { KiVorschlag } from '../../hub/ki-einschaetzung.mjs';
-import { kiBilanzText, kiBlock, regelWiderspruchText } from './kiBlock';
+import { kiBilanzText, kiBlock, regelWiderspruchText, stelleUhr } from './kiBlock';
+
+/**
+ * Lets the browser paint the state just set before synchronous work starts. A hidden tab does not paint (no
+ * animation frame): the timeout lets the work go on there instead of waiting for the tab to come back.
+ */
+const naechstesBild = (): Promise<void> =>
+  new Promise((fertig) => {
+    let erledigt = false;
+    const weiter = () => {
+      if (erledigt) return;
+      erledigt = true;
+      fertig();
+    };
+    requestAnimationFrame(() => setTimeout(weiter, 0));
+    setTimeout(weiter, 100);
+  });
 
 const tq = defineMessages({
   en: {
@@ -142,6 +158,10 @@ export class QaTab {
   private ki: { zustand: KiZustand; eingabe: AufbauEingabe; bau: AufbauErgebnis } | null = null;
   /** Counts the runs, so an answer that arrives after a newer check is dropped. */
   private kiLauf = 0;
+  /** The check result the last assessment was for ("try again", "assess again"). */
+  private kiLetzter: LintResult | null = null;
+  /** Interval of the running time while a request is out, else null. */
+  private kiUhr: number | null = null;
   /** Ticked suggestions of Claude (kennung). Nothing is ticked by default. */
   private kiAuswahl = new Set<string>();
   /** Trigger suggestions (kennung): the tags their row shows, real names (only locally). Missing = not known. */
@@ -162,8 +182,9 @@ export class QaTab {
    * After every Check container: asks Claude for an assessment through the Tracking Hub, or shows the stored one when
    * the container did not change. Read only: nothing here writes to GTM.
    */
-  private async einschaetzung(r: LintResult): Promise<void> {
+  private async einschaetzung(r: LintResult, neu = false): Promise<void> {
     const lauf = ++this.kiLauf;
+    this.kiLetzter = r;
     this.kiAuswahl.clear();
     this.kiUmsetzenNeu();
     const { store } = this.ctl;
@@ -189,17 +210,43 @@ export class QaTab {
       findings: r.findings,
     };
     const bau = baueAufbau(eingabe);
-    this.ki = { zustand: { art: 'laedt' }, eingabe, bau };
+    // The structure is built and cleaned (station "Container"); while the store is looked at nothing is shown, so a
+    // stored answer comes at once, without a loading state (Daniel 15.12.2026).
+    this.ki = { zustand: { art: 'still' }, eingabe, bau };
     this.renderKi();
-    const zustand = await holeEinschaetzung(bau, {
-      // Same condition as the other AI calls: Hub switch on and the profile linked (refreshed by the check itself).
-      gekoppelt: () => hubSyncState.on && !!hubSyncState.linkedAs,
-      lies: async (k) => (await chrome.storage.local.get(k))[k],
-      schreibe: (k, wert) => chrome.storage.local.set({ [k]: wert }),
-      sende: (inhalt) => chrome.runtime.sendMessage({ type: 'ki:einschaetzung', inhalt } satisfies RuntimeMsg) as Promise<EinschaetzungAntwort>,
-      jetzt: () => Date.now(),
-    });
+    const lies = async (k: string): Promise<unknown> => (await chrome.storage.local.get(k))[k];
+    // The usual duration from the last real runs; read before the request, unknown (null) when it cannot be read.
+    const ueblich = ueblicheDauer(await lies(DAUER_SCHLUESSEL).catch(() => null));
+    const zustand = await holeEinschaetzung(
+      bau,
+      {
+        // Same condition as the other AI calls: Hub switch on and the profile linked (refreshed by the check itself).
+        gekoppelt: () => hubSyncState.on && !!hubSyncState.linkedAs,
+        lies,
+        schreibe: (k, wert) => chrome.storage.local.set({ [k]: wert }),
+        sende: (inhalt) => chrome.runtime.sendMessage({ type: 'ki:einschaetzung', inhalt } satisfies RuntimeMsg) as Promise<EinschaetzungAntwort>,
+        jetzt: () => Date.now(),
+      },
+      {
+        neu,
+        beiAnfrage: (seit) => {
+          if (lauf !== this.kiLauf || !this.ki) return;
+          this.ki.zustand = { art: 'laedt', schritt: 'anfrage', seit, ueblich };
+          this.renderKi();
+        },
+      },
+    );
     if (lauf !== this.kiLauf || !this.ki) return; // a newer check came in meanwhile
+    if (zustand.art === 'ergebnis' && !zustand.gespeichert && this.ki.zustand.art === 'laedt') {
+      // Station "Claude": the answer is there, the fixed check program runs over its suggestions. The state is shown
+      // first, then the program runs once over every suggestion; the rows run it again on every redraw.
+      this.ki.zustand = { art: 'laedt', schritt: 'pruefen', seit: this.ki.zustand.seit, ueblich, website: !zustand.antwort.quellen.ohne_website };
+      this.renderKi();
+      await naechstesBild();
+      if (lauf !== this.kiLauf || !this.ki) return;
+      const kontext = this.kiKontext();
+      if (kontext) for (const v of zustand.antwort.einschaetzung.vorschlaege) pruefeVorschlag(v, kontext);
+    }
     this.ki.zustand = zustand;
     this.renderKi();
     // The rows of the rule suggestions show where a rule and Claude disagree.
@@ -288,8 +335,24 @@ export class QaTab {
     return regelWiderspruch(ki.zustand.antwort.einschaetzung.vorschlaege, this.karten, (s) => karte.setze(s));
   }
 
+  /** The running time of a loading state: one tick a second updates only the seconds and the hint, nothing else. */
+  private kiUhrStellen(): void {
+    const laedt = this.ki?.zustand.art === 'laedt';
+    if (laedt && this.kiUhr === null) {
+      this.kiUhr = window.setInterval(() => {
+        const z = this.ki?.zustand;
+        if (!z || z.art !== 'laedt') return this.kiUhrStellen();
+        stelleUhr(this.kiBox, z, Date.now());
+      }, 1000);
+    } else if (!laedt && this.kiUhr !== null) {
+      window.clearInterval(this.kiUhr);
+      this.kiUhr = null;
+    }
+  }
+
   private renderKi(): void {
     const ki = this.ki;
+    this.kiUhrStellen();
     if (!ki) {
       this.kiBox.replaceChildren();
       return;
@@ -328,6 +391,11 @@ export class QaTab {
         betroffen: (v) => this.kiBetroffen.get(v.kennung) ?? null,
         auswahl: this.kiAuswahl,
         neuZeichnen: () => this.renderKi(),
+        jetzt: Date.now(),
+        erneut: (neu) => {
+          if (this.kiLetzter && !this.kiUmsetzen.laeuft) void this.einschaetzung(this.kiLetzter, neu);
+        },
+        erneutGesperrt: u.laeuft,
         umsetzen: {
           an: kontext?.schreibenAn === true,
           eingerichtet: schreibenEingerichtetJetzt(),

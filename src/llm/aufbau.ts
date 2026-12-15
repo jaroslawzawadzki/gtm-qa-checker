@@ -19,6 +19,15 @@ import { bereinigeAufbau, platzhalterKarte, TRIGGER_GRUPPEN, type Aufbau, type P
 /** Size limit of the Hub for the request body (200 KB, counted as 200 000 bytes so it holds for either reading). */
 export const MAX_BYTES = 200_000;
 
+/**
+ * Time limit of one assessment request, here so the service worker (the limit) and the panel (its text) share it.
+ * Derived from the Hub, not guessed: the Hub stops the model call after 120 s (ANTHROPIC_ZEITLIMIT_MS in
+ * backend-n8n/agenten/ki.mjs), nginx and the service itself after 150 s (proxy_read_timeout, server.requestTimeout).
+ * 145 s leaves the Hub's own answer 25 s after the model limit and ends the wait before nginx would, so the panel
+ * can say "time exceeded" instead of a generic error.
+ */
+export const KI_ZEITLIMIT_MS = 145_000;
+
 export type Merkmal = 'dom_text' | 'cookie' | 'datalayer' | 'url' | 'speicher' | 'netz';
 
 /**

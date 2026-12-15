@@ -409,6 +409,59 @@ ol.top li.vl-fuss { margin-top: 10px; }
 .ki-q { font-weight: 600; color: var(--text); }
 .ki-aelter { color: var(--warn); font-weight: 600; }
 .ki-text { margin: 8px 0 0; font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
+/* Loading state (2026-12-15): three stations on one rail, mark plus word (colour never alone). Only the running
+   station's arc turns; the skeleton has the shape of the result and stands still. */
+.ki-stationen { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 10px; }
+.ki-st { position: relative; display: grid; grid-template-rows: 16px auto auto; align-content: start; row-gap: 3px; min-width: 0; }
+.ki-st:not(:last-child)::after {
+  content: ''; position: absolute; top: 7.25px; left: 23px; right: -5px; height: 1.5px; border-radius: 1px; background: var(--border);
+}
+.ki-st--fertig:not(:last-child)::after, .ki-st--ohne:not(:last-child)::after { background: var(--primary-light); }
+.ki-st-name { margin-top: 3px; font-size: 12px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.ki-st-zustand { font-size: 11.5px; line-height: 1.35; color: var(--muted); overflow-wrap: anywhere; }
+.ki-st--fertig .ki-st-zustand { color: var(--text-2); }
+.ki-st--laeuft .ki-st-zustand, .ki-st--prueft .ki-st-zustand { color: var(--primary); font-weight: 600; }
+.ki-marke { display: block; width: 16px; height: 16px; overflow: visible; }
+.mk-ring { fill: var(--bg); stroke: var(--border-strong); stroke-width: 1.5; }
+.mk-strich { stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; }
+.mk-spur { fill: var(--bg); stroke: #e2d7f0; stroke-width: 2; }
+.mk-bogen {
+  fill: none; stroke: var(--primary); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 26 74;
+  transform-box: view-box; transform-origin: 8px 8px; transform: rotate(-90deg);
+  animation: gtmqa-ki-dreh 1.1s linear infinite;
+}
+@keyframes gtmqa-ki-dreh { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+.mk-voll { fill: var(--primary); }
+.mk-haken { fill: none; stroke: #fff; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.mk-fehler { fill: var(--crit-soft); stroke: var(--crit-line); stroke-width: 1.5; }
+.mk-kreuz { stroke: var(--crit); stroke-width: 1.6; stroke-linecap: round; }
+.ki-lauf { margin: 12px 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; font-size: 12px; color: var(--text-2); }
+.ki-sek { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ki-sek::before { content: '\\00B7'; margin-right: 6px; color: var(--border-strong); }
+.ki-laenger { margin: 2px 0 0; font-size: 12px; color: var(--text-2); }
+.ki-laenger[hidden] { display: none; }
+.ki-skelett { margin-top: 8px; }
+.sk-balken { display: block; height: 9px; border-radius: 4px; background: #eceef2; }
+.sk-quellen .sk-balken { height: 8px; }
+.sk-quellen .sk-balken + .sk-balken { margin-top: 9px; }
+.sk-text { margin-top: 18px; }
+.sk-text .sk-balken + .sk-balken { margin-top: 10px; }
+.sk-kopf { margin: 20px 0 8px; }
+.sk-kopf .sk-balken { height: 10px; background: #e3e5ea; }
+.sk-kopf .sk-balken + .sk-balken { margin-top: 14px; height: 8px; background: #eceef2; }
+.sk-befund { display: flex; align-items: center; gap: 8px; padding: 12px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.sk-befund + .sk-befund { margin-top: 4px; }
+.sk-befund .sk-balken { flex: 0 1 auto; min-width: 0; }
+.sk-punkt { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #dcdfe5; }
+.sk-pille { flex: none; margin-left: auto; width: 52px; height: 14px; border-radius: 999px; background: var(--bg-muted); }
+.ki-fehler { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-soft); }
+.ki-fehler--stoerung { border-color: #f5cccc; background: var(--crit-soft); }
+.ki-fehler .ki-marke { flex: none; margin-top: 2px; }
+.ki-fehler-text { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
+.ki-fehler .ki-erneut { flex: none; align-self: center; }
+.ki-stand { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; }
+.ki-stand .ki-zustand { flex: 1 1 200px; margin: 0; }
+.ki-stand .ki-neu { flex: none; }
 .ki-gruppe { margin: 12px 0 4px; font-size: 12.5px; font-weight: 700; color: var(--text); }
 .ki-bereich { margin: 8px 0 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
 .ki-liste { list-style: none; margin: 0; padding: 0; }
@@ -509,6 +562,8 @@ summary:focus-visible, .top-item:focus-visible, .link-btn:focus-visible, .stelle
 @media (prefers-reduced-motion: reduce) {
   .launcher, .launcher:hover, .tile:hover { transform: none; }
   .launcher-hint { animation: none; }
+  /* the running station stands still and shows only its state (arc and word) */
+  .mk-bogen { animation: none; }
 }
 
 /* thin scrollbars inside the panel */

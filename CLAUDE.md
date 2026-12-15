@@ -145,6 +145,28 @@ no self reload code, manifest.json in the root of the ZIP (`build.config.mjs` `s
 is the placeholder: that is the one place to fill in, then run `npm run package:store` again. The earlier variant
 without the write part stays as a switch: `npm run package:store -- --ohne-schreibteil`. Store texts are Daniel's.
 
+## 15.12.2026, Entscheidung Daniel: loading state of "Einschätzung von Claude" (store 0.9.1)
+
+Three stations instead of one text line (`src/content/panel/kiBlock.ts`, logic `stationen` in
+`src/content/kiEinschaetzung.ts`). A station moves on only when its step really happened; what the extension does not
+know, it does not show (no percentages, no fake bar):
+- Container: the structure is built and cleaned locally before the request goes out, so it is done from the first frame.
+- Website: waits while the request is out; the Hub's answer (`quellen.ohne_website`) makes it done or "ohne
+  Website-Daten", never a tick without a website result.
+- Claude: runs while the request is out, then "prüft Vorschläge" while the fixed check program runs once over the
+  suggestions (`qaTab.einschaetzung`), then done.
+- Running time in seconds (one tick a second updates only that text, `stelleUhr`), and from the usual duration on the
+  calm hint "dauert länger als üblich (sonst etwa n s)". Usual duration = median of the last 10 real runs (fresh request
+  with a valid answer, `kiEinschaetzungDauern` in `chrome.storage.local`), shown only from 3 runs on (`ueblicheDauer`).
+- Placeholder rows in the shape of the result (sources, summary, findings), static.
+- A stored answer (container unchanged): no loading state at all (state `still` while the store is read), "Stand: date,
+  time" and "Neu bewerten" (asks past the store, `holeEinschaetzung(..., { neu: true })`).
+- Failure: one line what happened plus "Erneut versuchen" (not for "too large"). Time limit `KI_ZEITLIMIT_MS` = 145 s in
+  `src/llm/aufbau.ts`, derived from the Hub (model 120 s, nginx and service 150 s): grund "Zeit ueberschritten". nginx's
+  "Dienst nicht erreichbar" is "Tracking Hub nicht erreichbar".
+- Motion: only the arc of the running station turns; `prefers-reduced-motion` stops it. Every station has its word.
+- Tests in `tests/ki-einschaetzung.test.mjs`, counter-checks `ki-lade-*`.
+
 ## Working together with the Tracking Hub: four fixed sentences
 
 *Proposal. Approved by Daniel on 2026-12-01 for the task "Verzahnung umsetzen". They hold for every tool that shows a

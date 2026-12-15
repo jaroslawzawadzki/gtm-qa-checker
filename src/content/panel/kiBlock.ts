@@ -6,7 +6,8 @@
 import { defineMessages, formatDateTime } from '../../i18n';
 import { BEREICHE, type Bereich, type KiBefund, type KiVorschlag, type KiWert } from '../../hub/ki-einschaetzung.mjs';
 import { SCHREIBTEIL } from '../../shared/fassung';
-import type { KeinGrund, KiZustand, Quellen } from '../kiEinschaetzung';
+import { erneutSinnvoll, stationen, type KeinGrund, type KiZustand, type Quellen, type Station, type Stationen } from '../kiEinschaetzung';
+import { KI_ZEITLIMIT_MS } from '../../llm/aufbau';
 import type { Grund, Pruefung } from '../kiPruefung';
 import { betroffenKurz, type BetroffenerTag } from '../kiUmsetzen';
 import { h } from './dom';
@@ -15,14 +16,32 @@ import { hakenAus } from '../vorschlagKarte';
 const tki = defineMessages({
   en: {
     titel: 'Assessment by Claude',
-    laedt: 'Claude is reading the container structure...',
+    schritte: 'Steps of the assessment',
+    st_container: 'Container',
+    st_website: 'Website',
+    st_claude: 'Claude',
+    s_wartet: 'waiting',
+    s_laeuft: 'running',
+    s_prueft: 'checking suggestions',
+    s_fertig: 'done',
+    s_ohne: 'without website data',
+    lauf_anfrage: 'Claude is assessing the structure.',
+    lauf_pruefen: 'Suggestions are being checked.',
+    sek: '{s} s',
+    laenger: 'Taking longer than usual (usually about {s} s).',
+    standGespeichert: 'As of {when}. Container unchanged, from storage.',
+    standNeu: 'As of {when}. Assessed in {s} s.',
+    standNeuOhneDauer: 'As of {when}. Newly assessed.',
+    neuBewerten: 'Assess again',
+    erneut: 'Try again',
     ki_aus: 'AI is switched off in the Tracking Hub: no assessment.',
     nicht_gekoppelt: 'Not linked with the Tracking Hub: no assessment.',
     limit: 'Daily AI limit reached: no assessment today.',
     zu_gross: 'Too large: the container structure exceeds the limit of the Tracking Hub. Nothing was sent.',
     verworfen: 'Answer discarded ({why}).',
     anbieter: 'The AI provider returned an error ({why}). Try again later.',
-    keine_verbindung: 'No connection to the Tracking Hub: no assessment.',
+    keine_verbindung: 'Tracking Hub not reachable: no assessment.',
+    zeit: 'Time exceeded: no answer from Claude after {s} s.',
     kein_container: 'No assessment: the public id of the container is not known yet.',
     anfrage: 'The Tracking Hub did not accept the request: no assessment.',
     sonst: 'No assessment ({why}).',
@@ -36,8 +55,6 @@ const tki = defineMessages({
     lauf: 'run of {when}',
     ohneWebsite: 'without website data',
     aelter: 'The website data is older than the last change of the container: it counts only as a hint.',
-    gespeichert: 'Stored, from {when} (container unchanged, no new request).',
-    neu: 'New, from {when}.',
     gekuerzt: 'Shortened: {n} paused tags were not sent.',
     widersprueche: 'Contradictions ({n})',
     sagtContainer: 'Container',
@@ -119,14 +136,32 @@ const tki = defineMessages({
   },
   de: {
     titel: 'Einschätzung von Claude',
-    laedt: 'Claude liest den Aufbau des Containers...',
+    schritte: 'Schritte der Einschätzung',
+    st_container: 'Container',
+    st_website: 'Website',
+    st_claude: 'Claude',
+    s_wartet: 'wartet',
+    s_laeuft: 'läuft',
+    s_prueft: 'prüft Vorschläge',
+    s_fertig: 'fertig',
+    s_ohne: 'ohne Website-Daten',
+    lauf_anfrage: 'Claude bewertet den Aufbau.',
+    lauf_pruefen: 'Vorschläge werden geprüft.',
+    sek: '{s} s',
+    laenger: 'Dauert länger als üblich (sonst etwa {s} s).',
+    standGespeichert: 'Stand: {when}. Container unverändert, aus dem Speicher.',
+    standNeu: 'Stand: {when}. Neu bewertet in {s} s.',
+    standNeuOhneDauer: 'Stand: {when}. Neu bewertet.',
+    neuBewerten: 'Neu bewerten',
+    erneut: 'Erneut versuchen',
     ki_aus: 'KI ist im Tracking Hub aus: keine Einschätzung.',
     nicht_gekoppelt: 'Nicht mit dem Tracking Hub gekoppelt: keine Einschätzung.',
     limit: 'KI-Tageslimit erreicht: heute keine Einschätzung.',
     zu_gross: 'Zu groß: der Aufbau des Containers liegt über der Grenze des Tracking Hubs. Es wurde nichts gesendet.',
     verworfen: 'Antwort verworfen ({why}).',
     anbieter: 'Der KI-Anbieter meldet einen Fehler ({why}). Später noch einmal versuchen.',
-    keine_verbindung: 'Keine Verbindung zum Tracking Hub: keine Einschätzung.',
+    keine_verbindung: 'Tracking Hub nicht erreichbar: keine Einschätzung.',
+    zeit: 'Zeit überschritten: keine Antwort von Claude nach {s} s.',
     kein_container: 'Keine Einschätzung: die öffentliche Kennung des Containers ist noch nicht bekannt.',
     anfrage: 'Der Tracking Hub hat die Anfrage nicht angenommen: keine Einschätzung.',
     sonst: 'Keine Einschätzung ({why}).',
@@ -140,8 +175,6 @@ const tki = defineMessages({
     lauf: 'Lauf vom {when}',
     ohneWebsite: 'ohne Website-Daten',
     aelter: 'Die Website-Daten sind älter als die letzte Änderung am Container: sie zählen nur als Hinweis.',
-    gespeichert: 'Gespeichert, vom {when} (Container unverändert, keine neue Anfrage).',
-    neu: 'Neu, vom {when}.',
     gekuerzt: 'Gekürzt: {n} pausierte Tags nicht mitgeschickt.',
     widersprueche: 'Widersprüche ({n})',
     sagtContainer: 'Container',
@@ -223,14 +256,32 @@ const tki = defineMessages({
   },
   pl: {
     titel: 'Ocena Claude',
-    laedt: 'Claude czyta strukturę kontenera...',
+    schritte: 'Etapy oceny',
+    st_container: 'Kontener',
+    st_website: 'Strona',
+    st_claude: 'Claude',
+    s_wartet: 'czeka',
+    s_laeuft: 'trwa',
+    s_prueft: 'sprawdza propozycje',
+    s_fertig: 'gotowe',
+    s_ohne: 'bez danych ze strony',
+    lauf_anfrage: 'Claude ocenia strukturę.',
+    lauf_pruefen: 'Propozycje są sprawdzane.',
+    sek: '{s} s',
+    laenger: 'Trwa dłużej niż zwykle (zwykle około {s} s).',
+    standGespeichert: 'Stan: {when}. Kontener bez zmian, z pamięci.',
+    standNeu: 'Stan: {when}. Oceniono w {s} s.',
+    standNeuOhneDauer: 'Stan: {when}. Nowa ocena.',
+    neuBewerten: 'Oceń ponownie',
+    erneut: 'Spróbuj ponownie',
     ki_aus: 'AI jest wyłączone w Tracking Hub: brak oceny.',
     nicht_gekoppelt: 'Brak połączenia z Tracking Hub: brak oceny.',
     limit: 'Dzienny limit AI wyczerpany: dziś brak oceny.',
     zu_gross: 'Za duże: struktura kontenera przekracza limit Tracking Hub. Nic nie wysłano.',
     verworfen: 'Odpowiedź odrzucona ({why}).',
     anbieter: 'Dostawca AI zgłasza błąd ({why}). Spróbuj później.',
-    keine_verbindung: 'Brak połączenia z Tracking Hub: brak oceny.',
+    keine_verbindung: 'Tracking Hub nieosiągalny: brak oceny.',
+    zeit: 'Przekroczono czas: brak odpowiedzi Claude po {s} s.',
     kein_container: 'Brak oceny: publiczny identyfikator kontenera nie jest jeszcze znany.',
     anfrage: 'Tracking Hub nie przyjął zapytania: brak oceny.',
     sonst: 'Brak oceny ({why}).',
@@ -244,8 +295,6 @@ const tki = defineMessages({
     lauf: 'przebieg z {when}',
     ohneWebsite: 'bez danych ze strony',
     aelter: 'Dane ze strony są starsze niż ostatnia zmiana w kontenerze: liczą się tylko jako wskazówka.',
-    gespeichert: 'Zapisane, z {when} (kontener bez zmian, bez nowego zapytania).',
-    neu: 'Nowe, z {when}.',
     gekuerzt: 'Skrócono: nie wysłano {n} wstrzymanych tagów.',
     widersprueche: 'Sprzeczności ({n})',
     sagtContainer: 'Kontener',
@@ -364,6 +413,12 @@ export interface KiBlockDaten {
   neuZeichnen: () => void;
   /** "Ausgewählte umsetzen" for the suggestions of Claude. */
   umsetzen: KiUmsetzenDaten;
+  /** Now (ms), for the running time of a loading state. */
+  jetzt: number;
+  /** "Try again" (neu false) or "assess again" (neu true: past the stored answer). */
+  erneut: (neu: boolean) => void;
+  /** While suggestions are being written, no new assessment. */
+  erneutGesperrt: boolean;
 }
 
 export interface KiUmsetzenDaten {
@@ -558,23 +613,154 @@ function umsetzFuss(e: { vorschlaege: KiVorschlag[] }, d: KiBlockDaten): Node[] 
 /** "{ok} of {n} created in the workspace." in the language of the panel. */
 export const kiBilanzText = (ok: number, n: number): string => tki('bilanz', { ok, n });
 
-const zustandText = (grund: KeinGrund, detail: string | undefined): string => tki(grund, { why: detail ?? '?' });
+const zustandText = (grund: KeinGrund, detail: string | undefined): string => tki(grund, { why: detail ?? '?', s: Math.round(KI_ZEITLIMIT_MS / 1000) });
+
+// --- loading state (Daniel 15.12.2026) -------------------------------------------------------------------------
+// Three stations, each with a drawn mark AND its word (colour never alone). Only the running station moves; with
+// "reduce motion" its arc stands still (styles.ts). The skeleton has the shape of the result and does not move.
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svg(tag: string, attrs: Record<string, string>, ...kinder: SVGElement[]): SVGElement {
+  const el = document.createElementNS(SVG_NS, tag) as SVGElement;
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  el.append(...kinder);
+  return el;
+}
+
+/** The mark of a station (16 px, drawn, aria-hidden: the word next to it carries the meaning). */
+function marke(art: Station | 'fehler' | 'info'): SVGElement {
+  const kreis = (cls: string) => svg('circle', { cx: '8', cy: '8', r: '6.25', class: cls });
+  const teile: SVGElement[] =
+    art === 'fertig'
+      ? [svg('circle', { cx: '8', cy: '8', r: '7', class: 'mk-voll' }), svg('path', { d: 'M4.9 8.15l2.05 2.05 4.2-4.35', class: 'mk-haken' })]
+      : art === 'laeuft' || art === 'prueft'
+        ? [kreis('mk-spur'), svg('circle', { cx: '8', cy: '8', r: '6.25', class: 'mk-bogen', pathLength: '100' })]
+        : art === 'ohne' || art === 'info'
+          ? [kreis('mk-ring'), svg('path', { d: 'M5.25 8h5.5', class: 'mk-strich' })]
+          : art === 'fehler'
+            ? [kreis('mk-fehler'), svg('path', { d: 'M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2', class: 'mk-kreuz' })]
+            : [kreis('mk-ring')];
+  return svg('svg', { viewBox: '0 0 16 16', width: '16', height: '16', class: `ki-marke mk-${art}`, 'aria-hidden': 'true', focusable: 'false' }, ...teile);
+}
+
+function stationenListe(s: Stationen): HTMLElement {
+  const eine = (name: 'st_container' | 'st_website' | 'st_claude', st: Station) =>
+    h(
+      'li',
+      { class: `ki-st ki-st--${st}` },
+      marke(st),
+      h('span', { class: 'ki-st-name' }, tki(name)),
+      h('span', { class: 'ki-st-zustand' }, tki(`s_${st}` as const)),
+    );
+  return h('ol', { class: 'ki-stationen', 'aria-label': tki('schritte') }, eine('st_container', s.container), eine('st_website', s.website), eine('st_claude', s.claude));
+}
+
+const sekunden = (ms: number): number => Math.max(0, Math.floor(ms / 1000));
+
+/**
+ * Keeps the running time of a loading state current without drawing the block again (focus, ticks and scroll stay):
+ * the seconds, and from the usual duration on the calm hint. Called once a second by the QA tab.
+ */
+export function stelleUhr(wurzel: ParentNode, z: KiZustand, jetzt: number): void {
+  if (z.art !== 'laedt') return;
+  const sek = wurzel.querySelector('.ki-sek');
+  if (sek) sek.textContent = tki('sek', { s: sekunden(jetzt - z.seit) });
+  const lang = wurzel.querySelector<HTMLElement>('.ki-laenger');
+  if (lang) lang.hidden = z.ueblich === null || jetzt - z.seit <= z.ueblich;
+}
+
+/**
+ * Placeholder rows in the shape of the result, top to bottom: the two source lines and the "as of" line, the summary,
+ * the heading of the findings with one area, three findings. Static: only the running station moves.
+ */
+function skelett(): HTMLElement {
+  const balken = (breite: number) => h('span', { class: 'sk-balken', style: `width:${breite}%` });
+  const befundZeile = (breite: number) => h('div', { class: 'sk-befund' }, h('span', { class: 'sk-punkt' }), balken(breite), h('span', { class: 'sk-pille' }));
+  return h(
+    'div',
+    { class: 'ki-skelett', 'aria-hidden': 'true' },
+    h('div', { class: 'sk-quellen' }, balken(82), balken(64), balken(48)),
+    h('div', { class: 'sk-text' }, balken(100), balken(94), balken(58)),
+    h('div', { class: 'sk-kopf' }, balken(24), balken(16)),
+    befundZeile(70),
+    befundZeile(52),
+    befundZeile(78),
+  );
+}
+
+function ladeAnsicht(z: Extract<KiZustand, { art: 'laedt' }>, d: KiBlockDaten, titel: HTMLElement): HTMLElement {
+  const s = stationen(z)!;
+  const ueblich = z.ueblich;
+  const lang = h('p', { class: 'ki-laenger' }, ueblich !== null ? tki('laenger', { s: Math.max(1, Math.round(ueblich / 1000)) }) : '');
+  lang.hidden = ueblich === null || d.jetzt - z.seit <= ueblich;
+  return h(
+    'section',
+    { class: 'ki ki--laedt', 'aria-busy': 'true' },
+    titel,
+    stationenListe(s),
+    h(
+      'p',
+      { class: 'ki-lauf' },
+      // Only the sentence is a live region: the seconds next to it change every second and would be read out each time.
+      h('span', { role: 'status' }, tki(z.schritt === 'anfrage' ? 'lauf_anfrage' : 'lauf_pruefen')),
+      h('span', { class: 'ki-sek' }, tki('sek', { s: sekunden(d.jetzt - z.seit) })),
+    ),
+    lang,
+    skelett(),
+  );
+}
+
+/** No assessment: what happened, in one line, and "try again" where that can help. */
+function keinAnsicht(z: Extract<KiZustand, { art: 'kein' }>, d: KiBlockDaten, titel: HTMLElement): HTMLElement {
+  const stoerung = z.grund !== 'ki_aus' && z.grund !== 'zu_gross' && z.grund !== 'kein_container';
+  return h(
+    'section',
+    { class: 'ki' },
+    titel,
+    h(
+      'div',
+      { class: `ki-fehler${stoerung ? ' ki-fehler--stoerung' : ''}` },
+      marke(stoerung ? 'fehler' : 'info'),
+      h('p', { class: 'ki-fehler-text', role: 'status' }, zustandText(z.grund, z.detail)),
+      erneutSinnvoll(z.grund) ? h('button', { class: 'btn small ki-erneut', type: 'button', disabled: d.erneutGesperrt, onClick: () => d.erneut(false) }, tki('erneut')) : null,
+    ),
+  );
+}
+
+/** "As of" line of a result: stored (with "assess again") or fresh (with its duration). */
+function standZeile(z: Extract<KiZustand, { art: 'ergebnis' }>, d: KiBlockDaten): HTMLElement {
+  const when = formatDateTime(z.zeit);
+  const text = z.gespeichert
+    ? tki('standGespeichert', { when })
+    : z.dauer !== null
+      ? tki('standNeu', { when, s: Math.max(1, Math.round(z.dauer / 1000)) })
+      : tki('standNeuOhneDauer', { when });
+  return h(
+    'div',
+    { class: 'ki-stand' },
+    h('p', { class: 'ki-zustand small muted' }, text, z.gekuerzt > 0 ? ` ${tki('gekuerzt', { n: z.gekuerzt })}` : ''),
+    z.gespeichert ? h('button', { class: 'btn small ki-neu', type: 'button', disabled: d.erneutGesperrt, onClick: () => d.erneut(true) }, tki('neuBewerten')) : null,
+  );
+}
 
 /** The block. Every state has its line: loading, off, not linked, limit, too large, discarded, provider error. */
 export function kiBlock(d: KiBlockDaten): HTMLElement {
   const z = d.zustand;
   const titel = h('h3', { class: 'ki-titel' }, tki('titel'));
-  if (z.art === 'laedt') return h('section', { class: 'ki' }, titel, h('p', { class: 'ki-zustand small muted', role: 'status' }, tki('laedt')));
-  if (z.art === 'kein') return h('section', { class: 'ki' }, titel, h('p', { class: 'ki-zustand small muted', role: 'status' }, zustandText(z.grund, z.detail)));
+  // Looking at the store (milliseconds): nothing yet, so a stored answer comes without a loading state.
+  if (z.art === 'still') return h('section', { class: 'ki', hidden: true });
+  if (z.art === 'laedt') return ladeAnsicht(z, d, titel);
+  if (z.art === 'kein') return keinAnsicht(z, d, titel);
   const e = z.antwort.einschaetzung;
-  const zeit = formatDateTime(z.zeit);
   const nachBereich = BEREICHE.map((b) => [b, e.befunde.filter((x) => x.bereich === b)] as [Bereich, KiBefund[]]).filter(([, liste]) => liste.length);
+  const s = stationen(z);
   return h(
     'section',
     { class: 'ki' },
     titel,
+    s ? stationenListe(s) : null,
     quellenZeilen(z.antwort.quellen),
-    h('p', { class: 'ki-zustand small muted' }, z.gespeichert ? tki('gespeichert', { when: zeit }) : tki('neu', { when: zeit }), z.gekuerzt > 0 ? ` ${tki('gekuerzt', { n: z.gekuerzt })}` : ''),
+    standZeile(z, d),
     h('p', { class: 'ki-text' }, e.zusammenfassung),
     e.widersprueche.length
       ? h(

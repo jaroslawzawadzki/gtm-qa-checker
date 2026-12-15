@@ -12,7 +12,7 @@
 import { defineMessages } from '../i18n';
 import { bereinigeStreng } from '../hub/ki-bereinigung.mjs';
 import { bereinigeAufbau } from '../hub/ki-einschaetzung.mjs';
-import { koerper, MAX_BYTES } from './aufbau';
+import { KI_ZEITLIMIT_MS, koerper, MAX_BYTES } from './aufbau';
 
 const t = defineMessages({
   en: {
@@ -72,7 +72,8 @@ export type EinschaetzungAntwort = { ok: true; text: string } | { ok: false; gru
  * cleaned structure (src/llm/aufbau.ts); it is cleaned here once more with the Hub's allowlist, so nothing leaves the
  * service worker that did not pass it. Not linked, not a valid structure or too large: no request.
  */
-export async function einschaetzung(hub: HubAi | null, inhalt: string, doFetch: typeof fetch = fetch): Promise<EinschaetzungAntwort> {
+/** Ends the wait after KI_ZEITLIMIT_MS (src/llm/aufbau.ts, derived from the Hub's limits): grund "Zeit ueberschritten". */
+export async function einschaetzung(hub: HubAi | null, inhalt: string, doFetch: typeof fetch = fetch, zeitlimitMs = KI_ZEITLIMIT_MS): Promise<EinschaetzungAntwort> {
   if (!hub) return { ok: false, grund: 'nicht gekoppelt' };
   const sauber = bereinigeAufbau(inhalt);
   if (!sauber) return { ok: false, grund: 'Anfrage ungueltig' };
@@ -81,17 +82,25 @@ export async function einschaetzung(hub: HubAi | null, inhalt: string, doFetch: 
   // Own name for the password: the header line of complete() below stays unique in this file (its counter-check
   // ki-kennwort replaces that line, and hit this one instead while both read the same).
   const kennwort = hub.password;
+  const abbruch = new AbortController();
+  const uhr = setTimeout(() => abbruch.abort(), zeitlimitMs);
   let res: Response;
+  let antwort: { leer?: boolean; text?: unknown; grund?: unknown } | null;
   try {
     res = await doFetch(`${hub.url.replace(/\/+$/, '')}/ki/v1/einschaetzung`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${kennwort}` },
       body,
+      signal: abbruch.signal,
     });
+    antwort = (await res.json().catch(() => null)) as typeof antwort;
   } catch {
-    return { ok: false, grund: 'keine Verbindung' };
+    return { ok: false, grund: abbruch.signal.aborted ? 'Zeit ueberschritten' : 'keine Verbindung' };
+  } finally {
+    clearTimeout(uhr);
   }
-  const antwort = (await res.json().catch(() => null)) as { leer?: boolean; text?: unknown; grund?: unknown } | null;
+  // The body read above swallows its own error: an abort while reading it is still "time exceeded".
+  if (abbruch.signal.aborted) return { ok: false, grund: 'Zeit ueberschritten' };
   if (res.status === 403) return { ok: false, grund: 'KI ist aus' };
   if (res.status === 401) return { ok: false, grund: 'nicht gekoppelt' };
   if (res.status === 429) return { ok: false, grund: 'Limit erreicht' };

@@ -79,6 +79,16 @@ export const MUTATIONEN = {
   'ki-einsch-ohne-pruefung': { file: 'src/content/kiEinschaetzung.ts', from: 'const p = pruefeEinschaetzung(j.einschaetzung, { mitWebsite: !quellen.ohne_website });', to: 'const p = { ok: true, wert: j.einschaetzung, grund: "" };', test: EINSCH_TEST },
   'ki-einsch-immer-mit-website': { file: 'src/content/kiEinschaetzung.ts', from: '{ mitWebsite: !quellen.ohne_website }', to: '{ mitWebsite: true }', test: EINSCH_TEST },
   'ki-einsch-ohne-kopplung': { file: 'src/content/kiEinschaetzung.ts', from: "if (!(await u.gekoppelt())) return { art: 'kein', grund: 'nicht_gekoppelt' };", to: '', test: EINSCH_TEST },
+  // Loading state (Daniel 15.12.2026): a station that pretends, a usual duration that is guessed, a stored answer that
+  // counts as a run, "assess again" that does not ask, a time limit that is missing or says "no connection".
+  'ki-lade-website-geraten': { file: 'src/content/kiEinschaetzung.ts', from: "return { container: 'fertig', website: 'wartet', claude: 'laeuft' };", to: "return { container: 'fertig', website: 'fertig', claude: 'laeuft' };", test: EINSCH_TEST },
+  'ki-lade-ohne-website-als-haken': { file: 'src/content/kiEinschaetzung.ts', from: "website: z.antwort.quellen.ohne_website ? 'ohne' : 'fertig'", to: "website: 'fertig'", test: EINSCH_TEST },
+  'ki-lade-ueblich-geraten': { file: 'src/content/kiEinschaetzung.ts', from: 'if (l.length < DAUER_MIN) return null;', to: 'if (!l.length) return null;', test: EINSCH_TEST },
+  'ki-lade-dauer-bei-fehler': { file: 'src/content/kiEinschaetzung.ts', from: "if (!r || r.ok !== true) return { art: 'kein', ...grundAus(", to: "if (!r || r.ok !== true) return await u.schreibe(DAUER_SCHLUESSEL, [1]), { art: 'kein', ...grundAus(", test: EINSCH_TEST },
+  'ki-lade-neu-aus-speicher': { file: 'src/content/kiEinschaetzung.ts', from: 'const alt = opt.neu ? null : await u.lies(schluessel)', to: 'const alt = await u.lies(schluessel)', test: EINSCH_TEST },
+  'ki-lade-anfrage-bei-speicher': { file: 'src/content/kiEinschaetzung.ts', from: 'const fingerabdruck = await abdruck(bau.aufbau);', to: 'const fingerabdruck = await abdruck(bau.aufbau); opt.beiAnfrage?.(0);', test: EINSCH_TEST },
+  'ki-lade-ohne-zeitlimit': { file: KI, from: 'signal: abbruch.signal,', to: '', test: EINSCH_TEST },
+  'ki-lade-zeit-als-verbindung': { file: KI, from: "grund: abbruch.signal.aborted ? 'Zeit ueberschritten' : 'keine Verbindung'", to: "grund: 'keine Verbindung'", test: EINSCH_TEST },
   'ki-einsch-anfrage-roh': { file: KI, from: 'const body = koerper(sauber.container, JSON.stringify(sauber));', to: 'const body = koerper(sauber.container, inhalt);', test: EINSCH_TEST },
   'ki-einsch-kennwort': { file: KI, from: 'Authorization: `Bearer ${kennwort}`', to: 'Authorization: `Bearer`', test: EINSCH_TEST },
   'ki-einsch-anfrage-ohne-hub': { file: KI, from: "if (!hub) return { ok: false, grund: 'nicht gekoppelt' };", to: "if (!hub) hub = { url: 'https://hub.example.invalid', password: '' };", test: EINSCH_TEST },
@@ -159,7 +169,8 @@ export const MUTATIONEN = {
   'ki-schreiben-trigger-liste-ungeprueft': kiS("    if (jetzt.length !== gezeigt.length || jetzt.some((id, i) => id !== gezeigt[i])) return ende('fehler', 'betroffene_tags_geaendert', 'betroffene_tags_geaendert');\n"),
   'ki-schreiben-trigger-nur-erste-seite': kiS('    seite = weiter;\n', '    return [...ids].sort();\n'),
   'ki-schreiben-trigger-ohne-liste': kiS("  if (v.element_art === 'trigger' && !betroffenForm(a.betroffen)) return 'betroffene_tags_fehlen';\n"),
-  'ki-schreiben-trigger-ohne-tags-im-protokoll': kiS('...(betroffen ? { betroffene_tags: betroffen } : {})', ''),
+  // Since the limit of 100 tags (bba2d09) the list is put into the element by kiElementFuerHub: the fault hands it none.
+  'ki-schreiben-trigger-ohne-tags-im-protokoll': kiS("typ: a.element.typ, name: a.element.name ?? '' }, betroffen)!;", "typ: a.element.typ, name: a.element.name ?? '' }, null)!;"),
   'ki-schreiben-trigger-feldform': kiF('  if (!istObj(tr) || kiTriggerFeldFehler(feld, neu) !== null || istCodeFeld(feld)) return null;', '  if (!istObj(tr) || istCodeFeld(feld)) return null;'),
   'ki-schreiben-trigger-oberste-fremd': kiF('  if (Object.prototype.hasOwnProperty.call(tr, feld) && !TRIGGER_OBERSTE.includes(feld)) return null;\n'),
   'ki-schreiben-trigger-zweimal': kiF('if (treffer.length + (oben ? 1 : 0) !== 1) return null;', 'if (treffer.length + (oben ? 1 : 0) < 1) return null;'),
