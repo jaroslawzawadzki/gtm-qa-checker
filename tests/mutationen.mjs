@@ -45,6 +45,7 @@ const KARTEN_BLOCK = 'src/content/panel/kartenBlock.ts';
 const anzeige = (file, from, to = '') => ({ file, from, to, test: 'tests/feld-anzeige.test.mjs' });
 
 export const MUTATIONEN = {
+  'preview-leak': { file: 'src/preview/beleg.ts', from: 'keys: fields.filter(field => names.includes(field))', to: 'keys: names', test: 'tests/preview-beleg.test.mjs' },
   // Check program before any tick on a suggestion of Claude (2026-12-14): one counter-check per rule
   'ki-haken-arbeitsbereich': haken("if (!k.arbeitsbereich) aus.add('kein_arbeitsbereich');"),
   'ki-haken-element': haken("if (!el) aus.add('element_fehlt');"),
@@ -407,7 +408,6 @@ export const MUTATIONEN = {
   'version-kopf-ki': { file: KI, from: 'Bearer ${hub.password}`, ...versionKopf() }', to: 'Bearer ${hub.password}` }', test: 'tests/hub-version.test.mjs' },
   'version-kopf-form': { file: 'src/shared/erweiterungVersion.ts', from: "typeof v === 'string' && FORM.test(v) ? v : null", to: "typeof v === 'string' && v ? v : null", test: 'tests/hub-version.test.mjs' },
   // 0.9.3, Tag Assistant: the preview check must not get in the way (decision Daniel 15.12.2026).
-  'preview-leak': { file: 'src/preview/beleg.ts', from: 'keys: fields.filter(field => names.includes(field))', to: 'keys: names', test: 'tests/preview-beleg.test.mjs' },
   'preview-standard-auto': { file: PLAN, from: "LIVE_AUDIT_STANDARD: LiveAuditStufe = 'knopf'", to: "LIVE_AUDIT_STANDARD: LiveAuditStufe = 'auto'", test: PLAN_TEST },
   'preview-standard-einstellung': { file: 'src/shared/storage.ts', from: '  previewAudit: LIVE_AUDIT_STANDARD,', to: "  previewAudit: 'auto',", test: PLAN_TEST },
   'preview-migration': { file: 'src/shared/storage.ts', from: '    previewAudit: liveAuditStufe(stored.previewAudit),', to: '', test: PLAN_TEST },
