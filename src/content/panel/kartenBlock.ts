@@ -12,6 +12,8 @@ import { altText as regelAltText, neuText as regelNeuText } from '../vorschlagKa
 import { feldAnzeige } from '../feldAnzeige';
 import { betroffenText, kiWertAnzeige, tagNamen } from './kiBlock';
 import { h } from './dom';
+import { ticketText, type TicketQuelle } from './ticket';
+import { copyNow } from './compact';
 
 const tc = defineMessages({
   en: {
@@ -22,6 +24,7 @@ const tc = defineMessages({
     zuruecknehmen: 'Undo',
     gesperrt: 'Cannot be accepted: {why}.',
     vonHand: 'By hand:',
+    ticket: 'Copy as ticket (German)', tickets: 'Copy all manual tasks (German)', kopiert: 'Ticket copied', kopierfehler: 'Copy failed',
     zustaendig_kunde: 'client',
     zustaendig_agentur: 'agency',
     zustaendig_wir: 'us',
@@ -94,6 +97,7 @@ const tc = defineMessages({
     zuruecknehmen: 'Zurücknehmen',
     gesperrt: 'Nicht annehmbar: {why}.',
     vonHand: 'Von Hand:',
+    ticket: 'Als Ticket kopieren', tickets: 'Alle Handaufgaben als Ticket kopieren', kopiert: 'Ticket kopiert', kopierfehler: 'Kopieren fehlgeschlagen',
     zustaendig_kunde: 'Kunde',
     zustaendig_agentur: 'Agentur',
     zustaendig_wir: 'wir',
@@ -166,6 +170,7 @@ const tc = defineMessages({
     zuruecknehmen: 'Cofnij',
     gesperrt: 'Nie można zaakceptować: {why}.',
     vonHand: 'Ręcznie:',
+    ticket: 'Kopiuj jako zgłoszenie po niemiecku', tickets: 'Kopiuj wszystkie zadania ręczne po niemiecku', kopiert: 'Skopiowano', kopierfehler: 'Nie udało się skopiować',
     zustaendig_kunde: 'klient',
     zustaendig_agentur: 'agencja',
     zustaendig_wir: 'my',
@@ -238,6 +243,7 @@ export const kartenBilanzText = (ok: number, n: number): string => tc('bilanz', 
 
 /** What the QA tab hands the cards. */
 export interface KartenDaten {
+  ticket?: TicketQuelle;
   kern: Karte[];
   rest: Karte[];
   wahl: KartenWahl;
@@ -348,6 +354,17 @@ function vorschlagZeile(v: KiVorschlag, k: KarteClaude, d: KartenDaten): HTMLEle
   return h('div', { class: 'kk-vorschlag' }, h('div', { class: 'kk-kurz' }, d.zeige(v.kurz)), h('ol', { class: 'kk-schritte' }, ...v.schritte.map((s, i) => schrittZeile(s, i, k, d, false))));
 }
 
+export function ticketKnopf(q?: TicketQuelle, einzeln?: string): HTMLElement | null {
+  if (!q?.antwort.von_hand.length) return null;
+  const status = h('span', { role: 'status', class: 'small' });
+  const button = h('button', { type: 'button', class: 'btn small', onClick: () => {
+    const text = ticketText(q, einzeln);
+    if (!text) { status.textContent = tc('kopierfehler'); return; }
+    void copyNow(text, navigator.clipboard, () => false).then(ok => { status.textContent = tc(ok ? 'kopiert' : 'kopierfehler'); });
+  } }, tc(einzeln ? 'ticket' : 'tickets'));
+  return h('div', { class: 'kk-knoepfe' }, button, status);
+}
+
 function zeile2(k: Karte, d: KartenDaten): HTMLElement {
   if (k.quelle === 'regel') {
     const r = k.regel;
@@ -362,6 +379,7 @@ function zeile2(k: Karte, d: KartenDaten): HTMLElement {
     h('span', { class: 'kk-hand-label' }, tc('vonHand')),
     ' ',
     d.zeige(x.was),
+    ticketKnopf(d.ticket, x.kennung),
     h('span', { class: 'kk-wer' }, ` ${tc('wer', { wer: tc(`zustaendig_${x.zustaendig}` as const) })}`),
   );
 }
@@ -523,6 +541,7 @@ export function kartenListe(d: KartenDaten): HTMLElement {
   return h(
     'div',
     { class: 'kk-block' },
+    ticketKnopf(d.ticket),
     kern.length ? h('ol', { class: 'kk-liste' }, ...kern.map((k) => karte(k, d))) : h('p', { class: 'small muted kk-leer' }, tc('keineKarten')),
     rest.length ? h('details', { class: 'kk-rest' }, h('summary', {}, tc('restTitel', { n: rest.length })), h('ol', { class: 'kk-liste' }, ...rest.map((k) => karte(k, d)))) : null,
   );

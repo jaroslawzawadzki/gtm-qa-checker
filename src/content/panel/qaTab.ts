@@ -471,6 +471,9 @@ export class QaTab {
       return sperren.get(k.id)!;
     };
     const d: KartenDaten = {
+      ticket: ki?.zustand.art === 'ergebnis' && ki.bau.status === 'ok' && ki.bau.aufbau.container === this.ctl.store.context.publicId
+        ? { id: ki.bau.aufbau.container, sprache: ki.bau.aufbau.sprache, quellen: ki.zustand.antwort.quellen, antwort: ki.zustand.antwort.einschaetzung }
+        : undefined,
       kern,
       rest,
       wahl: this.wahl,

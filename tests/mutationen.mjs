@@ -45,6 +45,8 @@ const KARTEN_BLOCK = 'src/content/panel/kartenBlock.ts';
 const anzeige = (file, from, to = '') => ({ file, from, to, test: 'tests/feld-anzeige.test.mjs' });
 
 export const MUTATIONEN = {
+  'ticket-werte': { file: 'src/content/panel/ticket.ts', from: 'schritte.map(sicher)', to: 'schritte', test: 'tests/ticket.test.mjs' },
+  'ticket-einzeln': { file: 'src/content/panel/ticket.ts', from: 'einzeln !== h.kennung', to: 'false', test: 'tests/ticket.test.mjs' },
   'preview-leak': { file: 'src/preview/beleg.ts', from: 'keys: fields.filter(field => names.includes(field))', to: 'keys: names', test: 'tests/preview-beleg.test.mjs' },
   // Check program before any tick on a suggestion of Claude (2026-12-14): one counter-check per rule
   'ki-haken-arbeitsbereich': haken("if (!k.arbeitsbereich) aus.add('kein_arbeitsbereich');"),
