@@ -2,6 +2,7 @@
 // After every QA run in GTM a compact per-element summary is stored under the container's public id
 // (GTM-XXXX); the Preview script reads it to colour tag tiles. Only names, counts and finding titles –
 // no parameter values.
+import { localStore } from './extensionContext';
 import type { LintResult } from '../qa/linter';
 import type { Severity } from '../qa/rules';
 
@@ -47,19 +48,19 @@ export function toPreviewQa(publicId: string, lint: LintResult, hideNaming: bool
 }
 
 export async function savePreviewQa(qa: PreviewQa): Promise<void> {
-  await chrome.storage.local.set({ [KEY_PREFIX + qa.publicId]: qa });
+  await localStore.set({ [KEY_PREFIX + qa.publicId]: qa });
   // Keep only the most recent containers.
-  const all = await chrome.storage.local.get(null);
+  const all = await localStore.get(null);
   const entries = Object.entries(all)
     .filter(([k]) => k.startsWith(KEY_PREFIX))
     .sort(([, a], [, b]) => (b as PreviewQa).createdAt - (a as PreviewQa).createdAt);
   const stale = entries.slice(MAX_CONTAINERS).map(([k]) => k);
-  if (stale.length) await chrome.storage.local.remove(stale);
+  if (stale.length) await localStore.remove(stale);
 }
 
 export async function loadPreviewQa(publicId: string): Promise<PreviewQa | null> {
   const key = KEY_PREFIX + publicId;
-  return ((await chrome.storage.local.get(key))[key] as PreviewQa | undefined) ?? null;
+  return ((await localStore.get(key))[key] as PreviewQa | undefined) ?? null;
 }
 
 export function previewQaKey(publicId: string): string {

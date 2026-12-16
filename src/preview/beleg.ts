@@ -1,3 +1,4 @@
+import { localStore } from '../shared/extensionContext';
 import { datenLayerForm } from '../hub/ki-bereinigung.mjs';
 
 const events = ['add_shipping_info', 'add_payment_info', 'purchase'];
@@ -12,12 +13,12 @@ export function previewShape(event: string, raw: string) {
 export async function rememberShape(container: string | null, event: string, raw: string) {
   if (!container || !/^GTM-[A-Z0-9]{4,12}$/.test(container)) return;
   const shape = previewShape(event, raw);
-  if (shape) await chrome.storage.local.set({ ['previewShape:' + container + ':' + event]: shape });
+  if (shape) await localStore.set({ ['previewShape:' + container + ':' + event]: shape });
 }
 export async function previewShapes(container: string) {
-  if (typeof chrome === 'undefined' || !chrome.storage?.local) return [];
+  if (typeof chrome === 'undefined') return [];
   const ids = events.map(e => 'previewShape:' + container + ':' + e);
-  const entries = await chrome.storage.local.get(ids);
+  const entries = await localStore.get(ids);
   return ids.flatMap((id, i) => {
     const row = entries[id];
     if (!row || row.event !== events[i] || !Array.isArray(row.keys) || !Number.isSafeInteger(row.time)

@@ -12,6 +12,7 @@ import { countToHub } from '../shared/hubSyncInstance';
 import { applySuppressions } from '../qa/suppress';
 import { loadExceptions } from '../shared/exceptions';
 import type { CaptureVia, RuntimeMsg } from '../shared/messages';
+import { contextReady, watchContext } from '../shared/extensionContext';
 import { loadSettings, saveSettings } from '../shared/storage';
 import type { DetectedCounts } from '../shared/types';
 import { InjectedBridge } from './bridge';
@@ -155,6 +156,7 @@ const controller: Controller = {
 
 // GTM is a single-page app: keep the context in sync with the hash route.
 const syncContext = () => {
+  if (!contextReady()) return;
   const before = store.context.containerId;
   store.setContext(parseContext(location.href));
   // Results belong to the previous container – drop them so nothing is shown or re-used in the new one.
@@ -165,23 +167,27 @@ const syncContext = () => {
     lastLintRequest = null;
   }
 };
-syncContext();
-window.addEventListener('hashchange', syncContext);
-window.addEventListener('popstate', syncContext);
-setInterval(syncContext, 1500);
+if (watchContext('gtm-qa-checker-host')) {
+  syncContext();
+  window.addEventListener('hashchange', syncContext);
+  window.addEventListener('popstate', syncContext);
+  const timer = setInterval(() => {
+    if (!contextReady()) clearInterval(timer);
+    else syncContext();
+  }, 1500);
 
-// The language must be known before the first render.
-const ready = loadSettings().then((s) => setLang(s.language));
+  const ready = loadSettings().then((s) => setLang(s.language));
+  let panel: Panel | null = null;
+  async function mountPanel(toggle = false): Promise<void> {
+    await ready;
+    if (!contextReady()) return;
+    panel ??= new Panel(controller);
+    if (toggle) panel.toggle();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => void mountPanel(), { once: true });
+  else void mountPanel();
 
-let panel: Panel | null = null;
-async function mountPanel(): Promise<Panel> {
-  await ready;
-  panel ??= new Panel(controller);
-  return panel;
+  chrome.runtime.onMessage.addListener((msg: RuntimeMsg) => {
+    if (msg.type === 'panel:toggle') void mountPanel(true);
+  });
 }
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => void mountPanel(), { once: true });
-else void mountPanel();
-
-chrome.runtime.onMessage.addListener((msg: RuntimeMsg) => {
-  if (msg.type === 'panel:toggle') void mountPanel().then((p) => p.toggle());
-});

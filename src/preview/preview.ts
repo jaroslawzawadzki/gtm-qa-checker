@@ -8,6 +8,7 @@
 //  - tag tiles are coloured with dots from the container QA (GTM tab), the live checks and the AI;
 //    events on the left get a dot with their worst finding; the card lists everything to fix.
 // Read-only: it only reads what Tag Assistant renders and clicks Tag Assistant's own navigation.
+import { localStore, contextReady, watchContext } from '../shared/extensionContext';
 import { h } from '../content/panel/dom';
 import { rememberShape } from './beleg';
 import { FESTE_LISTEN } from '../hub/container-regeln.mjs';
@@ -342,7 +343,10 @@ class PreviewAuditor {
     });
     this.restoreSession();
     void this.loadSettings().then(() => Promise.all([this.loadQa(), this.loadFeedback(), this.loadAiCache()]));
-    setInterval(() => void this.auditStep(), 700);
+    const timer = setInterval(() => {
+      if (!contextReady()) clearInterval(timer);
+      else void this.auditStep();
+    }, 700);
   }
 
   private async loadSettings(): Promise<void> {
@@ -377,11 +381,11 @@ class PreviewAuditor {
   }
 
   private schedule(): void {
-    if (this.scheduled) return;
+    if (this.scheduled || !contextReady()) return;
     this.scheduled = true;
     setTimeout(() => {
       this.scheduled = false;
-      this.render();
+      if (contextReady()) this.render();
     }, 200);
   }
 
@@ -466,7 +470,7 @@ class PreviewAuditor {
     const userRow = this.selectedRow();
     const userTab = this.activeTab();
     const started = Date.now();
-    const interrupted = () => this.lastUserInput > started;
+    const interrupted = () => !contextReady() || this.lastUserInput > started;
     try {
       // Oldest first, a few per step so the user gets control back quickly.
       for (const { el, key, id } of pending.reverse().slice(0, 4)) {
@@ -570,7 +574,7 @@ class PreviewAuditor {
   }
 
   private async loadAiCache(): Promise<void> {
-    this.aiCache = ((await chrome.storage.local.get(this.cacheKey))[this.cacheKey] as Record<string, CachedAi> | undefined) ?? {};
+    this.aiCache = ((await localStore.get(this.cacheKey))[this.cacheKey] as Record<string, CachedAi> | undefined) ?? {};
   }
 
   private async storeAiCache(audits: Audit[]): Promise<void> {
@@ -579,7 +583,7 @@ class PreviewAuditor {
     }
     const entries = Object.entries(this.aiCache).sort(([, x], [, y]) => y.at - x.at).slice(0, AI_CACHE_MAX);
     this.aiCache = Object.fromEntries(entries);
-    await chrome.storage.local.set({ [this.cacheKey]: this.aiCache });
+    await localStore.set({ [this.cacheKey]: this.aiCache });
   }
 
   /** Waits until the Tags tab stops changing after selecting an event. */
@@ -1129,5 +1133,8 @@ details.qa summary { cursor: pointer; font-size: 12px; font-weight: 600; color: 
 .btn.small { width: auto; height: 28px; padding: 0 12px; font-size: 12px; }
 `;
 
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => new PreviewAuditor(), { once: true });
-else new PreviewAuditor();
+function startPreview(): void {
+  if (watchContext('gtm-qa-preview-host')) new PreviewAuditor();
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startPreview, { once: true });
+else startPreview();

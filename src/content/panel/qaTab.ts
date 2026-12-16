@@ -1,4 +1,5 @@
 // "QA" tab: pick a scope, run the linter, browse findings by severity.
+import { localStore } from '../../shared/extensionContext';
 import { hubSync, hubSyncState } from '../../qa/hubMarksService';
 import { hubResult, proposeToHub, teachAi } from '../../shared/hubSyncInstance';
 import { isHubRule, isServerContainer } from '../../qa/hubRules';
@@ -209,7 +210,7 @@ export class QaTab {
       await this.kartenStand(a);
     }
     this.renderKi();
-    const lies = async (k: string): Promise<unknown> => (await chrome.storage.local.get(k))[k];
+    const lies = async (k: string): Promise<unknown> => (await localStore.get(k))[k];
     // The usual duration from the last real runs; read before the request, unknown (null) when it cannot be read.
     const ueblich = ueblicheDauer(await lies(DAUER_SCHLUESSEL).catch(() => null));
     const zustand = await holeEinschaetzung(
@@ -218,7 +219,7 @@ export class QaTab {
         // Same condition as the other AI calls: Hub switch on and the profile linked (refreshed by the check itself).
         gekoppelt: () => hubSyncState.on && !!hubSyncState.linkedAs,
         lies,
-        schreibe: (k, wert) => chrome.storage.local.set({ [k]: wert }),
+        schreibe: (k, wert) => localStore.set({ [k]: wert }),
         sende: (inhalt) => chrome.runtime.sendMessage({ type: 'ki:einschaetzung', inhalt } satisfies RuntimeMsg) as Promise<EinschaetzungAntwort>,
         jetzt: () => Date.now(),
       },
@@ -256,7 +257,7 @@ export class QaTab {
     const s = this.ignoriertSchluessel();
     let ids: string[] = [];
     if (s && stand) {
-      const x = (await chrome.storage.local.get(s).catch(() => ({}) as Record<string, unknown>))[s] as { abdruck?: unknown; ids?: unknown } | undefined;
+      const x = (await localStore.get(s).catch(() => ({}) as Record<string, unknown>))[s] as { abdruck?: unknown; ids?: unknown } | undefined;
       if (x && x.abdruck === stand && Array.isArray(x.ids)) ids = x.ids.filter((i): i is string => typeof i === 'string');
     }
     if (this.wahl.stand(stand, ids)) {
@@ -268,7 +269,7 @@ export class QaTab {
   private ignoriertMerken(): void {
     const s = this.ignoriertSchluessel();
     const stand = this.wahl.aktuellerAbdruck;
-    if (s && stand) void chrome.storage.local.set({ [s]: { abdruck: stand, ids: this.wahl.ignorierte() } }).catch(() => undefined);
+    if (s && stand) void localStore.set({ [s]: { abdruck: stand, ids: this.wahl.ignorierte() } }).catch(() => undefined);
   }
 
   /**

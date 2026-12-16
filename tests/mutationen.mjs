@@ -275,6 +275,9 @@ export const MUTATIONEN = {
   'ki-doppelt': { file: KOMPAKT, from: 'if (entry.ai) return entry.ai;', to: '', test: KOMPAKT_TEST },
   'ki-fehler-gemerkt': { file: KOMPAKT, from: "if (r.ai.state === 'failed') forget();", to: "if (false) forget();", test: KOMPAKT_TEST },
   // Test build with auto-reload (2026-12-11): never in the default build or the package
+  'kontext-speicher': { file: 'src/shared/extensionContext.ts', from: '&& chrome.storage?.local', to: '', test: 'tests/kontext.test.mjs' },
+  'kontext-hinweis': { file: 'src/shared/extensionContext.ts', from: 'notify();', to: 'void notify;', test: 'tests/kontext.test.mjs' },
+  'kontext-klick': { file: 'src/shared/extensionContext.ts', from: "button.addEventListener('click', () => location.reload());", to: 'location.reload();', test: 'tests/kontext.test.mjs' },
   'testfassung-standard': { file: 'build.config.mjs', from: "env.TESTFASSUNG === '1'", to: 'true', test: 'tests/testfassung.test.mjs' },
   'testfassung-key-ueberall': { file: 'build.config.mjs', from: 'return test ? { ...manifest, key: STORE_KEY } : manifest;', to: 'return { ...manifest, key: STORE_KEY };', test: 'tests/testfassung.test.mjs' },
   'testfassung-key-falsch': { file: 'build.config.mjs', from: "'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv5Az", to: "'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv5Ay", test: 'tests/testfassung.test.mjs' },

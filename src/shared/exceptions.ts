@@ -1,3 +1,4 @@
+import { localStore } from './extensionContext';
 import { defineMessages } from '../i18n';
 
 // Agency exceptions ("this is not an error"), stored locally and shareable via JSON export/import.
@@ -99,7 +100,7 @@ export function newId(): string {
 }
 
 export async function loadExceptions(): Promise<ExceptionList> {
-  const stored = (await chrome.storage.local.get(KEY))[KEY] as ExceptionList | undefined;
+  const stored = (await localStore.get(KEY))[KEY] as ExceptionList | undefined;
   if (stored) return stored;
   // First run: seed the editable defaults.
   const seeded: ExceptionList = {
@@ -112,7 +113,7 @@ export async function loadExceptions(): Promise<ExceptionList> {
 }
 
 export async function saveExceptions(list: ExceptionList): Promise<void> {
-  await chrome.storage.local.set({ [KEY]: list });
+  await localStore.set({ [KEY]: list });
 }
 
 export async function addSuppression(s: Omit<Suppression, 'id' | 'createdAt'>): Promise<void> {
@@ -127,10 +128,10 @@ export async function addSuppression(s: Omit<Suppression, 'id' | 'createdAt'>): 
  */
 const FELDTEILUNG_KEY = 'feldteilungGesehen';
 export async function feldteilungGesehen(): Promise<string[]> {
-  return ((await chrome.storage.local.get(FELDTEILUNG_KEY))[FELDTEILUNG_KEY] as string[] | undefined) ?? [];
+  return ((await localStore.get(FELDTEILUNG_KEY))[FELDTEILUNG_KEY] as string[] | undefined) ?? [];
 }
 export async function feldteilungBestaetigen(ids: string[]): Promise<void> {
-  await chrome.storage.local.set({ [FELDTEILUNG_KEY]: [...new Set([...(await feldteilungGesehen()), ...ids])] });
+  await localStore.set({ [FELDTEILUNG_KEY]: [...new Set([...(await feldteilungGesehen()), ...ids])] });
 }
 
 export async function addAiRule(text: string): Promise<boolean> {

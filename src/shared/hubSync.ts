@@ -14,6 +14,7 @@
 // settings. The profile is linked to one person once (HubLink below); the device password the Hub hands out then is
 // kept in chrome.storage.local, i.e. it stays in the profile until the link is ended in the Hub. That is intended:
 // link once per profile (decision Daniel, 2026-12-03).
+import { localStore as storageArea } from './extensionContext';
 import { abdrueckeAus, markierungsKennung, meldung, regelSchluessel, type HubMarkierung, type HubMeldung } from '../hub/markierungen.mjs';
 import { ABLEHN_GRUENDE } from '../hub/ki-einschaetzung.mjs';
 import type { LintResult } from '../qa/linter';
@@ -678,8 +679,8 @@ export interface HubResult {
 }
 
 const localStore: KeyValue = {
-  get: async (key) => (await chrome.storage.local.get(key))[key],
-  set: async (key, value) => chrome.storage.local.set({ [key]: value }),
+  get: async (key) => (await storageArea.get(key))[key],
+  set: async (key, value) => storageArea.set({ [key]: value }),
 };
 
 /** Everything the extension's pages need to talk to the Hub: the link, the transport as the linked person, the sync. */

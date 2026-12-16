@@ -1,3 +1,4 @@
+import { localStore } from '../../shared/extensionContext';
 // Width of the panel (Daniel 2026-12-14, item 11). Default stays compact at 372 px. A grip on the left edge drags it
 // from 372 px up to half the window width, the keyboard moves it too (the grip is a WAI-ARIA separator), a double click
 // on the grip resets to 372. The chosen width is kept per Chrome profile (chrome.storage.local).
@@ -59,10 +60,10 @@ export function griffAnbringen(panel: HTMLElement): HTMLElement {
   const setzen = (w: unknown, merken: boolean) => {
     gewuenscht = w;
     anzeigen();
-    if (merken) void chrome.storage.local.set({ [BREITE_SPEICHER]: breite }).catch(() => undefined);
+    if (merken) void localStore.set({ [BREITE_SPEICHER]: breite }).catch(() => undefined);
   };
   setzen(BREITE_STANDARD, false);
-  void chrome.storage.local
+  void localStore
     .get(BREITE_SPEICHER)
     .then((r) => setzen(r[BREITE_SPEICHER], false))
     .catch(() => undefined);

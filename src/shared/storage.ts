@@ -1,4 +1,5 @@
 // Extension settings persisted in chrome.storage.local.
+import { localStore } from './extensionContext';
 import type { Lang } from '../i18n';
 import { FESTE_LISTEN } from '../hub/container-regeln.mjs';
 import { LIVE_AUDIT_STANDARD, liveAuditStufe, type LiveAuditStufe } from '../preview/auditPlan';
@@ -69,7 +70,7 @@ const KEY = 'settings';
 const LEGACY_AI_KEYS = ['llmProvider', 'llmModel', 'apiKey'] as const;
 
 export async function loadSettings(): Promise<Settings> {
-  const stored = { ...((await chrome.storage.local.get(KEY))[KEY] as Record<string, unknown> | undefined) } as Partial<Settings> & Record<string, unknown>;
+  const stored = { ...((await localStore.get(KEY))[KEY] as Record<string, unknown> | undefined) } as Partial<Settings> & Record<string, unknown>;
   // A stored key of an older version is never handed on, not even inside the settings object.
   for (const k of LEGACY_AI_KEYS) delete stored[k];
   return {
@@ -82,16 +83,16 @@ export async function loadSettings(): Promise<Settings> {
 
 /** Deletes the AI provider, model and key an older version stored (once, on install and update). Returns whether any was there. */
 export async function purgeLegacyAiSettings(): Promise<boolean> {
-  const stored = (await chrome.storage.local.get(KEY))[KEY] as Record<string, unknown> | undefined;
+  const stored = (await localStore.get(KEY))[KEY] as Record<string, unknown> | undefined;
   if (!stored || !LEGACY_AI_KEYS.some((k) => k in stored)) return false;
   const rest = { ...stored };
   for (const k of LEGACY_AI_KEYS) delete rest[k];
-  await chrome.storage.local.set({ [KEY]: rest });
+  await localStore.set({ [KEY]: rest });
   return true;
 }
 
 export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
   const next = { ...(await loadSettings()), ...patch };
-  await chrome.storage.local.set({ [KEY]: next });
+  await localStore.set({ [KEY]: next });
   return next;
 }
