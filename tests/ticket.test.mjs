@@ -23,6 +23,10 @@ test('Einzelkarte und alle Aufgaben nutzen die belegte Version und den Website-L
   assert.doesNotMatch(text,/Agentur|Loader/);
   assert.match(ticketText(q),/Server-URL[^]*Agentur[^]*Loader prüfen/);
   assert.equal(ticketText(q,'fehlt'),'');
+  const mitZiel = structuredClone(q);
+  mitZiel.antwort.befunde[0].wo.feld='conversionId';
+  mitZiel.antwort.von_hand[0].schritte=['Für Ads-Konto D einen Google-Tag mit Server-URL anlegen.'];
+  assert.match(ticketText(mitZiel,'h1'),/Ads-Konto D · conversionId[^]*1\. Für Ads-Konto D einen Google-Tag mit Server-URL anlegen/);
 });
 test('Keine Werte aus dem Freitext, keine erfundenen Quellen',()=>{
   const x = structuredClone(q);

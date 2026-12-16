@@ -20,7 +20,7 @@ const thema = {
 // Never expand local placeholders. Only copy complete German instructions composed of
 // known technical words. Unknown text, identifiers, examples and literals stay on the card.
 const woerter = new Set(`
-  der die das den dem des ein eine einen einer einem eines für im in am an auf mit von zu bei vor zum zur als
+  der die das den dem des ein eine einen einer einem eines für im in am an auf mit von zu bei zum zur als
   und oder dann auch danach vorab erneut nur ohne nicht kein keine keinen ist sind wird werden wurde hat
   fehlt fehlen falsch falsche falscher gesetzt leer doppelt direkt aktiv deaktiviert vorhanden blockiert
   öffne öffnen prüfen prüfe kontrollieren kontrolliere vergleichen vergleiche einrichten anlegen lege erstelle
@@ -37,23 +37,27 @@ const woerter = new Set(`
   shop warenkorb warenkorbseite bestellseite bestellnummer währung wert parameter variable feld dataLayer
   datenschicht nutzerdaten e-mail telefon vorschau tag-assistant netzwerk arbeitsbereich version aufruf
   gtm-vorschau tag-manager manager tag-manager-konto datalayer variable variablen datenebene shop-system
-  füge hinzu aktiviere deaktiviere weise zu verbinde richte hinterlege speichere wähle aus kopiere
+  füge hinzu aktiviere deaktiviere weise verbinde richte hinterlege wähle aus kopiere
   ersetze entferne entfernung blockieren korrekt richtige richtigen passenden passende fehlenden fehlende
   vorhandene bestehenden vorhandenen aktive zusätzlichen zusätzliche neue neuen neues alle alle-seiten
-  keinen zweite zweiten genau einmal doppelte doppelten ausgelöst feuern feuert nach vor unter über
+  zweite zweiten genau einmal doppelte doppelten ausgelöst feuern nach vor unter über
   einstellungen bereich richtlinie consent-mode consent-initialisierung standardwert standardwerte
-  tracking-server tracking serverseitig kundenkonto aufrufen google-tag-manager konfigurations-tag
-  klicks seitenaufruf nachricht auslösen auslöst testen bestätige bestätigung schritt browser
+  tracking-server serverseitig kundenkonto google-tag-manager konfigurations-tag
+  klicks seitenaufruf nachricht auslöst bestätige bestätigung schritt browser
   consent-banner cookie-banner update-signal cookies zustimmen ablehnen cookie-keeper custom-loader
   aktivierung tag-auslösung tag-einstellungen website-code code snippet pfad-parameter weiterleitung
   server-container-url pfad-domain healthy post abruf funktionsprüfung zieladresse aufrufen
   wertübergabe betrag bestellsumme bestell-id transaktions-id transaktionswert kaufwert kaufereignis
   ecommerce transaktion transaction_id value currency revenue consent_update page_view view_item
   page-load uet-tag remarketing remarketing-tag conversion-label conversion-wert conversion-währung
+  property kennung zuordnen ordne jeweiligen zugehörigen zugehörige löst auslösergruppe geänderten
+  initialization initialisierung all pages standardmäßig erforderlich denselben dieselbe einwilligungsstatus
+  geht durch alle-seiten-trigger überprüfen sicher stelle messziel
 `.toLowerCase().trim().split(/\s+/));
 function sicher(s: string): string | null {
   if (!s || s.length > 200 || !/^[\p{L}0-9_ -]+[.!?]?$/u.test(s)) return null;
-  return s.toLowerCase().replace(/[.!?]$/, '').split(/ +/).every(w => woerter.has(w)) ? s : null;
+  const normal = s.replace(/\b(Ads-Konto|Property|Kennung) [A-Z]\b/g, '$1');
+  return normal.toLowerCase().replace(/[.!?]$/, '').split(/ +/).every(w => woerter.has(w)) ? s : null;
 }
 
 function hinweis(b: KiBefund, h: KiVonHand): [string, string[]] {
@@ -87,11 +91,14 @@ function aufgabe(b: KiBefund, h: KiVonHand, de: boolean): string {
   const position = b.wo.element_id && /^\d{1,10}$/.test(b.wo.element_id)
     ? ' · ' + ({ tag: 'Tag', variable: 'Variable', trigger: 'Auslöser', container: 'Container' }[b.wo.element_art]) + ' ' + b.wo.element_id : '';
   const schritte = h.schritte.length ? h.schritte : [h.was];
+  const ziel = [b.was, h.was, ...schritte].join(' ').match(/\b(?:Ads-Konto|Property|Kennung) [A-Z]\b/)?.[0];
+  const feld = b.wo.feld && /^(?:server_container_url|conversionId|orderId|email|conversionValue|currencyCode|tagId|measurementIdOverride|eventName|ausloeser:\d{1,10})$/.test(b.wo.feld) ? b.wo.feld : null;
   const text = de ? schritte.map(sicher) : [];
   const voll = text.length && text.every(Boolean);
   const ausgabe = text.some(Boolean) ? text.map(s => s ?? 'Geschützten Schritt auf der Karte prüfen.') : standard;
   return [
     'Befund · ' + ((de && sicher(b.was)) || titel) + position,
+    ...(ziel || feld ? ['Im Checker · ' + [ziel, feld].filter(Boolean).join(' · ')] : []),
     'Wer · ' + wer[h.zustaendig] + ' · ' + ort[h.wo],
     'Was zu tun ist',
     ...ausgabe.map((s, i) => (i + 1) + '. ' + s),
