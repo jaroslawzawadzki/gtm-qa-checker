@@ -1,5 +1,7 @@
 // Everything the tests need, bundled into one ESM file by tests/run.mjs (the sources use extension-less imports,
 // which Node cannot resolve on its own). No chrome.* API is touched by these modules.
+export { ticketText } from '../src/content/panel/ticket';
+export { ticketKnopf } from '../src/content/panel/kartenBlock';
 export { runLint } from '../src/qa/linter';
 export { applySuppressions, verfallenDurchFeldteilung } from '../src/qa/suppress';
 export { zeigeWert, abschnittVon } from '../src/qa/stellen';
